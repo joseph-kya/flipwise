@@ -29,6 +29,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
+  type ComponentType,
   type CSSProperties,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -81,9 +83,38 @@ const loadImportPage = () => import('./anki/ImportPage');
 const loadAiGuidePage = () => import('./AiGuidePage');
 const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function preloadableLazy<T extends ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+) {
+  let Resolved: T | null = null;
+  let promise: Promise<{ default: T }> | null = null;
+  const preload = () => {
+    if (!promise) {
+      promise = loader()
+        .then((mod) => {
+          Resolved = mod.default;
+          return mod;
+        })
+        .catch((err) => {
+          promise = null;
+          throw err;
+        });
+    }
+    return promise;
+  };
+  const Lazy = lazy(preload);
+  const Component = (props: ComponentProps<T>) =>
+    Resolved ? <Resolved {...props} /> : <Lazy {...props} />;
+  return Object.assign(Component, {
+    preload,
+    isLoaded: () => Resolved !== null,
+  });
+}
+
 const NotesApp = lazy(loadNotesApp);
 const NotesOverlay = lazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
-const StudySession = lazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
+const StudySession = preloadableLazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
 const StudyOptionsSheet = lazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
 const CalendarPage = lazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
 const InsightsRoute = lazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
@@ -124,11 +155,18 @@ function LessonRows({
           lecture.study && (lecture.study.newPerDay !== undefined || lecture.study.reviewsPerDay !== undefined),
         );
 
+        const preloadStudy = () => {
+          void StudySession.preload();
+        };
+
         const link = (
           <a
             key={onOpenLectureOptions ? undefined : lecture.id}
             className="lesson-row"
             href={`#/study/${subject.id}/${lecture.id}`}
+            onPointerEnter={preloadStudy}
+            onPointerDown={preloadStudy}
+            onFocus={preloadStudy}
           >
             <span
               className={`mastery-indicator mastery-${level}`}
@@ -173,6 +211,7 @@ function SubjectGroup({ log }: { log: readonly ReviewEvent[] }) {
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
 
   const toggleSubject = (id: string) => {
+    void StudySession.preload();
     setOpenIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -279,6 +318,8 @@ function App() {
   const [log, setLog] = useState<ReviewEvent[]>([]);
   const storageRef = useRef<LogStorage | null>(null);
   const [storageReady, setStorageReady] = useState(false);
+  const storageReadyRef = useRef(false);
+  storageReadyRef.current = storageReady;
   const [storageNotice, setStorageNotice] = useState('');
   const [completedStudyKey, setCompletedStudyKey] = useState<string | null>(null);
   const [insightsRange, setInsightsRange] = useState<RangeKey>('90d');
@@ -510,7 +551,7 @@ function App() {
       if (cancelled) return;
       void fetchNotesIndex();
       void loadNotesApp();
-      void loadStudySession();
+      void StudySession.preload();
       void loadCalendarPage();
       void loadAppearancePage();
     };
@@ -529,9 +570,7 @@ function App() {
   }, [storageReady, onboardingOpen]);
 
   useEffect(() => {
-    const onHashChange = () => {
-      const nextHash = location.hash || '#/';
-      if (nextHash === hash) return;
+    const commitHash = (nextHash: string) => {
       const prevRoute = hash.split('/').slice(0, 3).join('/');
       const nextRoute = nextHash.split('/').slice(0, 3).join('/');
       const isNoteAnchorJump =
@@ -549,6 +588,23 @@ function App() {
         window.scrollTo(0, 0);
       }
     };
+
+    const onHashChange = () => {
+      const nextHash = location.hash || '#/';
+      if (nextHash === hash) return;
+      // When warm data is already in memory and the StudySession chunk is still resolving,
+      // keep the current screen (e.g. lecture list) painted instead of flashing a skeleton,
+      // then paint the real card on the first frame after the chunk resolves.
+      if (nextHash.startsWith('#/study/') && storageReadyRef.current && !StudySession.isLoaded()) {
+        void StudySession.preload().finally(() => {
+          if ((location.hash || '#/') === nextHash) {
+            commitHash(nextHash);
+          }
+        });
+        return;
+      }
+      commitHash(nextHash);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [hash]);
@@ -556,9 +612,12 @@ function App() {
   const inOnboardingFlow = onboardingOpen || (!storageReady && likelyOnboarding);
   const parts = hash.replace(/^#\//, '').split('/');
 
-  // Preload StudyOptionsSheet once user enters a study or subject route so opening it is instant.
+  // Preload StudySession + StudyOptionsSheet as soon as user enters Today/Subjects/Study.
   useEffect(() => {
     if (!storageReady || onboardingOpen) return;
+    if (parts[0] === '' || parts[0] === 'subjects' || parts[0] === 'study') {
+      void StudySession.preload();
+    }
     if (parts[0] === 'study' || parts[0] === 'subjects') {
       void loadStudyOptionsSheet();
     }
@@ -955,11 +1014,13 @@ function App() {
         ) : isStudyRoute ? (
           <Suspense
             fallback={
-              <StudyLoadingPlaceholder
-                globalStudy={globalStudy}
-                routeSubject={routeSubject}
-                routeLecture={routeLecture}
-              />
+              storageReady && cards.length > 0 ? null : (
+                <StudyLoadingPlaceholder
+                  globalStudy={globalStudy}
+                  routeSubject={routeSubject}
+                  routeLecture={routeLecture}
+                />
+              )
             }
           >
             <StudySession

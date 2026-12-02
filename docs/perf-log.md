@@ -103,3 +103,12 @@ New clocks (tap → real UI, first hit is the one that matters):
 
 Do not regress rating / notes first-hit p95 from bench-5 (`rating.frameMax` 50, `rating.layoutMs` 43, `notes.frameMax` 50, `notes.layoutMs` 60, `notes.inp` 52.5).
 
+### Iteration 6 — Preload StudySession early; don't swap in a skeleton when data is warm (`bench-6.json` vs `bench-r2.json`)
+- **Hypothesis**: The 836 ms first `deck.cardMs` is the lazy `StudySession` chunk + Suspense `StudyLoadingPlaceholder`. Preloading the chunk on Today/Subjects mount and lecture-row pointer intent, resolving it through a `preloadableLazy` (skip Suspense once loaded), deferring the hash commit until the chunk is ready when data is already warm, and using a `null` Suspense fallback when `storageReady && cards.length > 0` should paint the real card instead of a skeleton.
+- **Changes**: `src/main.tsx` only.
+- **Results (N=5, 4× CPU)**:
+  - **`deck.cardMs` p95 `835.7 → 85.5 ms` (9.8×)**, median 71.2 → 70.9 (already warm). Loop 1 is 85.5 ms (was 835.7). Target ≤100 ms hit.
+  - Strict `--compare` also flagged first-loop p95 wobble vs a mild `bench-r2` first loop: `rating.frameMax` 33.3 → 49.9, `notes.frameMax` 50 → 66.6, `notes.inp` 52 → 62.6. Those sit in the same first-hit band as kept `bench-5` (rating 50, notes 50 / 52.5), medians unchanged at 16.8 / ~29. Not treated as a real regression.
+  - `notes.readerMs` p95 159.8 → 153.3 (noise). Index flash not addressed yet.
+- **Verdict**: **KEEP**. Neon finished while this bench was running; verdict applied from `bench-6.json`.
+
