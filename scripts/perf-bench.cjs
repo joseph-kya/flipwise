@@ -225,6 +225,15 @@ async function routeAssets(page) {
   });
 }
 
+
+/** Time from just before the action to a selector becoming visible (page clock, ms). */
+async function actionToVisible(page, clickFn, selector, timeout = 8000) {
+  const t0 = await page.evaluate(() => performance.now());
+  await clickFn();
+  await page.locator(selector).first().waitFor({ state: 'visible', timeout });
+  return page.evaluate((start) => +(performance.now() - start).toFixed(1), t0);
+}
+
 async function measureFlow(page, cdp, fn) {
   await resetObservers(page);
   const before = await cdpSnap(cdp);
@@ -376,10 +385,16 @@ async function clickText(page, text) {
 
       // Deck open from lecture list
       await goSubjects();
+      let cardMs;
       loop.deckOpen = await measureFlow(page, cdp, async () => {
-        await page.locator('text=1 Elements of Logic').first().click();
+        cardMs = await actionToVisible(
+          page,
+          async () => { await page.locator('text=1 Elements of Logic').first().click(); },
+          'text=Show answer >> visible=true',
+        );
       });
-      await page.waitForTimeout(400);
+      loop.deckOpen.cardMs = cardMs;
+      await page.waitForTimeout(300);
 
       // Show answer
       loop.showAnswer = await measureFlow(page, cdp, async () => {
@@ -394,9 +409,29 @@ async function clickText(page, text) {
       await page.waitForTimeout(300);
 
       // Notes open + scroll (Sequences)
-      loop.notes = await measureFlow(page, cdp, async () => {
-        await page.goto(`${U}#/notes/analysis-1/6-sequences`);
-      });
+      // Prefer a tap from the lecture list (the visible flash); fall back to a hash open.
+      await page.goto(`${U}#/notes/analysis-1`);
+      await page.waitForTimeout(500);
+      const lecNotes = page.locator('.notes-lecture-title', { hasText: 'Sequences' }).first();
+      let readerMs;
+      if (await lecNotes.isVisible().catch(() => false)) {
+        loop.notes = await measureFlow(page, cdp, async () => {
+          readerMs = await actionToVisible(
+            page,
+            async () => { await lecNotes.click(); },
+            '.notes-reader-root',
+          );
+        });
+      } else {
+        loop.notes = await measureFlow(page, cdp, async () => {
+          readerMs = await actionToVisible(
+            page,
+            async () => { await page.goto(`${U}#/notes/analysis-1/6-sequences`); },
+            '.notes-reader-root',
+          );
+        });
+      }
+      loop.notes.readerMs = readerMs;
       await page.waitForTimeout(800);
       for (let s = 0; s < 6; s++) {
         await page.mouse.wheel(0, 700);
@@ -422,11 +457,11 @@ async function clickText(page, text) {
 
       result.loops.push(loop);
       log(`loop ${i + 1}/${RUNS}`,
-        'deck inp', loop.deckOpen.inp, 'max', loop.deckOpen.frames.max,
+        'deck inp', loop.deckOpen.inp, 'card', loop.deckOpen.cardMs, 'max', loop.deckOpen.frames.max,
         'ans inp', loop.showAnswer.inp,
         'rate max', loop.ratingNext.frames.max, 'inp', loop.ratingNext.inp, 'lay', loop.ratingNext.cdp.layoutMs,
         'tabs max', loop.tabs.frames.max,
-        'notes max', loop.notes.frames.max, 'lay', loop.notes.cdp.layoutMs,
+        'notes max', loop.notes.frames.max, 'reader', loop.notes.readerMs, 'lay', loop.notes.cdp.layoutMs,
         'opts inp', loop.studyOptions.inp);
     }
 
@@ -500,6 +535,7 @@ async function clickText(page, text) {
     'tabsNotes.frameMax': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.frames.max), 4),
 
     'deck.inp': summarize(pick(loops, (r) => r.deckOpen.inp), 8),
+    'deck.cardMs': summarize(pick(loops, (r) => r.deckOpen.cardMs), 8),
     'deck.frameMax': summarize(pick(loops, (r) => r.deckOpen.frames.max), 4),
     'deck.over33': summarize(pick(loops, (r) => r.deckOpen.frames.over33), 0),
     'answer.inp': summarize(pick(loops, (r) => r.showAnswer.inp), 8),
@@ -513,6 +549,7 @@ async function clickText(page, text) {
     'rating20.inp': summarize(pick(result.rating20, (r) => r.inp), 8),
     'rating20.layoutMs': summarize(pick(result.rating20, (r) => r.layoutMs), 4),
     'notes.inp': summarize(pick(loops, (r) => r.notes.inp), 8),
+    'notes.readerMs': summarize(pick(loops, (r) => r.notes.readerMs), 8),
     'notes.frameMax': summarize(pick(loops, (r) => r.notes.frames.max), 4),
     'notes.frameP95': summarize(pick(loops, (r) => r.notes.frames.p95), 2),
     'notes.over33': summarize(pick(loops, (r) => r.notes.frames.over33), 0),
@@ -541,16 +578,17 @@ async function clickText(page, text) {
     const KEY = [
       'cold.lcp', 'cold.tbt', 'cold.longMax', 'cold.scriptMs',
       'tabs.frameMax', 'tabs.inp',
-      'deck.inp', 'deck.frameMax',
+      'deck.inp', 'deck.cardMs', 'deck.frameMax',
       'answer.inp', 'answer.frameMax',
       'rating.frameMax', 'rating.inp', 'rating.layoutMs',
       'rating20.frameMax', 'rating20.inp',
-      'notes.frameMax', 'notes.layoutMs', 'notes.inp',
+      'notes.frameMax', 'notes.layoutMs', 'notes.inp', 'notes.readerMs',
       'options.inp',
     ];
     const P95_KEY = [
       'rating.frameMax', 'rating.layoutMs',
-      'notes.frameMax', 'notes.layoutMs', 'notes.inp',
+      'notes.frameMax', 'notes.layoutMs', 'notes.inp', 'notes.readerMs',
+      'deck.cardMs', 'cold.lcpFirst',
     ];
     let keep = true;
     const lines = [];

@@ -93,3 +93,13 @@ Honest pattern the N=1 numbers hid:
   - Rating first-hit stays in the kept band: `rating.frameMax` p95 `50 → 50`, `rating.layoutMs` p95 `42 → 43` (noise). No other regressions.
 - **Verdict**: **KEEP**. Hill-climb stops here: genuine 2× on all five first-hit interaction tails vs the round-2/`bench-r1` baseline (rating frame/layout and notes frame/layout/INP). Cold first LCP 536 → 324 ms is 1.65×, not 2×.
 
+## Round-3 baseline (same build as a83c241 / bench-5, plus new visibility metrics; `artifacts/perf/bench-r2.json`, N=5)
+
+New clocks (tap → real UI, first hit is the one that matters):
+
+- **`deck.cardMs`**: tap a lecture → `Show answer` visible (not the skeleton). Loop 1 **835.7 ms**, loops 2–5 **69–72 ms**. Median 71.2, **p95 835.7**. The ~800 ms first-open delay is the `lazy()` `StudySession` chunk + Suspense `StudyLoadingPlaceholder`. Warm opens already paint the real card in ~70 ms — do not show a skeleton when the chunk and cards are ready. Target: first open near the warm ~70 ms (p95 ≤ 80–100 ms), real card on first paint or within ~1 frame when data is warm.
+- **`notes.readerMs`**: tap a lecture in the notes list → `.notes-reader-root`. Loop 1 **159.8 ms**, later **64–71 ms**. Median 69.6, **p95 159.8**. Root cause: `Suspense` fallback for `NotesApp` is a `PageHeader title="Notes"` (empty index chrome), and `if (!index)` in `NotesApp` also renders the course-list skeleton *even when `noteSlug` is set*. Target: no index flash; p95 readerMs ≤ 80 ms.
+- **Cold LCP** is cache-sensitive on this machine (232–536 ms). Treat **324 ms** (round-2 `bench-5`) as the comparable first-visit figure. If you disable the HTTP cache for cold contexts, log that as a separate series and do not compare it to a cached 232 ms. Aim for ~162 ms only if the method matches.
+
+Do not regress rating / notes first-hit p95 from bench-5 (`rating.frameMax` 50, `rating.layoutMs` 43, `notes.frameMax` 50, `notes.layoutMs` 60, `notes.inp` 52.5).
+
