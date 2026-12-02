@@ -573,6 +573,14 @@ function App() {
 
   const inOnboardingFlow = onboardingOpen || (!storageReady && likelyOnboarding);
   const parts = hash.replace(/^#\//, '').split('/');
+
+  // Preload StudyOptionsSheet once user enters a study or subject route so opening it is instant.
+  useEffect(() => {
+    if (!storageReady || onboardingOpen) return;
+    if (parts[0] === 'study' || parts[0] === 'subjects') {
+      void loadStudyOptionsSheet();
+    }
+  }, [storageReady, onboardingOpen, parts[0]]);
   const catalog = useMemo(
     () =>
       inOnboardingFlow
@@ -846,7 +854,10 @@ function App() {
         id="main"
         className={`main${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
-        <div key={routeScreenKey} className="route-screen">
+        <div
+          key={routeScreenKey}
+          className={`route-screen${isStudyRoute ? ' route-screen-study' : ''}`}
+        >
           {parts[0] === '' ? (
           <div className="section-stack">
             <PageHeader eyebrow={formatTodayLabel()} title="Today" />

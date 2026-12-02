@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,13 +8,7 @@ import {
 import type { Card } from 'ts-fsrs';
 import { CardContent } from '../anki/content';
 import type { DemoCard, Subject } from '../demoSubjects';
-import {
-  AccuracyRing,
-  AnimatedNumber,
-  ConfettiBurst,
-  animateButtonSpring,
-  animateCardExit,
-} from '../motion';
+import { AccuracyRing, ConfettiBurst } from '../motion';
 import { plural } from '../plural';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import {
@@ -44,61 +37,6 @@ const RATINGS: ReadonlyArray<{ key: Rating; label: string }> = [
 ];
 
 type SwipeHint = { label: string; rating: Rating } | null;
-
-interface ExitingCardState {
-  key: number;
-  card: DemoCard;
-  cardNum: number;
-  totalCards: number;
-  rating: Rating;
-  startTransform: string;
-}
-
-function ExitingCardOverlay({
-  exiting,
-  motion,
-  onDone,
-  media,
-}: {
-  media: Record<string, string>;
-  exiting: ExitingCardState;
-  motion: EffectiveMotion;
-  onDone: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
-
-  useLayoutEffect(() => {
-    let active = true;
-    animateCardExit(ref.current, exiting.rating, motion, exiting.startTransform).then(() => {
-      if (active) onDoneRef.current();
-    });
-    return () => {
-      active = false;
-    };
-  }, [exiting, motion]);
-
-  return (
-    <div ref={ref} className="card-exit-layer" aria-hidden="true">
-      <section className="study-card">
-        <div className="card-meta">
-          <span>Question</span>
-          <span>
-            {exiting.cardNum} of {exiting.totalCards}
-          </span>
-        </div>
-        <div className="card-question">
-          <CardContent card={exiting.card} side="front" media={media} />
-        </div>
-        <div className="card-answer">
-          <p className="card-answer-label">Answer</p>
-          <CardContent card={exiting.card} side="back" media={media} />
-        </div>
-      </section>
-    </div>
-  );
-}
 
 function formatElapsed(ms: number): string {
   const safe = Math.max(0, ms);
@@ -137,7 +75,7 @@ function SessionStatsGroup({
           <div className="row-main">
             <h2 className="session-sidebar-title">Session</h2>
             <span className="row-sub tabular">
-              <AnimatedNumber value={stats.done} motion={motion} /> / {plural(totalCards, 'card')}
+              {stats.done} / {plural(totalCards, 'card')}
             </span>
           </div>
           <AccuracyRing
@@ -152,41 +90,19 @@ function SessionStatsGroup({
       <Row
         title="Done"
         value={
-          <>
-            <AnimatedNumber value={stats.done} motion={motion} /> / {totalCards}
-          </>
+          <span className="tabular">
+            {stats.done} / {totalCards}
+          </span>
         }
         valueStrong
       />
-      <Row
-        title="Remaining"
-        value={<AnimatedNumber value={stats.remaining} motion={motion} />}
-        valueStrong
-      />
-      <Row
-        title="Correct"
-        value={<AnimatedNumber value={stats.right} motion={motion} />}
-        valueStrong
-      />
-      <Row
-        title="Hard"
-        value={<AnimatedNumber value={stats.hard} motion={motion} />}
-        valueStrong
-      />
-      <Row
-        title="Again"
-        value={<AnimatedNumber value={stats.again} motion={motion} />}
-        valueStrong
-      />
+      <Row title="Remaining" value={<span className="tabular">{stats.remaining}</span>} valueStrong />
+      <Row title="Correct" value={<span className="tabular">{stats.right}</span>} valueStrong />
+      <Row title="Hard" value={<span className="tabular">{stats.hard}</span>} valueStrong />
+      <Row title="Again" value={<span className="tabular">{stats.again}</span>} valueStrong />
       <Row
         title="Accuracy"
-        value={
-          stats.done > 0 ? (
-            <AnimatedNumber value={stats.accuracy} motion={motion} suffix="%" />
-          ) : (
-            '—'
-          )
-        }
+        value={<span className="tabular">{stats.done > 0 ? `${stats.accuracy}%` : '—'}</span>}
         valueStrong
       />
       <Row title="Time" value={<SessionElapsed started={started} />} valueStrong />
@@ -255,23 +171,11 @@ export function StudySession({
   const [started, setStarted] = useState(() => Date.now());
   const [cardStarted, setCardStarted] = useState(() => Date.now());
   const [saving, setSaving] = useState(false);
-  const [exitingCard, setExitingCard] = useState<ExitingCardState | null>(null);
-  const [exitingBar, setExitingBar] = useState(false);
-  const [overlapEnter, setOverlapEnter] = useState(false);
   const [swipeHint, setSwipeHint] = useState<SwipeHint>(null);
 
-  const mountedReadyRef = useRef(storageReady);
   const pendingWrite = useRef(false);
   const cardShellRef = useRef<HTMLDivElement>(null);
   const tintRef = useRef<HTMLDivElement>(null);
-  const barTimerRef = useRef<number | null>(null);
-  const finishTimerRef = useRef<number | null>(null);
-  const ratingBtnRefs = useRef<Record<Rating, HTMLButtonElement | null>>({
-    again: null,
-    hard: null,
-    good: null,
-    easy: null,
-  });
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -281,14 +185,6 @@ export function StudySession({
     startTime: number;
     locked: 'none' | 'gesture' | 'scroll';
   } | null>(null);
-
-  useEffect(
-    () => () => {
-      if (barTimerRef.current) window.clearTimeout(barTimerRef.current);
-      if (finishTimerRef.current) window.clearTimeout(finishTimerRef.current);
-    },
-    [],
-  );
 
   const routeSubject = globalStudy ? undefined : subjects.find((s) => s.id === subjectId);
   const routeLecture = routeSubject?.lectures.find((l) => l.id === lectureId);
@@ -322,12 +218,10 @@ export function StudySession({
 
   const revealCard = () => {
     if (!studying || !card || revealed) return;
-    if (barTimerRef.current) window.clearTimeout(barTimerRef.current);
-    setExitingBar(false);
     setRevealedCardId(card.cardId);
   };
 
-  const rate = async (rating: Rating, startTransform?: string) => {
+  const rate = async (rating: Rating) => {
     if (!subject || !card || !revealed || pendingWrite.current || !hasStorage) return;
     const event = ratingEvent(
       card,
@@ -355,10 +249,8 @@ export function StudySession({
     setRevealedCardId(null);
     setSwipeHint(null);
 
-    if (barTimerRef.current) window.clearTimeout(barTimerRef.current);
-    if (finishTimerRef.current) window.clearTimeout(finishTimerRef.current);
-
     const isLastCard =
+      cards.length <= 1 &&
       queue(
         catalog.filter(
           (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
@@ -372,52 +264,11 @@ export function StudySession({
       onCompleteChange(true);
     }
 
-    if (effectiveMotion === 'off') {
-      setExitingCard(null);
-      setExitingBar(false);
-      setOverlapEnter(false);
-      setIndex((i) => i + 1);
-      setCardStarted(Date.now());
-      window.scrollTo(0, 0);
-      return;
-    }
-
-    animateButtonSpring(ratingBtnRefs.current[rating], effectiveMotion);
-
-    setExitingBar(true);
-    barTimerRef.current = window.setTimeout(
-      () => setExitingBar(false),
-      effectiveMotion === 'full' ? 155 : 125,
-    );
-
-    const snapshot: ExitingCardState = {
-      key: Date.now(),
-      card,
-      cardNum: session.length + 1,
-      totalCards: session.length + cards.length,
-      rating,
-      startTransform: startTransform || 'translate3d(0, 0, 0) rotate(0deg)',
-    };
-
-    if (isLastCard) {
-      setExitingCard(snapshot);
-      finishTimerRef.current = window.setTimeout(
-        () => {
-          setIndex((i) => i + 1);
-          setExitingCard(null);
-          setCardStarted(Date.now());
-          window.scrollTo(0, 0);
-        },
-        effectiveMotion === 'full' ? 180 : 120,
-      );
-      return;
-    }
-
-    setExitingCard(snapshot);
-    setOverlapEnter(true);
     setIndex((i) => i + 1);
     setCardStarted(Date.now());
-    window.scrollTo(0, 0);
+    if (window.scrollY > 0) {
+      window.scrollTo(0, 0);
+    }
   };
 
   const restart = () => {
@@ -426,13 +277,8 @@ export function StudySession({
     setSession([]);
     setStarted(Date.now());
     setCardStarted(Date.now());
-    setExitingCard(null);
-    setExitingBar(false);
-    setOverlapEnter(false);
     setSwipeHint(null);
     onCompleteChange(false);
-    if (barTimerRef.current) window.clearTimeout(barTimerRef.current);
-    if (finishTimerRef.current) window.clearTimeout(finishTimerRef.current);
   };
 
   const undo = async () => {
@@ -451,9 +297,6 @@ export function StudySession({
       setSession((prev) => prev.slice(0, -1));
       setIndex((i) => Math.max(0, i - 1));
       setRevealedCardId(null);
-      setOverlapEnter(false);
-      setExitingCard(null);
-      setExitingBar(false);
       onCompleteChange(false);
     } catch {
       onStorageError('Could not undo. Please try again.');
@@ -599,7 +442,8 @@ export function StudySession({
 
     if (commitEasy || commitAgain || commitGood) {
       const nextRating: Rating = commitEasy ? 'easy' : commitAgain ? 'again' : 'good';
-      void rate(nextRating, currentTransform);
+      if (shell) shell.style.transform = '';
+      void rate(nextRating);
       return;
     }
 
@@ -666,7 +510,7 @@ export function StudySession({
           className="study-page-head"
         />
 
-        <div className={`study-layout${revealed ? ' study-layout-has-mobile-bar' : ''}`}>
+        <div className="study-layout study-layout-has-mobile-bar">
           <div className="study-main">
             <div className="study-progress-mobile" aria-label="Session progress">
               <div className="progress-meta">
@@ -681,18 +525,12 @@ export function StudySession({
                       Undo
                     </Button>
                   )}
-                  <span>
-                    <AnimatedNumber value={stats.done} motion={effectiveMotion} /> /{' '}
-                    {session.length + cards.length} done
+                  <span className="tabular">
+                    {stats.done} / {session.length + cards.length} done
                   </span>
                 </span>
-                <span>
-                  {stats.done > 0 && (
-                    <>
-                      <AnimatedNumber value={stats.accuracy} motion={effectiveMotion} suffix="%" />{' '}
-                      ·{' '}
-                    </>
-                  )}
+                <span className="tabular">
+                  {stats.done > 0 && <>{stats.accuracy}% · </>}
                   <SessionElapsed started={started} />
                 </span>
               </div>
@@ -707,28 +545,10 @@ export function StudySession({
             </div>
 
             <div className="card-deck">
-              {exitingCard && (
-                <ExitingCardOverlay
-                  key={exitingCard.key}
-                  exiting={exitingCard}
-                  media={media}
-                  motion={effectiveMotion}
-                  onDone={() => setExitingCard(null)}
-                />
-              )}
               <div
                 key={index}
                 ref={cardShellRef}
-                className={`card-shell${
-                  overlapEnter
-                    ? ' card-shell-overlap'
-                    : index > 0 || !mountedReadyRef.current
-                      ? ' card-shell-enter'
-                      : ''
-                }`}
-                style={
-                  exitingCard && cards.length === 0 && !revealed ? { visibility: 'hidden' } : undefined
-                }
+                className="card-shell card-shell-enter"
                 onPointerDown={onCardPointerDown}
                 onPointerMove={onCardPointerMove}
                 onPointerUp={endCardDrag}
@@ -798,37 +618,35 @@ export function StudySession({
               </div>
             </div>
 
-            {(revealed || exitingBar) && (
-              <div
-                className={`ratings-bar${exitingBar && !revealed ? ' ratings-bar-exiting' : ''}`}
-                role="group"
-                aria-label="Rate your recall"
-                aria-hidden={!revealed}
-              >
-                <div className="ratings-grid">
-                  {RATINGS.map(({ key, label }) => (
-                    <button
-                      key={key}
-                      ref={(el) => {
-                        ratingBtnRefs.current[key] = el;
-                      }}
-                      type="button"
-                      className={`rating-btn rating-${key}`}
-                      disabled={!revealed || saving}
-                      onClick={() => void rate(key)}
-                    >
-                      {label}
-                      <small className="rating-interval">
-                        {intervalLabel(
-                          schedule(states.get(card.cardId), key, previewAt, retention),
-                          previewAt,
-                        )}
-                      </small>
-                    </button>
-                  ))}
+            <div className="ratings-slot">
+              {revealed && (
+                <div
+                  className="ratings-bar"
+                  role="group"
+                  aria-label="Rate your recall"
+                >
+                  <div className="ratings-grid">
+                    {RATINGS.map(({ key, label }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`rating-btn rating-${key}`}
+                        disabled={saving}
+                        onClick={() => void rate(key)}
+                      >
+                        {label}
+                        <small className="rating-interval">
+                          {intervalLabel(
+                            schedule(states.get(card.cardId), key, previewAt, retention),
+                            previewAt,
+                          )}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <p className="study-hint">
               {states.get(card.cardId) && isLeech(states.get(card.cardId)!) ? 'leech · ' : ''}
@@ -918,17 +736,16 @@ export function StudySession({
           <Group as="div" ariaLabel="Session summary">
             <Row
               title="Cards done"
-              value={<AnimatedNumber value={stats.done} motion={effectiveMotion} />}
+              value={<span className="tabular">{stats.done}</span>}
               valueStrong
             />
             <Row title="Time" value={<SessionElapsed started={started} paused />} valueStrong />
             <Row
               title="Streak"
               value={
-                <span className="streak-value">
+                <span className="streak-value tabular">
                   <FlameIcon size={16} className="streak-flame" />
-                  <AnimatedNumber value={streakDays} motion={effectiveMotion} />{' '}
-                  {streakDays === 1 ? 'day' : 'days'}
+                  {streakDays} {streakDays === 1 ? 'day' : 'days'}
                 </span>
               }
               valueStrong

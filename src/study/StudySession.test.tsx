@@ -177,11 +177,11 @@ describe('StudySession deck-open transition & state integrity', () => {
     expect(host.textContent).not.toContain('Epsilon-delta answer');
   });
 
-  it('does not double-animate the first card when storage is already ready on deck open', () => {
+  it('enters the first card cleanly once when storage is already ready on deck open', () => {
     const host = mount(<StudySession {...baseProps({ storageReady: true })} />);
     const shell = host.querySelector('.card-shell');
     expect(shell).toBeTruthy();
-    expect(shell!.classList.contains('card-shell-enter')).toBe(false);
+    expect(shell!.classList.contains('card-shell-enter')).toBe(true);
     expect(shell!.classList.contains('card-shell-overlap')).toBe(false);
   });
 
