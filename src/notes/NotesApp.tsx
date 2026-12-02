@@ -13,7 +13,13 @@ import {
   SubjectTile,
   subjectColor,
 } from '../ui';
-import { fetchNoteDocument, fetchNotesIndex, type NoteOpenTarget } from './sourceLink';
+import {
+  fetchNoteDocument,
+  fetchNotesIndex,
+  peekNoteDocument,
+  peekNotesIndex,
+  type NoteOpenTarget,
+} from './sourceLink';
 import type { NoteCourseMeta, NoteDocument, NoteHeading, NotesIndex } from './types';
 import './notes.css';
 
@@ -159,12 +165,12 @@ function NotesCourseList({
         )
       ) : (
         <div className="notes-course-grid">
-          {index.courses.map((course, i) => (
+          {index.courses.map((course) => (
             <a
               key={course.slug}
               href={`#/notes/${course.slug}`}
-              className="notes-course-card stagger-item"
-              style={{ '--i': Math.min(i, 7), '--subject': subjectColor(course.slug, course.name) } as CSSProperties}
+              className="notes-course-card"
+              style={{ '--subject': subjectColor(course.slug, course.name) } as CSSProperties}
             >
               <div className="notes-course-top">
                 <SubjectTile subjectId={course.slug} name={course.name} size="md" />
@@ -198,12 +204,11 @@ function NotesLectureList({ course }: { course: NoteCourseMeta }) {
       />
 
       <Group ariaLabel={`${course.name} lectures`}>
-        {course.lectures.map((lec, i) => (
+        {course.lectures.map((lec) => (
           <a
             key={lec.slug}
             href={`#/notes/${course.slug}/${lec.slug}`}
-            className="notes-lecture-row stagger-item"
-            style={{ '--i': Math.min(i, 7) } as CSSProperties}
+            className="notes-lecture-row"
           >
             <span className="notes-lecture-num tabular" aria-hidden="true">
               {lec.number ?? '·'}
@@ -223,28 +228,23 @@ function NotesLectureList({ course }: { course: NoteCourseMeta }) {
   );
 }
 
-/** Hydrate compact math placeholders (<span class="m"> and <div class="mb">) with KaTeX. */
-function hydrateNoteDom(container: HTMLElement, courseSlug: string, noteSlug: string) {
-  const inlineMath = Array.from(container.querySelectorAll<HTMLElement>('span.m'));
-  for (const el of inlineMath) {
-    if (el.dataset.katexDone) continue;
-    const tex = el.textContent ?? '';
-    katex.render(tex, el, { displayMode: false, throwOnError: false, strict: 'ignore', trust: false });
-    el.dataset.katexDone = '1';
-  }
-
-  const blockMath = Array.from(container.querySelectorAll<HTMLElement>('div.mb'));
-  for (const el of blockMath) {
-    if (el.dataset.katexDone) continue;
-    const tex = el.textContent ?? '';
-    katex.render(tex, el, { displayMode: true, throwOnError: false, strict: 'ignore', trust: false });
+function renderMathNode(el: HTMLElement) {
+  if (el.dataset.katexDone) return;
+  const displayMode = el.tagName === 'DIV' && el.classList.contains('mb');
+  const tex = el.textContent ?? '';
+  katex.render(tex, el, { displayMode, throwOnError: false, strict: 'ignore', trust: false });
+  if (displayMode) {
     el.setAttribute('role', 'region');
     el.setAttribute('aria-label', 'Equation');
     el.tabIndex = 0;
-    el.dataset.katexDone = '1';
   }
+  el.dataset.katexDone = '1';
+}
 
-  const tables = Array.from(container.querySelectorAll<HTMLElement>('div.ts'));
+function decorateBlockChrome(root: HTMLElement, courseSlug: string, noteSlug: string) {
+  const tables = root.matches('div.ts')
+    ? [root]
+    : Array.from(root.querySelectorAll<HTMLElement>('div.ts'));
   for (const el of tables) {
     if (!el.hasAttribute('role')) {
       el.setAttribute('role', 'region');
@@ -253,7 +253,9 @@ function hydrateNoteDom(container: HTMLElement, courseSlug: string, noteSlug: st
     }
   }
 
-  const headings = Array.from(container.querySelectorAll<HTMLElement>('h2[id], h3[id], h4[id]'));
+  const headings = root.matches('h2[id], h3[id], h4[id]')
+    ? [root]
+    : Array.from(root.querySelectorAll<HTMLElement>('h2[id], h3[id], h4[id]'));
   for (const h of headings) {
     if (h.querySelector('.note-anchor')) continue;
     const anchor = document.createElement('a');
@@ -263,6 +265,197 @@ function hydrateNoteDom(container: HTMLElement, courseSlug: string, noteSlug: st
     anchor.textContent = '#';
     h.appendChild(anchor);
   }
+}
+
+function collectUnhydratedMath(root: HTMLElement): HTMLElement[] {
+  if (root.matches('span.m, div.mb')) {
+    return root.dataset.katexDone ? [] : [root];
+  }
+  return Array.from(root.querySelectorAll<HTMLElement>('span.m:not([data-katex-done]), div.mb:not([data-katex-done])'));
+}
+
+/** Synchronously hydrate all math & chrome inside a small container or visible block. */
+function hydrateContainerImmediate(container: HTMLElement, courseSlug: string, noteSlug: string) {
+  for (const el of collectUnhydratedMath(container)) {
+    renderMathNode(el);
+  }
+  decorateBlockChrome(container, courseSlug, noteSlug);
+}
+
+/**
+ * Progressive viewport-first hydration for long lecture notes:
+ * 1. Reads top-level block rects ONCE before any DOM writes (no layout thrash).
+ * 2. Synchronously hydrates visible + near-viewport blocks so first paint is crisp.
+ * 3. Observes offscreen blocks with IntersectionObserver to hydrate approaching math
+ *    in 5 ms frame slices before it enters view.
+ * 4. Drains any remaining far-offscreen blocks in 4 ms idle slices while paused during scroll.
+ */
+function hydrateArticleProgressive(
+  article: HTMLElement,
+  courseSlug: string,
+  noteSlug: string,
+  scrollContainer?: HTMLElement | null,
+): () => void {
+  const blocks = Array.from(article.children).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement,
+  );
+  if (blocks.length === 0) {
+    hydrateContainerImmediate(article, courseSlug, noteSlug);
+    return () => undefined;
+  }
+
+  const viewportTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
+  const viewportHeight = scrollContainer ? scrollContainer.clientHeight : (window.innerHeight || 844);
+  const nearTop = viewportTop - 220;
+  const nearBottom = viewportTop + viewportHeight + 360;
+
+  // Single read pass before any DOM mutations.
+  const rects = blocks.map((b) => b.getBoundingClientRect());
+  const visibleBlocks: HTMLElement[] = [];
+  const offscreenBlocks: HTMLElement[] = [];
+
+  for (let i = 0; i < blocks.length; i++) {
+    const r = rects[i];
+    if (r.bottom >= nearTop && r.top <= nearBottom) {
+      visibleBlocks.push(blocks[i]);
+    } else {
+      offscreenBlocks.push(blocks[i]);
+    }
+  }
+
+  // Hydrate visible blocks immediately (typically 5–25 formulas -> <10 ms).
+  for (const block of visibleBlocks) {
+    hydrateContainerImmediate(block, courseSlug, noteSlug);
+  }
+
+  if (offscreenBlocks.length === 0) {
+    return () => undefined;
+  }
+
+  let cancelled = false;
+  let rafId = 0;
+  let idleId = 0;
+  let scrollResumeTimer = 0;
+  let scrolling = false;
+
+  const highBlocks = new Set<HTMLElement>();
+  const highQueue: HTMLElement[] = [];
+  const lowQueue: HTMLElement[] = [...offscreenBlocks];
+  let lowCursor = 0;
+  let activeLowNodes: HTMLElement[] = [];
+  let activeLowIdx = 0;
+
+  const enqueueHighBlock = (block: HTMLElement) => {
+    if (highBlocks.has(block)) return;
+    highBlocks.add(block);
+    decorateBlockChrome(block, courseSlug, noteSlug);
+    const nodes = collectUnhydratedMath(block);
+    if (nodes.length > 0) {
+      highQueue.push(...nodes);
+      scheduleHigh();
+    }
+  };
+
+  const drainHigh = () => {
+    rafId = 0;
+    if (cancelled) return;
+    const deadline = performance.now() + 5;
+    while (highQueue.length > 0) {
+      const node = highQueue.shift()!;
+      renderMathNode(node);
+      if (performance.now() >= deadline) break;
+    }
+    if (highQueue.length > 0) {
+      scheduleHigh();
+    } else if (!scrolling) {
+      scheduleLow();
+    }
+  };
+
+  const scheduleHigh = () => {
+    if (cancelled || rafId) return;
+    rafId = requestAnimationFrame(drainHigh);
+  };
+
+  const drainLow = (idleDeadline?: IdleDeadline) => {
+    idleId = 0;
+    if (cancelled || scrolling || highQueue.length > 0) return;
+    const start = performance.now();
+    const maxBudget = idleDeadline ? Math.min(4, Math.max(2, idleDeadline.timeRemaining() - 2)) : 4;
+
+    while (performance.now() - start < maxBudget) {
+      if (activeLowIdx >= activeLowNodes.length) {
+        if (lowCursor >= lowQueue.length) return;
+        const block = lowQueue[lowCursor++];
+        if (highBlocks.has(block)) continue;
+        decorateBlockChrome(block, courseSlug, noteSlug);
+        activeLowNodes = collectUnhydratedMath(block);
+        activeLowIdx = 0;
+        if (activeLowNodes.length === 0) continue;
+      }
+      renderMathNode(activeLowNodes[activeLowIdx++]);
+    }
+    if (activeLowIdx < activeLowNodes.length || lowCursor < lowQueue.length) {
+      scheduleLow();
+    }
+  };
+
+  const scheduleLow = () => {
+    if (cancelled || idleId || scrolling || highQueue.length > 0) return;
+    if (activeLowIdx >= activeLowNodes.length && lowCursor >= lowQueue.length) return;
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(drainLow, { timeout: 600 });
+    } else {
+      idleId = window.setTimeout(() => drainLow(), 32);
+    }
+  };
+
+  const scrollTarget: EventTarget = scrollContainer ?? window;
+  const onScroll = () => {
+    scrolling = true;
+    if (scrollResumeTimer) window.clearTimeout(scrollResumeTimer);
+    scrollResumeTimer = window.setTimeout(() => {
+      scrolling = false;
+      scheduleLow();
+    }, 180);
+  };
+  scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+
+  let observer: IntersectionObserver | null = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const block = entry.target as HTMLElement;
+          observer?.unobserve(block);
+          enqueueHighBlock(block);
+        }
+      },
+      {
+        root: scrollContainer ?? null,
+        rootMargin: '420px 0px 640px 0px',
+        threshold: 0,
+      },
+    );
+    for (const block of offscreenBlocks) {
+      observer.observe(block);
+    }
+  }
+
+  scheduleLow();
+
+  return () => {
+    cancelled = true;
+    observer?.disconnect();
+    scrollTarget.removeEventListener('scroll', onScroll);
+    if (rafId) cancelAnimationFrame(rafId);
+    if (idleId) {
+      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+      else window.clearTimeout(idleId);
+    }
+    if (scrollResumeTimer) window.clearTimeout(scrollResumeTimer);
+  };
 }
 
 export function NoteReader({
@@ -286,8 +479,9 @@ export function NoteReader({
   onBack?: () => void;
   onNavigateNote?: (target: NoteOpenTarget) => void;
 }) {
-  const [doc, setDoc] = useState<NoteDocument | null>(null);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const initialDoc = peekNoteDocument(courseSlug, noteSlug);
+  const [doc, setDoc] = useState<NoteDocument | null>(initialDoc);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(initialDoc ? 'ready' : 'loading');
   const [activeHeading, setActiveHeading] = useState<string>('');
   const [tocOpen, setTocOpen] = useState(false);
 
@@ -297,6 +491,12 @@ export function NoteReader({
   const flashTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const cached = peekNoteDocument(courseSlug, noteSlug);
+    if (cached) {
+      setDoc(cached);
+      setStatus('ready');
+      return;
+    }
     let active = true;
     setStatus('loading');
     void fetchNoteDocument(courseSlug, noteSlug).then((loaded) => {
@@ -321,6 +521,17 @@ export function NoteReader({
     const target = root.querySelector<HTMLElement>(`#${escaped}`);
     if (!target) return;
 
+    // Immediately hydrate target section + following siblings so jumped-to math is crisp.
+    if (doc) {
+      let cursor: Element | null = target;
+      for (let i = 0; i < 6 && cursor; i++) {
+        if (cursor instanceof HTMLElement) {
+          hydrateContainerImmediate(cursor, doc.courseSlug, doc.slug);
+        }
+        cursor = cursor.nextElementSibling;
+      }
+    }
+
     const behavior: ScrollBehavior = motion === 'full' ? 'smooth' : 'auto';
     target.scrollIntoView({ behavior, block: 'start' });
     setActiveHeading(targetId);
@@ -337,25 +548,30 @@ export function NoteReader({
     }
   };
 
-  // Hydrate KaTeX synchronously right after DOM update, then scroll to target heading
+  // Position scroll first, then hydrate visible KaTeX synchronously and defer offscreen math.
   useLayoutEffect(() => {
     if (status !== 'ready' || !doc) return;
-    if (subtitleRef.current) hydrateNoteDom(subtitleRef.current, doc.courseSlug, doc.slug);
-    if (buildsOnRef.current) hydrateNoteDom(buildsOnRef.current, doc.courseSlug, doc.slug);
-    if (articleRef.current) hydrateNoteDom(articleRef.current, doc.courseSlug, doc.slug);
 
     if (headingId) {
       scrollToHeading(headingId, true);
     } else if (scrollContainer) {
       scrollContainer.scrollTo({ top: 0, behavior: 'auto' });
-    } else {
+    } else if (window.scrollY > 0) {
       window.scrollTo(0, 0);
     }
 
+    if (subtitleRef.current) hydrateContainerImmediate(subtitleRef.current, doc.courseSlug, doc.slug);
+    if (buildsOnRef.current) hydrateContainerImmediate(buildsOnRef.current, doc.courseSlug, doc.slug);
+
+    const stopHydration = articleRef.current
+      ? hydrateArticleProgressive(articleRef.current, doc.courseSlug, doc.slug, scrollContainer)
+      : undefined;
+
     return () => {
+      stopHydration?.();
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
     };
-  }, [doc, status, headingId]);
+  }, [doc, status, headingId, scrollContainer]);
 
   // Scrollspy for desktop TOC
   useEffect(() => {
@@ -693,10 +909,11 @@ export default function NotesApp({
   headingId?: string;
   motion: EffectiveMotion;
 }) {
-  const [index, setIndex] = useState<NotesIndex | null>(null);
+  const [index, setIndex] = useState<NotesIndex | null>(() => peekNotesIndex());
   const [error, setError] = useState(false);
 
   useEffect(() => {
+    if (index) return;
     let active = true;
     void fetchNotesIndex().then((loaded) => {
       if (!active) return;
@@ -706,7 +923,7 @@ export default function NotesApp({
     return () => {
       active = false;
     };
-  }, []);
+  }, [index]);
 
   if (error) {
     return (
@@ -721,9 +938,15 @@ export default function NotesApp({
 
   if (!index) {
     return (
-      <div className="section-stack notes-shell" role="status" aria-live="polite">
+      <div className="section-stack notes-shell notes-shell-loading" role="status" aria-live="polite">
         <PageHeader eyebrow="Semester 1" title="Notes" />
-        <div className="notes-skeleton notes-skeleton-box" />
+        <div className="notes-skeleton notes-skeleton-search" />
+        <div className="notes-course-grid" aria-hidden="true">
+          <div className="notes-skeleton notes-skeleton-card" />
+          <div className="notes-skeleton notes-skeleton-card" />
+          <div className="notes-skeleton notes-skeleton-card" />
+          <div className="notes-skeleton notes-skeleton-card" />
+        </div>
       </div>
     );
   }

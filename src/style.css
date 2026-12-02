@@ -1741,6 +1741,7 @@ a.insight-card:active { transform: scale(0.99); }
 .source-note-heading { font-weight: 500; overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) { .source-note-link:hover { opacity: 0.84; } }
 @media (min-width: 1024px) { .main-notes-reader { max-width: 1040px; } }
+.notes-fallback { min-height: 540px; }
 .card-answer > .anki-content { font-weight: 400; }
 
 .caught-up { padding: var(--spacing-8) var(--spacing-6); text-align: center; }

@@ -23,6 +23,14 @@ function baseUrl(): string {
   return raw.endsWith('/') ? raw : `${raw}/`;
 }
 
+export function peekNotesIndex(): NotesIndex | null {
+  return indexCache;
+}
+
+export function peekNoteDocument(courseSlug: string, noteSlug: string): NoteDocument | null {
+  return noteCache.get(`${courseSlug}/${noteSlug}`) ?? null;
+}
+
 export function fetchNotesIndex(): Promise<NotesIndex | null> {
   if (indexCache) return Promise.resolve(indexCache);
   if (!indexPromise) {

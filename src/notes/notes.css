@@ -101,6 +101,8 @@
   gap: var(--spacing-3);
   padding: var(--spacing-4);
   min-height: 60px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
   transition: background var(--dur-fast) var(--ease-out);
 }
 
@@ -185,9 +187,7 @@
   gap: var(--spacing-2);
   margin: calc(-1 * var(--spacing-3)) calc(-1 * var(--page-pad)) var(--spacing-4);
   padding: var(--spacing-2) var(--page-pad);
-  background: var(--chrome);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  background: var(--bg);
   border-bottom: 1px solid var(--separator);
 }
 
@@ -328,6 +328,38 @@
 
 .note-prose > :first-child {
   margin-top: 0;
+}
+
+/* Defer offscreen style/layout/paint for long lecture notes without breaking heading scrollspy. */
+.note-prose > p,
+.note-prose > ul,
+.note-prose > ol,
+.note-prose > .mb,
+.note-prose > blockquote {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+}
+
+.note-prose > .nc,
+.note-prose > .ts,
+.note-prose > pre.nc-code {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
+/* Quiet placeholder style for offscreen math prior to progressive KaTeX hydration. */
+.note-prose span.m:not([data-katex-done]) {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--label-secondary);
+}
+
+.note-prose div.mb:not([data-katex-done]) {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--label-secondary);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .note-prose h2,
@@ -973,6 +1005,16 @@
   margin-top: var(--spacing-2);
 }
 
+.notes-skeleton-search {
+  height: 44px;
+  border-radius: var(--radius-sm);
+}
+
+.notes-skeleton-card {
+  height: 126px;
+  border-radius: var(--radius-md);
+}
+
 /* Hover states */
 @media (hover: hover) and (pointer: fine) {
   .notes-course-card:hover {
@@ -1049,7 +1091,7 @@
 
 /* Reduced / Off motion */
 :root[data-motion="reduced"] .notes-overlay {
-  animation: fade-in 140ms var(--ease-out) both;
+  animation: none;
 }
 
 :root[data-motion="reduced"] .note-prose details.nc > summary.nc-t::after {
