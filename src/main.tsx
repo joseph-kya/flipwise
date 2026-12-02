@@ -104,19 +104,15 @@ function formatTodayLabel(): string {
 function LessonRows({
   subject,
   log,
-  animateDots = false,
-  stagger = false,
   onOpenLectureOptions,
 }: {
   subject: Subject;
   log: readonly ReviewEvent[];
-  animateDots?: boolean;
-  stagger?: boolean;
   onOpenLectureOptions?: (lectureId: string) => void;
 }) {
   return (
     <>
-      {subject.lectures.map((lecture: Lecture, i: number) => {
+      {subject.lectures.map((lecture: Lecture) => {
         const knowledge = mastery(
           log as ReviewEvent[],
           subject.id,
@@ -131,13 +127,11 @@ function LessonRows({
         const link = (
           <a
             key={onOpenLectureOptions ? undefined : lecture.id}
-            className={`lesson-row${stagger && !onOpenLectureOptions ? ' stagger-item' : ''}`}
-            style={{ '--i': Math.min(i, 7) } as CSSProperties}
+            className="lesson-row"
             href={`#/study/${subject.id}/${lecture.id}`}
           >
             <span
-              className={`mastery-indicator mastery-${level}${animateDots ? ' dot-pop' : ''}`}
-              style={{ '--i': Math.min(i, 7) } as CSSProperties}
+              className={`mastery-indicator mastery-${level}`}
               aria-hidden="true"
             />
             <span className="lesson-title">{lecture.title}</span>
@@ -156,11 +150,7 @@ function LessonRows({
 
         if (!onOpenLectureOptions) return link;
         return (
-          <div
-            key={lecture.id}
-            className={`lesson-item${stagger ? ' stagger-item' : ''}`}
-            style={{ '--i': Math.min(i, 7) } as CSSProperties}
-          >
+          <div key={lecture.id} className="lesson-item">
             {link}
             <button
               type="button"
@@ -181,35 +171,25 @@ function LessonRows({
 function SubjectGroup({ log }: { log: readonly ReviewEvent[] }) {
   const subjects = useSubjects();
   const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
-  const [freshOpenId, setFreshOpenId] = useState<string | null>(null);
-  const seenOpenRef = useRef<Set<string>>(new Set());
 
   const toggleSubject = (id: string) => {
     setOpenIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-        if (!seenOpenRef.current.has(id)) {
-          seenOpenRef.current.add(id);
-          setFreshOpenId(id);
-        }
-      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
   return (
     <div className="group group-divider group-icons">
-      {subjects.map((s, i) => {
+      {subjects.map((s) => {
         const isOpen = openIds.has(s.id);
         const panelId = `lessons-${s.id}`;
         return (
           <div
             key={s.id}
-            className={`subject-details stagger-item${isOpen ? ' is-open' : ''}`}
-            style={{ '--i': Math.min(i, 7) } as CSSProperties}
+            className={`subject-details${isOpen ? ' is-open' : ''}`}
           >
             <button
               type="button"
@@ -229,7 +209,7 @@ function SubjectGroup({ log }: { log: readonly ReviewEvent[] }) {
             <div id={panelId} className="accordion-shell" aria-hidden={!isOpen}>
               <div className="accordion-inner">
                 <div className="lesson-list">
-                  <LessonRows subject={s} log={log} animateDots={freshOpenId === s.id && isOpen} />
+                  <LessonRows subject={s} log={log} />
                 </div>
               </div>
             </div>
@@ -531,6 +511,8 @@ function App() {
       void fetchNotesIndex();
       void loadNotesApp();
       void loadStudySession();
+      void loadCalendarPage();
+      void loadAppearancePage();
     };
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 1500 });
@@ -736,6 +718,9 @@ function App() {
     : undefined;
   const washColor = washSubject ? subjectColor(washSubject.id, washSubject.name) : notesWashColor;
   const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !noteOverlay;
+  const isTopTabRoute =
+    !parts[1] &&
+    (parts[0] === '' || parts[0] === 'subjects' || parts[0] === 'notes' || parts[0] === 'calendar' || parts[0] === 'settings');
   const routeScreenKey =
     parts[0] === 'notes'
       ? `notes:${notesRoute.courseSlug ?? ''}:${notesRoute.noteSlug ?? ''}`
@@ -856,7 +841,7 @@ function App() {
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
-          className={`route-screen${isStudyRoute ? ' route-screen-study' : ''}`}
+          className={`route-screen${isStudyRoute ? ' route-screen-study' : isTopTabRoute ? ' route-screen-tab' : ''}`}
         >
           {parts[0] === '' ? (
           <div className="section-stack">
@@ -962,7 +947,6 @@ function App() {
                 <LessonRows
                   subject={routeSubject}
                   log={log}
-                  stagger
                   onOpenLectureOptions={(lectureId) => setStudySheet({ subjectId: routeSubject.id, lectureId })}
                 />
               </Group>
@@ -1145,7 +1129,7 @@ function App() {
               className="tab-item"
               href="#/"
               aria-current={parts[0] === '' ? 'page' : undefined}>
-                <span className="tab-icon" key={parts[0] === '' ? 'today-on' : 'today-off'}>
+                <span className="tab-icon">
                 <TodayTabIcon />
               </span>
               <span>Today</span>
@@ -1155,7 +1139,7 @@ function App() {
               href="#/subjects"
               aria-current={parts[0] === 'subjects' ? 'page' : undefined}
             >
-              <span className="tab-icon" key={parts[0] === 'subjects' ? 'subj-on' : 'subj-off'}>
+              <span className="tab-icon">
                 <SubjectsTabIcon />
               </span>
               <span>Subjects</span>
@@ -1165,7 +1149,7 @@ function App() {
               href="#/notes"
               aria-current={parts[0] === 'notes' ? 'page' : undefined}
             >
-              <span className="tab-icon" key={parts[0] === 'notes' ? 'notes-on' : 'notes-off'}>
+              <span className="tab-icon">
                 <NotesTabIcon />
               </span>
               <span>Notes</span>
@@ -1177,8 +1161,7 @@ function App() {
                   parts[0] === 'calendar' || parts[0] === 'insights' ? 'page' : undefined
                 }
               >
-              <span className="tab-icon" key={parts[0] === 'calendar' || parts[0] === 'insights' ? 'cal-on' : 'cal-off'}
-                >
+              <span className="tab-icon">
                   <CalendarTabIcon />
               </span>
               <span>Calendar</span>
@@ -1188,7 +1171,7 @@ function App() {
               href="#/settings"
               aria-current={parts[0] === 'settings' ? 'page' : undefined}
             >
-              <span className="tab-icon" key={parts[0] === 'settings' ? 'set-on' : 'set-off'}>
+              <span className="tab-icon">
                 <SettingsTabIcon />
               </span>
               <span>Settings</span>

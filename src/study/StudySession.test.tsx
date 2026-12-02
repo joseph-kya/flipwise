@@ -332,9 +332,9 @@ describe('StudySession deck-open transition & state integrity', () => {
     expect(cardEnter).not.toMatch(/\b(height|width|margin|padding|top|left)\s*:/);
 
     expect(css).toMatch(/\.route-screen\s*\{[^}]*animation:\s*screen-enter[^;]*backwards/);
+    expect(css).toMatch(/\.route-screen-study[\s\S]*?animation:\s*none/);
     expect(css).toMatch(/\.card-face-back\s*\{[^}]*visibility:\s*hidden/);
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.route-screen[\s\S]*?fade-in/);
-    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.card-shell-enter[\s\S]*?fade-in/);
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.route-screen[\s\S]*?\.card-shell-enter[\s\S]*?animation:\s*none/);
     expect(css).toContain(':root[data-motion="reduced"] .route-screen');
     expect(css).toContain(':root[data-motion="reduced"] .card-shell-enter');
   });

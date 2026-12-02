@@ -5,7 +5,7 @@
  * when its panel arrives (the slide itself is the text's entrance: one entrance per container),
  * pauses while offscreen, and collapses to a complete static frame under Motion = Reduced/Off.
  */
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Rating } from '../reviewLog';
 import { STUDY_CONFIG } from '../scheduler';
 import { Group, IconButton, RatingButton, Row } from '../ui';
@@ -29,7 +29,7 @@ const cachedOutcomes = () => (outcomeCache ??= ratingOutcomes());
 // ---------------------------------------------------------------------------
 // Panel 1: memory fades, a review catches it just before it's gone, gaps stretch.
 
-function CurveVisual({ run, motion }: { run: number; motion: Motion }) {
+function CurveVisual({ active, motion }: { active: boolean; motion: Motion }) {
   const gaps = cachedChain();
   const W = 320, top = 26, catchY = 100, forgetY = 110, axisY = 158, x0 = 14;
   const weights = gaps.map((g) => Math.log10(g / 60_000) + 0.6);
@@ -37,24 +37,24 @@ function CurveVisual({ run, motion }: { run: number; motion: Motion }) {
   const xs = weights.reduce<number[]>((acc, w) => [...acc, acc.at(-1)! + w * scale], [x0]);
   // Timeline: each decay takes longer than the last (the gaps stretch), each catch is quick.
   const times: { start: number; dur: number }[] = [];
-  let t = 0.25;
-  for (let i = 0; i < gaps.length; i++) { const dur = 0.42 + i * 0.1; times.push({ start: t, dur }); t += dur + 0.22; }
+  let t = 0.2;
+  for (let i = 0; i < gaps.length; i++) { const dur = 0.36 + i * 0.08; times.push({ start: t, dur }); t += dur + 0.18; }
   const glyph = useRef<SVGGElement>(null);
 
   useEffect(() => {
     const g = glyph.current;
-    if (!g || motion !== 'full' || typeof g.animate !== 'function') return;
+    if (!g || !active || motion !== 'full' || typeof g.animate !== 'function') return;
     const total = t * 1000;
     const frames: Keyframe[] = [{ transform: `translateX(${xs[0]}px)`, offset: 0 }];
     times.forEach(({ start, dur }, i) => {
       const land = (start + dur) * 1000;
       frames.push({ transform: `translateX(${xs[i]}px)`, offset: Math.min(1, land / total) });
-      frames.push({ transform: `translateX(${xs[i + 1]}px)`, offset: Math.min(1, (land + 220) / total), easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+      frames.push({ transform: `translateX(${xs[i + 1]}px)`, offset: Math.min(1, (land + 180) / total), easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
     });
     frames.sort((a, b) => (a.offset as number) - (b.offset as number));
     const anim = g.animate(frames, { duration: total, fill: 'both', easing: 'linear' });
     return () => anim.cancel();
-  }, [run, motion]);
+  }, [active, motion]);
 
   const decay = (i: number) => {
     const a = xs[i], b = xs[i + 1], w = b - a;
@@ -74,10 +74,10 @@ function CurveVisual({ run, motion }: { run: number; motion: Motion }) {
         return (
           <g key={i}>
             <path className="xp-anim xp-draw xp-decay" pathLength={1} d={decay(i)} style={sv({ animationDelay: `${start}s`, animationDuration: `${dur}s` })} />
-            <line className="xp-anim xp-draw xp-rise" pathLength={1} x1={xs[i + 1]} x2={xs[i + 1]} y1={catchY} y2={top} style={sv({ animationDelay: `${end + 0.06}s`, animationDuration: '0.16s' })} />
+            <line className="xp-anim xp-draw xp-rise" pathLength={1} x1={xs[i + 1]} x2={xs[i + 1]} y1={catchY} y2={top} style={sv({ animationDelay: `${end + 0.05}s`, animationDuration: '0.16s' })} />
             <circle className="xp-anim xp-catch" cx={xs[i + 1]} cy={catchY} r={5} style={sv({ animationDelay: `${end}s`, transformOrigin: `${xs[i + 1]}px ${catchY}px` })} />
             <line className="xp-anim xp-tick" x1={xs[i + 1]} x2={xs[i + 1]} y1={axisY - 4} y2={axisY + 4} style={sv({ animationDelay: `${end}s` })} />
-            <text className="xp-anim xp-gap" x={(xs[i] + xs[i + 1]) / 2} y={axisY + 20} style={sv({ animationDelay: `${end + 0.05}s` })}>{shortGap(g)}</text>
+            <text className="xp-anim xp-gap" x={(xs[i] + xs[i + 1]) / 2} y={axisY + 20} style={sv({ animationDelay: `${end + 0.04}s` })}>{shortGap(g)}</text>
           </g>
         );
       })}
@@ -99,22 +99,24 @@ const RATINGS: { key: Rating; label: string; meaning: string }[] = [
   { key: 'easy', label: 'Easy', meaning: 'instant' },
 ];
 
-function RatingsVisual({ run }: { run: number }) {
+function RatingsVisual({ active }: { active: boolean }) {
   const outcomes = cachedOutcomes();
   const [picked, setPicked] = useState<Rating>('good');
-  useEffect(() => setPicked('good'), [run]);
+  useEffect(() => {
+    if (active) setPicked('good');
+  }, [active]);
   const maxLog = Math.log(outcomes.easy / 60_000);
   const frac = (ms: number) => Math.max(0.06, Math.log(ms / 60_000) / maxLog);
   const chosen = RATINGS.find((r) => r.key === picked)!;
   return (
-    <div className="xp-ratings" key={run}>
+    <div className="xp-ratings">
       {RATINGS.map((r, i) => (
         <div key={r.key} className={`xp-rate-row${picked === r.key ? ' is-picked' : ''}`}>
           <RatingButton tone={r.key} className="xp-rate-btn" onClick={() => setPicked(r.key)}>{r.label}</RatingButton>
           <span className="xp-rate-track" aria-hidden="true">
-            <span className={`xp-anim xp-rate-bar xp-rate-${r.key}`} style={sv({ '--f': frac(outcomes[r.key]), animationDelay: `${0.15 + i * 0.07}s` })} />
+            <span className={`xp-anim xp-rate-bar xp-rate-${r.key}`} style={sv({ '--f': frac(outcomes[r.key]), animationDelay: `${0.08 + i * 0.05}s` })} />
           </span>
-          <span className="xp-anim xp-rate-gap tabular" style={sv({ animationDelay: `${0.3 + i * 0.07}s` })}>{shortGap(outcomes[r.key])}</span>
+          <span className="xp-anim xp-rate-gap tabular" style={sv({ animationDelay: `${0.16 + i * 0.05}s` })}>{shortGap(outcomes[r.key])}</span>
         </div>
       ))}
       <p className="xp-rate-caption" aria-live="polite">
@@ -127,32 +129,16 @@ function RatingsVisual({ run }: { run: number }) {
 // ---------------------------------------------------------------------------
 // Panel 3: the daily habit fills up.
 
-function StreakVisual({ run, motion }: { run: number; motion: Motion }) {
+function StreakVisual() {
   const days = 14;
-  const counter = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = counter.current;
-    if (!el) return;
-    if (motion !== 'full') { el.textContent = String(days); return; }
-    el.textContent = '0';
-    const delay = 250, step = 70, t0 = performance.now();
-    let raf = 0;
-    const tick = (now: number) => {
-      const n = Math.max(0, Math.min(days, Math.floor((now - t0 - delay) / step) + 1));
-      if (el.textContent !== String(n)) el.textContent = String(n); // DOM write, no React render per frame
-      if (n < days) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [run, motion]);
   return (
-    <div className="xp-streak" key={run}>
+    <div className="xp-streak">
       <div className="xp-streak-grid" aria-hidden="true">
         {Array.from({ length: days }, (_, i) => (
-          <span key={i} className="xp-anim xp-day" style={sv({ animationDelay: `${0.25 + i * 0.07}s`, '--k': (i / (days - 1)).toFixed(2) })} />
+          <span key={i} className="xp-anim xp-day" style={sv({ animationDelay: `${0.08 + i * 0.035}s`, '--k': (i / (days - 1)).toFixed(2) })} />
         ))}
       </div>
-      <p className="xp-streak-count"><span ref={counter} className="tabular">{days}</span> days in a row</p>
+      <p className="xp-streak-count"><span className="tabular">{days}</span> days in a row</p>
     </div>
   );
 }
@@ -166,13 +152,13 @@ const caps = [
   ['Programming 1', STUDY_CONFIG.courseNew['programming-1']],
 ] as const;
 
-function Panel({ i, run, motion }: { i: number; run: number; motion: Motion }) {
+function Panel({ i, active, motion }: { i: number; active: boolean; motion: Motion }) {
   if (i === 0)
     return (
       <>
         <h2 className="ob-title">Each card comes back just before you’d forget it</h2>
         <p className="ob-lead">Flipwise uses FSRS, a memory model that predicts when you’re about to forget a card and brings it back right before. Every catch makes the next gap longer.</p>
-        <CurveVisual key={run} run={run} motion={motion} />
+        <CurveVisual active={active} motion={motion} />
       </>
     );
   if (i === 1)
@@ -180,14 +166,14 @@ function Panel({ i, run, motion }: { i: number; run: number; motion: Motion }) {
       <>
         <h2 className="ob-title">Rate honestly</h2>
         <p className="ob-lead">Your rating sets the next gap. Tap one to see what it does to a card you’ve already reviewed three times.</p>
-        <RatingsVisual run={run} />
+        <RatingsVisual active={active} />
       </>
     );
   return (
     <>
       <h2 className="ob-title">A little, every day</h2>
       <p className="ob-lead">Being on board means opening Flipwise daily: 10–20 minutes, due cards first, then new ones.</p>
-      <StreakVisual run={run} motion={motion} />
+      <StreakVisual />
       <Group ariaLabel="Daily habit" className="xp-habit">
         <Row title="New cards are capped per course" subtitle={`${caps.map(([n, c]) => `${n} (${c})`).join(', ')} new cards a day, so reviews never snowball.`} />
         <Row title="Missed a few days?" subtitle="Reviews pile up. Catch-up mode clears them fast." />
@@ -203,13 +189,11 @@ export function Explainer({ index, onIndex }: { index: number; onIndex: (i: numb
   const motion = currentMotion();
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
-  const [runs, setRuns] = useState<number[]>(() => Array(EXPLAINER_PANELS).fill(0));
+  const mounted = useRef(false);
+  const [dragging, setDragging] = useState(false);
   const [visible, setVisible] = useState(true);
   const drag = useRef<{ id: number; x: number; y: number; dx: number; lock: 'none' | 'x' | 'y'; hist: { x: number; t: number }[] } | null>(null);
   const suppressClick = useRef(false);
-
-  // Replay a panel's visual each time it arrives.
-  useEffect(() => { setRuns((r) => r.map((n, i) => (i === index ? n + 1 : n))); }, [index]);
 
   // Pause everything while scrolled out of view.
   useEffect(() => {
@@ -227,10 +211,13 @@ export function Explainer({ index, onIndex }: { index: number; onIndex: (i: numb
   const place = (dx = 0, animate = true) => {
     const el = track.current;
     if (!el) return;
-    el.style.transition = animate && motion === 'full' ? 'transform 420ms cubic-bezier(0.32, 0.72, 0, 1)' : 'none';
+    el.style.transition = animate && motion === 'full' ? 'transform var(--dur-base) var(--ease-drawer)' : 'none';
     el.style.transform = `translate3d(calc(${-index * 100}% + ${dx}px), 0, 0)`;
   };
-  useEffect(() => place(0, true), [index, motion]);
+  useLayoutEffect(() => {
+    place(0, mounted.current);
+    mounted.current = true;
+  }, [index, motion]);
 
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button > 0 || drag.current) return;
@@ -244,6 +231,7 @@ export function Explainer({ index, onIndex }: { index: number; onIndex: (i: numb
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       d.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (d.lock === 'y') return;
+      setDragging(true);
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     }
     const atEdge = (index === 0 && dx > 0) || (index === EXPLAINER_PANELS - 1 && dx < 0);
@@ -258,6 +246,7 @@ export function Explainer({ index, onIndex }: { index: number; onIndex: (i: numb
     if (!d || d.id !== e.pointerId) return;
     drag.current = null;
     if (d.lock !== 'x') return;
+    setDragging(false);
     suppressClick.current = true;
     const first = d.hist[0], last = d.hist.at(-1);
     const v = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0;
@@ -269,7 +258,7 @@ export function Explainer({ index, onIndex }: { index: number; onIndex: (i: numb
   };
 
   return (
-    <div className={`xp${visible ? '' : ' is-offscreen'}`} ref={root} data-motion-mode={motion}>
+    <div className={`xp${visible ? '' : ' is-offscreen'}${dragging ? ' is-dragging' : ''}`} ref={root} data-motion-mode={motion}>
       <div
         className="xp-viewport"
         onPointerDown={down}
@@ -288,7 +277,7 @@ export function Explainer({ index, onIndex }: { index: number; onIndex: (i: numb
               aria-hidden={i !== index}
               inert={i !== index ? true : undefined}
             >
-              <Panel i={i} run={runs[i]} motion={motion} />
+              <Panel i={i} active={i === index} motion={motion} />
             </section>
           ))}
         </div>
