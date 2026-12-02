@@ -18,6 +18,7 @@ import {
   fetchNotesIndex,
   peekNoteDocument,
   peekNotesIndex,
+  prefetchNoteDocument,
   type NoteOpenTarget,
 } from './sourceLink';
 import type { NoteCourseMeta, NoteDocument, NoteHeading, NotesIndex } from './types';
@@ -209,6 +210,9 @@ function NotesLectureList({ course }: { course: NoteCourseMeta }) {
             key={lec.slug}
             href={`#/notes/${course.slug}/${lec.slug}`}
             className="notes-lecture-row"
+            onPointerEnter={() => prefetchNoteDocument(course.slug, lec.slug)}
+            onPointerDown={() => prefetchNoteDocument(course.slug, lec.slug)}
+            onFocus={() => prefetchNoteDocument(course.slug, lec.slug)}
           >
             <span className="notes-lecture-num tabular" aria-hidden="true">
               {lec.number ?? '·'}
@@ -228,17 +232,52 @@ function NotesLectureList({ course }: { course: NoteCourseMeta }) {
   );
 }
 
-function renderMathNode(el: HTMLElement) {
-  if (el.dataset.katexDone) return;
+const MAX_KATEX_CACHE = 2000;
+const katexHtmlCache = new Map<string, string>();
+let notesKatexFontsWarmed = false;
+
+function warmNotesKatexFonts() {
+  if (notesKatexFontsWarmed || typeof document === 'undefined' || !('fonts' in document)) return;
+  notesKatexFontsWarmed = true;
+  const fonts = [
+    '400 1em KaTeX_Main',
+    '700 1em KaTeX_Main',
+    'italic 400 1em KaTeX_Math',
+    '400 1em KaTeX_AMS',
+    '400 1em KaTeX_Size1',
+    '400 1em KaTeX_Size2',
+  ];
+  for (const font of fonts) {
+    try {
+      void document.fonts.load(font);
+    } catch {
+      // Ignore font load errors in test environments.
+    }
+  }
+}
+
+function renderMathNode(el: HTMLElement): boolean {
+  if (el.dataset.katexDone) return false;
   const displayMode = el.tagName === 'DIV' && el.classList.contains('mb');
   const tex = el.textContent ?? '';
-  katex.render(tex, el, { displayMode, throwOnError: false, strict: 'ignore', trust: false });
+  const cacheKey = `${displayMode ? '1' : '0'}:${tex}`;
+  let html = katexHtmlCache.get(cacheKey);
+  if (html === undefined) {
+    html = katex.renderToString(tex, { displayMode, throwOnError: false, strict: 'ignore', trust: false });
+    if (katexHtmlCache.size >= MAX_KATEX_CACHE) {
+      const oldest = katexHtmlCache.keys().next().value;
+      if (oldest !== undefined) katexHtmlCache.delete(oldest);
+    }
+    katexHtmlCache.set(cacheKey, html);
+  }
+  el.innerHTML = html;
   if (displayMode) {
     el.setAttribute('role', 'region');
     el.setAttribute('aria-label', 'Equation');
     el.tabIndex = 0;
   }
   el.dataset.katexDone = '1';
+  return displayMode || tex.length > 48;
 }
 
 function decorateBlockChrome(root: HTMLElement, courseSlug: string, noteSlug: string) {
@@ -282,68 +321,92 @@ function hydrateContainerImmediate(container: HTMLElement, courseSlug: string, n
   decorateBlockChrome(container, courseSlug, noteSlug);
 }
 
+interface StagedArticleHandle {
+  flushAll: () => void;
+  cleanup: () => void;
+}
+
 /**
- * Progressive viewport-first hydration for long lecture notes:
- * 1. Reads top-level block rects ONCE before any DOM writes (no layout thrash).
- * 2. Synchronously hydrates visible + near-viewport blocks so first paint is crisp.
- * 3. Observes offscreen blocks with IntersectionObserver to hydrate approaching math
- *    in 5 ms frame slices before it enters view.
- * 4. Drains any remaining far-offscreen blocks in 4 ms idle slices while paused during scroll.
+ * Staged off-document mounting + frame-budgeted KaTeX hydration:
+ * 1. Parses `html` in an inert `<template>` (zero live style recalc or layout).
+ * 2. Mounts ONLY the initial above-the-fold blocks on Frame 0 (no synchronous KaTeX / getBoundingClientRect),
+ *    so click-to-paint INP lands in a single lightweight frame.
+ * 3. Starts progressive hydration on the frame AFTER initial paint settles: hydrates at most 1 complex/display
+ *    formula or ≤2 short inline formulas (≤2 ms) per frame, then attaches a 4-block scroll buffer.
+ * 4. Defers far-below-the-fold block attachment until scroll, TOC/heading jump (`flushAll`), or idle (900 ms),
+ *    so offscreen DOM never bloats opening layout.
  */
-function hydrateArticleProgressive(
+function mountArticleProgressive(
   article: HTMLElement,
+  html: string,
   courseSlug: string,
   noteSlug: string,
-  scrollContainer?: HTMLElement | null,
-): () => void {
-  const blocks = Array.from(article.children).filter(
+  options: {
+    scrollContainer?: HTMLElement | null;
+    headingId?: string;
+    onActiveHeading?: (id: string) => void;
+  },
+): StagedArticleHandle {
+  const { scrollContainer, headingId, onActiveHeading } = options;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const pendingBlocks = Array.from(tpl.content.children).filter(
     (el): el is HTMLElement => el instanceof HTMLElement,
   );
-  if (blocks.length === 0) {
+
+  if (pendingBlocks.length === 0) {
+    article.innerHTML = html;
     hydrateContainerImmediate(article, courseSlug, noteSlug);
-    return () => undefined;
+    return { flushAll: () => undefined, cleanup: () => undefined };
   }
 
-  const viewportTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
-  const viewportHeight = scrollContainer ? scrollContainer.clientHeight : (window.innerHeight || 844);
-  const nearTop = viewportTop - 220;
-  const nearBottom = viewportTop + viewportHeight + 360;
-
-  // Single read pass before any DOM mutations.
-  const rects = blocks.map((b) => b.getBoundingClientRect());
-  const visibleBlocks: HTMLElement[] = [];
-  const offscreenBlocks: HTMLElement[] = [];
-
-  for (let i = 0; i < blocks.length; i++) {
-    const r = rects[i];
-    if (r.bottom >= nearTop && r.top <= nearBottom) {
-      visibleBlocks.push(blocks[i]);
-    } else {
-      offscreenBlocks.push(blocks[i]);
-    }
+  let initialCount = Math.min(pendingBlocks.length, 6);
+  let targetIdx = -1;
+  if (headingId) {
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(headingId) : headingId;
+    targetIdx = pendingBlocks.findIndex((b) => b.id === headingId || Boolean(b.querySelector(`#${escaped}`)));
+    initialCount = targetIdx >= 0 ? Math.min(pendingBlocks.length, targetIdx + 7) : pendingBlocks.length;
   }
 
-  // Hydrate visible blocks immediately (typically 5–25 formulas -> <10 ms).
-  for (const block of visibleBlocks) {
-    hydrateContainerImmediate(block, courseSlug, noteSlug);
+  const initialBlocks = pendingBlocks.splice(0, initialCount);
+  const initialFrag = document.createDocumentFragment();
+  for (const block of initialBlocks) {
+    decorateBlockChrome(block, courseSlug, noteSlug);
+    initialFrag.appendChild(block);
   }
-
-  if (offscreenBlocks.length === 0) {
-    return () => undefined;
-  }
+  article.replaceChildren(initialFrag);
 
   let cancelled = false;
   let rafId = 0;
   let idleId = 0;
+  let tailDelayTimer = 0;
   let scrollResumeTimer = 0;
   let scrolling = false;
+  let observersReady = false;
+  let eagerBufferRemaining = headingId ? 0 : 4;
+  let streamTail = false;
 
   const highBlocks = new Set<HTMLElement>();
   const highQueue: HTMLElement[] = [];
-  const lowQueue: HTMLElement[] = [...offscreenBlocks];
+  const lowQueue: HTMLElement[] = [];
   let lowCursor = 0;
   let activeLowNodes: HTMLElement[] = [];
   let activeLowIdx = 0;
+
+  let headingObserver: IntersectionObserver | null = null;
+  let mathObserver: IntersectionObserver | null = null;
+
+  const observeHeadingsIn = (blocks: HTMLElement[]) => {
+    if (!headingObserver) return;
+    for (const b of blocks) {
+      if (b.matches('h2[id], h3[id], h4[id]')) headingObserver.observe(b);
+      else {
+        for (const h of Array.from(b.querySelectorAll<HTMLElement>('h2[id], h3[id], h4[id]'))) {
+          headingObserver.observe(h);
+        }
+      }
+    }
+  };
 
   const enqueueHighBlock = (block: HTMLElement) => {
     if (highBlocks.has(block)) return;
@@ -352,83 +415,33 @@ function hydrateArticleProgressive(
     const nodes = collectUnhydratedMath(block);
     if (nodes.length > 0) {
       highQueue.push(...nodes);
-      scheduleHigh();
+      scheduleWork();
     }
   };
 
-  const drainHigh = () => {
-    rafId = 0;
-    if (cancelled) return;
-    const deadline = performance.now() + 5;
-    while (highQueue.length > 0) {
-      const node = highQueue.shift()!;
-      renderMathNode(node);
-      if (performance.now() >= deadline) break;
+  const priorityBlocks = targetIdx >= 0
+    ? initialBlocks.slice(Math.max(0, targetIdx - 1), targetIdx + 6)
+    : initialBlocks;
+  for (const block of priorityBlocks) {
+    highBlocks.add(block);
+    highQueue.push(...collectUnhydratedMath(block));
+  }
+  if (targetIdx >= 0) {
+    for (const block of initialBlocks) {
+      if (!highBlocks.has(block)) lowQueue.push(block);
     }
-    if (highQueue.length > 0) {
-      scheduleHigh();
-    } else if (!scrolling) {
-      scheduleLow();
-    }
-  };
+  }
 
-  const scheduleHigh = () => {
-    if (cancelled || rafId) return;
-    rafId = requestAnimationFrame(drainHigh);
-  };
-
-  const drainLow = (idleDeadline?: IdleDeadline) => {
-    idleId = 0;
-    if (cancelled || scrolling || highQueue.length > 0) return;
-    const start = performance.now();
-    const maxBudget = idleDeadline ? Math.min(4, Math.max(2, idleDeadline.timeRemaining() - 2)) : 4;
-
-    while (performance.now() - start < maxBudget) {
-      if (activeLowIdx >= activeLowNodes.length) {
-        if (lowCursor >= lowQueue.length) return;
-        const block = lowQueue[lowCursor++];
-        if (highBlocks.has(block)) continue;
-        decorateBlockChrome(block, courseSlug, noteSlug);
-        activeLowNodes = collectUnhydratedMath(block);
-        activeLowIdx = 0;
-        if (activeLowNodes.length === 0) continue;
-      }
-      renderMathNode(activeLowNodes[activeLowIdx++]);
-    }
-    if (activeLowIdx < activeLowNodes.length || lowCursor < lowQueue.length) {
-      scheduleLow();
-    }
-  };
-
-  const scheduleLow = () => {
-    if (cancelled || idleId || scrolling || highQueue.length > 0) return;
-    if (activeLowIdx >= activeLowNodes.length && lowCursor >= lowQueue.length) return;
-    if (typeof window.requestIdleCallback === 'function') {
-      idleId = window.requestIdleCallback(drainLow, { timeout: 600 });
-    } else {
-      idleId = window.setTimeout(() => drainLow(), 32);
-    }
-  };
-
-  const scrollTarget: EventTarget = scrollContainer ?? window;
-  const onScroll = () => {
-    scrolling = true;
-    if (scrollResumeTimer) window.clearTimeout(scrollResumeTimer);
-    scrollResumeTimer = window.setTimeout(() => {
-      scrolling = false;
-      scheduleLow();
-    }, 180);
-  };
-  scrollTarget.addEventListener('scroll', onScroll, { passive: true });
-
-  let observer: IntersectionObserver | null = null;
-  if (typeof IntersectionObserver !== 'undefined') {
-    observer = new IntersectionObserver(
+  const ensureObservers = () => {
+    if (observersReady) return;
+    observersReady = true;
+    if (typeof IntersectionObserver === 'undefined') return;
+    mathObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           const block = entry.target as HTMLElement;
-          observer?.unobserve(block);
+          mathObserver?.unobserve(block);
           enqueueHighBlock(block);
         }
       },
@@ -438,23 +451,191 @@ function hydrateArticleProgressive(
         threshold: 0,
       },
     );
-    for (const block of offscreenBlocks) {
-      observer.observe(block);
+    for (const b of lowQueue) mathObserver.observe(b);
+
+    if (onActiveHeading) {
+      headingObserver = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((e) => e.isIntersecting)
+            .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+          if (visible.length > 0) {
+            onActiveHeading(visible[0].target.id);
+          }
+        },
+        {
+          root: scrollContainer ?? null,
+          rootMargin: '-72px 0px -68% 0px',
+          threshold: 0,
+        },
+      );
+      observeHeadingsIn(initialBlocks);
     }
-  }
+  };
 
-  scheduleLow();
+  const attachBatch = (batch: HTMLElement[]) => {
+    if (batch.length === 0) return;
+    const frag = document.createDocumentFragment();
+    for (const block of batch) {
+      frag.appendChild(block);
+    }
+    article.appendChild(frag);
+    for (const block of batch) {
+      lowQueue.push(block);
+      mathObserver?.observe(block);
+    }
+    observeHeadingsIn(batch);
+  };
 
-  return () => {
-    cancelled = true;
-    observer?.disconnect();
-    scrollTarget.removeEventListener('scroll', onScroll);
-    if (rafId) cancelAnimationFrame(rafId);
-    if (idleId) {
-      if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
-      else window.clearTimeout(idleId);
+  const flushAll = () => {
+    if (pendingBlocks.length === 0) return;
+    ensureObservers();
+    attachBatch(pendingBlocks.splice(0, pendingBlocks.length));
+  };
+
+  const drainLow = (idleDeadline?: IdleDeadline) => {
+    idleId = 0;
+    if (cancelled || scrolling || highQueue.length > 0) return;
+    if (pendingBlocks.length > 0) {
+      ensureObservers();
+      attachBatch(pendingBlocks.splice(0, 14));
+      scheduleLow();
+      return;
+    }
+
+    const start = performance.now();
+    const maxBudget = idleDeadline ? Math.min(3, Math.max(1.5, idleDeadline.timeRemaining() - 2)) : 3;
+    let rendered = 0;
+    while (rendered < 3 && performance.now() - start < maxBudget) {
+      if (activeLowIdx >= activeLowNodes.length) {
+        if (lowCursor >= lowQueue.length) return;
+        const block = lowQueue[lowCursor++];
+        if (highBlocks.has(block)) continue;
+        decorateBlockChrome(block, courseSlug, noteSlug);
+        activeLowNodes = collectUnhydratedMath(block);
+        activeLowIdx = 0;
+        if (activeLowNodes.length === 0) continue;
+      }
+      const heavy = renderMathNode(activeLowNodes[activeLowIdx++]);
+      rendered++;
+      if (heavy) break;
+    }
+    if (activeLowIdx < activeLowNodes.length || lowCursor < lowQueue.length) {
+      scheduleLow();
+    }
+  };
+
+  const scheduleLow = () => {
+    if (cancelled || idleId || scrolling || highQueue.length > 0 || tailDelayTimer) return;
+    if (pendingBlocks.length === 0 && activeLowIdx >= activeLowNodes.length && lowCursor >= lowQueue.length) return;
+    if (typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(drainLow, { timeout: 1000 });
+    } else {
+      idleId = window.setTimeout(() => drainLow(), 64);
+    }
+  };
+
+  const stepWork = () => {
+    rafId = 0;
+    if (cancelled) return;
+    if (highQueue.length > 0) {
+      const deadline = performance.now() + 2;
+      let count = 0;
+      while (highQueue.length > 0 && count < 2) {
+        const heavy = renderMathNode(highQueue.shift()!);
+        count++;
+        if (heavy || performance.now() >= deadline) break;
+      }
+      if (highQueue.length > 0 || !observersReady || eagerBufferRemaining > 0 || (streamTail && pendingBlocks.length > 0)) {
+        scheduleWork();
+      } else {
+        scheduleLow();
+      }
+      return;
+    }
+
+    ensureObservers();
+    if (eagerBufferRemaining > 0 && pendingBlocks.length > 0) {
+      const n = Math.min(eagerBufferRemaining, pendingBlocks.length);
+      eagerBufferRemaining -= n;
+      attachBatch(pendingBlocks.splice(0, n));
+      if (highQueue.length > 0 || (streamTail && pendingBlocks.length > 0)) {
+        scheduleWork();
+      } else {
+        scheduleLow();
+      }
+      return;
+    }
+
+    if (streamTail && pendingBlocks.length > 0) {
+      attachBatch(pendingBlocks.splice(0, 12));
+      if (pendingBlocks.length > 0 || highQueue.length > 0) {
+        scheduleWork();
+      } else {
+        scheduleLow();
+      }
+      return;
+    }
+
+    scheduleLow();
+  };
+
+  const scheduleWork = () => {
+    if (cancelled || rafId) return;
+    rafId = requestAnimationFrame(stepWork);
+  };
+
+  // Let the opened note paint cleanly first (double-rAF), then begin progressive hydration.
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    if (cancelled) return;
+    scheduleWork();
+  });
+
+  const scrollTarget: EventTarget = scrollContainer ?? window;
+  const onScroll = () => {
+    scrolling = true;
+    if (pendingBlocks.length > 0 && !streamTail) {
+      streamTail = true;
+      scheduleWork();
     }
     if (scrollResumeTimer) window.clearTimeout(scrollResumeTimer);
+    scrollResumeTimer = window.setTimeout(() => {
+      scrolling = false;
+      scheduleLow();
+    }, 220);
+  };
+  scrollTarget.addEventListener('scroll', onScroll, { passive: true });
+
+  const onToggle = (e: Event) => {
+    const target = e.target;
+    if (target instanceof HTMLDetailsElement && target.open) {
+      hydrateContainerImmediate(target, courseSlug, noteSlug);
+    }
+  };
+  article.addEventListener('toggle', onToggle, true);
+
+  tailDelayTimer = window.setTimeout(() => {
+    tailDelayTimer = 0;
+    scheduleLow();
+  }, 950);
+
+  return {
+    flushAll,
+    cleanup: () => {
+      cancelled = true;
+      mathObserver?.disconnect();
+      headingObserver?.disconnect();
+      scrollTarget.removeEventListener('scroll', onScroll);
+      article.removeEventListener('toggle', onToggle, true);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (idleId) {
+        if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId);
+        else window.clearTimeout(idleId);
+      }
+      if (tailDelayTimer) window.clearTimeout(tailDelayTimer);
+      if (scrollResumeTimer) window.clearTimeout(scrollResumeTimer);
+    },
   };
 }
 
@@ -489,6 +670,11 @@ export function NoteReader({
   const subtitleRef = useRef<HTMLParagraphElement>(null);
   const buildsOnRef = useRef<HTMLDivElement>(null);
   const flashTimerRef = useRef<number | null>(null);
+  const stagedRef = useRef<StagedArticleHandle | null>(null);
+
+  useEffect(() => {
+    warmNotesKatexFonts();
+  }, []);
 
   useEffect(() => {
     const cached = peekNoteDocument(courseSlug, noteSlug);
@@ -517,6 +703,7 @@ export function NoteReader({
   const scrollToHeading = (targetId: string, highlight = true) => {
     const root = articleRef.current;
     if (!root) return;
+    stagedRef.current?.flushAll();
     const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(targetId) : targetId;
     const target = root.querySelector<HTMLElement>(`#${escaped}`);
     if (!target) return;
@@ -548,9 +735,25 @@ export function NoteReader({
     }
   };
 
-  // Position scroll first, then hydrate visible KaTeX synchronously and defer offscreen math.
+  // Mount article blocks progressively off-document, position scroll, then hydrate KaTeX in budgeted frames.
   useLayoutEffect(() => {
     if (status !== 'ready' || !doc) return;
+
+    if (subtitleRef.current && subtitleRef.current.querySelector('span.m, div.mb')) {
+      hydrateContainerImmediate(subtitleRef.current, doc.courseSlug, doc.slug);
+    }
+    if (buildsOnRef.current && buildsOnRef.current.querySelector('span.m, div.mb')) {
+      hydrateContainerImmediate(buildsOnRef.current, doc.courseSlug, doc.slug);
+    }
+
+    const staged = articleRef.current
+      ? mountArticleProgressive(articleRef.current, doc.html, doc.courseSlug, doc.slug, {
+          scrollContainer,
+          headingId,
+          onActiveHeading: setActiveHeading,
+        })
+      : null;
+    stagedRef.current = staged;
 
     if (headingId) {
       scrollToHeading(headingId, true);
@@ -560,43 +763,12 @@ export function NoteReader({
       window.scrollTo(0, 0);
     }
 
-    if (subtitleRef.current) hydrateContainerImmediate(subtitleRef.current, doc.courseSlug, doc.slug);
-    if (buildsOnRef.current) hydrateContainerImmediate(buildsOnRef.current, doc.courseSlug, doc.slug);
-
-    const stopHydration = articleRef.current
-      ? hydrateArticleProgressive(articleRef.current, doc.courseSlug, doc.slug, scrollContainer)
-      : undefined;
-
     return () => {
-      stopHydration?.();
+      staged?.cleanup();
+      if (stagedRef.current === staged) stagedRef.current = null;
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
     };
   }, [doc, status, headingId, scrollContainer]);
-
-  // Scrollspy for desktop TOC
-  useEffect(() => {
-    if (status !== 'ready' || !doc || !articleRef.current || typeof IntersectionObserver === 'undefined') return;
-    const nodes = Array.from(articleRef.current.querySelectorAll<HTMLElement>('h2[id], h3[id], h4[id]'));
-    if (nodes.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
-          setActiveHeading(visible[0].target.id);
-        }
-      },
-      {
-        root: scrollContainer ?? null,
-        rootMargin: '-72px 0px -68% 0px',
-        threshold: 0,
-      },
-    );
-    for (const n of nodes) observer.observe(n);
-    return () => observer.disconnect();
-  }, [doc, status, scrollContainer]);
 
   // Intercept internal #/notes/... link clicks when inside study overlay or same-note anchor
   const handleContentClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -766,11 +938,7 @@ export function NoteReader({
             )}
           </header>
 
-          <div
-            ref={articleRef}
-            className="note-prose"
-            dangerouslySetInnerHTML={{ __html: doc.html }}
-          />
+          <div ref={articleRef} className="note-prose" />
 
           {(doc.prev || doc.next) && (
             <nav className="notes-prev-next" aria-label="Adjacent lectures">
@@ -778,6 +946,8 @@ export function NoteReader({
                 <a
                   className="notes-pager-card notes-pager-prev"
                   href={`#/notes/${doc.courseSlug}/${doc.prev.slug}`}
+                  onPointerEnter={() => doc.prev && prefetchNoteDocument(doc.courseSlug, doc.prev.slug)}
+                  onPointerDown={() => doc.prev && prefetchNoteDocument(doc.courseSlug, doc.prev.slug)}
                   onClick={(e) => {
                     if (onNavigateNote && doc.prev) {
                       e.preventDefault();
@@ -799,6 +969,8 @@ export function NoteReader({
                 <a
                   className="notes-pager-card notes-pager-next"
                   href={`#/notes/${doc.courseSlug}/${doc.next.slug}`}
+                  onPointerEnter={() => doc.next && prefetchNoteDocument(doc.courseSlug, doc.next.slug)}
+                  onPointerDown={() => doc.next && prefetchNoteDocument(doc.courseSlug, doc.next.slug)}
                   onClick={(e) => {
                     if (onNavigateNote && doc.next) {
                       e.preventDefault();
@@ -835,7 +1007,7 @@ export function NoteReader({
         onClose={() => setTocOpen(false)}
       >
         <div className="notes-toc-sheet-body">
-          {renderTocList(true)}
+          {tocOpen && renderTocList(true)}
         </div>
       </Sheet>
     </div>

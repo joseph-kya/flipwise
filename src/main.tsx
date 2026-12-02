@@ -841,7 +841,7 @@ function App() {
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
-          className={`route-screen${isStudyRoute ? ' route-screen-study' : isTopTabRoute ? ' route-screen-tab' : ''}`}
+          className={`route-screen${isStudyRoute ? ' route-screen-study' : isTopTabRoute || isNotesReader ? ' route-screen-tab' : ''}`}
         >
           {parts[0] === '' ? (
           <div className="section-stack">

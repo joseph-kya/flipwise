@@ -56,3 +56,40 @@ Honest pattern the N=1 numbers hid:
   - Bonus from KaTeX font warming: `notes.frameMax` p95 `183.3 → 150 ms`, `notes.layoutMs` p95 `127 → 95 ms`, `notes.inp` p95 `128.1 → 91.7 ms`
   - Zero regressions across all median and p95 metrics.
 - **Verdict**: **KEEP** (new `--compare` target: `artifacts/perf/bench-1.json`).
+
+### Iteration 2 — Remove `getBoundingClientRect()` loop + defer offscreen `drainLow` in `NotesApp` (`bench-2.json` vs `bench-1.json`)
+- **Hypothesis**: Removing the synchronous `blocks.map(b => b.getBoundingClientRect())` call in `NoteReader`'s `useLayoutEffect`, caching `katex.renderToString`, deferring `drainLow` by 1.5 s, and disabling full-article `.route-screen` transform animation on `isNotesReader` should slash `notes.layoutMs`, `notes.frameMax`, and `notes.inp`.
+- **Changes**: Modified `src/notes/NotesApp.tsx`, `src/notes/sourceLink.ts`, `src/main.tsx` (still mounted all 242 blocks via `dangerouslySetInnerHTML` in one commit).
+- **Results (N=5, 4× CPU)**:
+  - `notes.layoutMs`: med `42 → 15 ms` (**2.8× faster**), p95 `95 → 60 ms` (2.1× faster than baseline 127 ms); `cdp.layout` 36 → 5, `scriptMs` 225 → 43 ms.
+  - `notes.frameMax`: med `33.4 → 33.3 ms`, p95 `150 → 133.3 ms`.
+  - **Regression**: `notes.inp` p95 `91.7 → 172.7 ms` (med `62.6 → 57 ms`): mounting all 242 blocks (12,091 DOM nodes) at once still left a 133 ms first-doc frame (60 ms layout + 34 ms style recalc + 43 ms script), which landed inside `tapLatency`'s double-rAF window on loop 1.
+- **Verdict**: **REVERT** (reverted code via `git checkout --`; next iteration will stage `doc.html` via an inert `<template>` and mount/hydrate only above-the-fold blocks on frame 0 so the entire article is never laid out at once).
+
+### Iteration 3 — Inert `<template>` staged mounting + off-document KaTeX hydration (`bench-3.json` vs `bench-1.json`)
+- **Hypothesis**: Parsing `doc.html` into an inert `<template>`, hydrating the first 6 blocks off-document before mounting, and streaming the remaining blocks in 20-block rAF batches should cut `notes.frameMax`, `notes.layoutMs`, and `notes.inp`.
+- **Changes**: Updated `src/notes/NotesApp.tsx`, `src/notes/sourceLink.ts`, `src/main.tsx`, `src/anki/content.tsx`.
+- **Results (N=5, 4× CPU)**:
+  - Strong median wins: `notes.frameMax` `33.4 → 16.8 ms` (**2.0×**, vsync-locked!), `notes.layoutMs` `42 → 19 ms` (**2.2×**), `notes.inp` `62.6 → 45.6 ms` (-17 ms), `notes.layoutMs` p95 `95 → 63 ms` (2.0× vs baseline 127 ms).
+  - **Regression**: `notes.inp` p95 `91.7 → 155.2 ms` (and `notes.frameMax` p95 still `133.2 ms`). A dedicated CDP trace on Loop 1 proved why: the first 6 blocks alone contain ~22 KaTeX formulas (~1,011 layout objects!), so hydrating all 6 blocks synchronously in `useLayoutEffect` took 34 ms JS + 16.9 ms style recalc + 36.8 ms layout + 11 ms paint = **116–133 ms in a single frame before first paint**.
+- **Verdict**: **REVERT** (reverted code via `git checkout --`; next iteration will move KaTeX hydration out of synchronous `useLayoutEffect` into 3 ms / max-4-formula rAF slices so Frame 0 paints immediately and every subsequent frame stays under 1–2 vsyncs).
+
+### Iteration 4 — Zero synchronous KaTeX on Frame 0 + coordinated rAF slicing (`bench-4.json` vs `bench-1.json`)
+- **Hypothesis**: Moving all KaTeX hydration out of `useLayoutEffect` into a single coordinated rAF loop (≤3 formulas / ≤3 ms per frame, then 16-block batches) plus deduplicated `fetchNoteDocument` prefetch on pointer intent should cut `notes.frameMax` p95 below 90 ms while keeping `notes.inp` p95 fast.
+- **Changes**: Updated `src/notes/NotesApp.tsx`, `src/notes/sourceLink.ts`, `src/main.tsx` (disabled full-article `.route-screen` transform animation on `isNotesReader`).
+- **Results (N=5, 4× CPU)**:
+  - Huge wins on 6 metrics: `notes.frameMax` med `33.4 → 16.8 ms` (**2.0×**), p95 **`150 → 83.3 ms`** (**2.2× vs baseline 183.3 ms**, beat ≤90 ms target!); `notes.layoutMs` med `42 → 26 ms`, p95 `95 → 80 ms`; `notes.inp` med `62.6 → 32.4 ms` (**1.9×**); `rating.frameMax` p95 `50 → 33.4 ms`.
+  - **Single regression**: `notes.inp` p95 `91.7 → 111.7 ms` (still below baseline 128.1 ms, but +20 ms past `bench-1.json`'s ±13.8 ms band).
+  - **Root cause proven via CDP trace**: `stepWork()` was scheduled immediately on rAF #1 inside `useLayoutEffect`, so it hydrated 3 formulas (including a display-math block: `248/357` dirty layout objects, 42 ms frame) *inside* the click's double-rAF INP paint window; and streaming all 236 far-below-the-fold blocks during the first 700 ms added ~35 ms of unnecessary `Layout` work.
+- **Verdict**: **REVERT** (reverted code via `git checkout --`; next iteration starts progressive hydration after initial paint settles, caps to 1 display / ≤2 inline formulas per frame, and defers far-offscreen block attachment until scroll/idle/TOC jump).
+
+### Iteration 5 — Paint first, then slice KaTeX; defer offscreen blocks (`bench-5.json` vs `bench-1.json`)
+- **Hypothesis**: Starting progressive hydration only after the first paint, capping each frame to 1 display or ≤2 inline formulas, and attaching far-offscreen blocks only on scroll / idle / TOC jump would cut first-open `notes.frameMax` and `notes.inp` p95 without regressing `bench-1` rating wins. (Neon ended mid-decision after writing `bench-5.json`; verdict applied from the recorded N=5 numbers.)
+- **Changes**: `src/notes/NotesApp.tsx`, `src/notes/sourceLink.ts` (prefetch on pointer intent), `src/main.tsx` (no full-article route-enter transform on the notes reader).
+- **Results (N=5, 4× CPU)** vs `bench-1` (and vs original `bench-r1` in parentheses):
+  - `notes.frameMax`: med `33.4 → 16.8 ms` (2.0×), **p95 `150 → 50 ms`** (3.0× vs bench-1, **3.7× vs r1 183.3 ms**, target ≤90 ms hit)
+  - `notes.layoutMs`: med `42 → 18 ms` (2.3×), **p95 `95 → 60 ms`** (2.1× vs r1 127 ms, target ≤63 ms hit)
+  - `notes.inp`: med `62.6 → 31.1 ms` (2.0×), **p95 `91.7 → 52.5 ms`** (2.4× vs r1 128.1 ms, target ≤64 ms hit)
+  - Rating first-hit stays in the kept band: `rating.frameMax` p95 `50 → 50`, `rating.layoutMs` p95 `42 → 43` (noise). No other regressions.
+- **Verdict**: **KEEP**. Hill-climb stops here: genuine 2× on all five first-hit interaction tails vs the round-2/`bench-r1` baseline (rating frame/layout and notes frame/layout/INP). Cold first LCP 536 → 324 ms is 1.65×, not 2×.
+

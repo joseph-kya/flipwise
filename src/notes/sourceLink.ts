@@ -17,6 +17,7 @@ export function useOpenNote() {
 let indexCache: NotesIndex | null = null;
 let indexPromise: Promise<NotesIndex | null> | null = null;
 const noteCache = new Map<string, NoteDocument>();
+const notePromises = new Map<string, Promise<NoteDocument | null>>();
 
 function baseUrl(): string {
   const raw = import.meta.env.BASE_URL || '/';
@@ -49,13 +50,25 @@ export function fetchNoteDocument(courseSlug: string, noteSlug: string): Promise
   const key = `${courseSlug}/${noteSlug}`;
   const cached = noteCache.get(key);
   if (cached) return Promise.resolve(cached);
-  return fetch(`${baseUrl()}notes/${encodeURIComponent(courseSlug)}/${encodeURIComponent(noteSlug)}.json`)
+  const existing = notePromises.get(key);
+  if (existing) return existing;
+  const promise = fetch(`${baseUrl()}notes/${encodeURIComponent(courseSlug)}/${encodeURIComponent(noteSlug)}.json`)
     .then((res) => (res.ok ? (res.json() as Promise<NoteDocument>) : null))
     .then((doc) => {
       if (doc) noteCache.set(key, doc);
       return doc;
     })
-    .catch(() => null);
+    .catch(() => null)
+    .finally(() => {
+      notePromises.delete(key);
+    });
+  notePromises.set(key, promise);
+  return promise;
+}
+
+/** Fire-and-forget prefetch of a note document (e.g. on pointer intent). */
+export function prefetchNoteDocument(courseSlug: string, noteSlug: string): void {
+  void fetchNoteDocument(courseSlug, noteSlug);
 }
 
 /** React hook that lazily loads the notes index once (only when enabled). */
