@@ -1,12 +1,13 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { Card } from 'ts-fsrs';
-import { CardContent } from '../anki/content';
+import { CardContent, prewarmCardHtml, warmKatexFonts } from '../anki/content';
 import type { DemoCard, Subject } from '../demoSubjects';
 import { AccuracyRing, ConfettiBurst } from '../motion';
 import { plural } from '../plural';
@@ -165,7 +166,6 @@ export function StudySession({
   onOpenStudySheet,
   onCompleteChange,
 }: StudySessionProps) {
-  const [index, setIndex] = useState(0);
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
   const [session, setSession] = useState<ReviewEvent[]>([]);
   const [started, setStarted] = useState(() => Date.now());
@@ -175,6 +175,7 @@ export function StudySession({
 
   const pendingWrite = useRef(false);
   const cardShellRef = useRef<HTMLDivElement>(null);
+  const prevCardIdRef = useRef<string | undefined>(undefined);
   const tintRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -201,6 +202,63 @@ export function StudySession({
   const outcome = sessionOutcome(studying, cards.length, session.length);
   const sessionComplete = outcome === 'complete';
   const caughtUp = outcome === 'caught-up';
+
+  const cardState = card ? states.get(card.cardId) : undefined;
+  const ratingIntervals = useMemo(() => {
+    if (!card) return null;
+    return {
+      again: intervalLabel(schedule(cardState, 'again', previewAt, retention), previewAt),
+      hard: intervalLabel(schedule(cardState, 'hard', previewAt, retention), previewAt),
+      good: intervalLabel(schedule(cardState, 'good', previewAt, retention), previewAt),
+      easy: intervalLabel(schedule(cardState, 'easy', previewAt, retention), previewAt),
+    };
+  }, [card?.cardId, cardState, previewAt, retention]);
+
+  // Warm KaTeX fonts once on session mount and pre-render the current card's back + next card's front
+  // during idle so the first math card and rating→next never stall on font decoding or KaTeX parsing.
+  useEffect(() => {
+    warmKatexFonts();
+  }, []);
+
+  const nextCard = storageReady ? cards[1] : undefined;
+  useEffect(() => {
+    if (!storageReady || (!card && !nextCard)) return;
+    let cancelled = false;
+    const run = () => {
+      if (cancelled) return;
+      if (card) prewarmCardHtml(card, 'back', media);
+      if (nextCard) prewarmCardHtml(nextCard, 'front', media);
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(run, { timeout: 250 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
+    }
+    const id = window.setTimeout(run, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [storageReady, card, nextCard, media]);
+
+  // Reuse .card-shell chrome across card transitions and replay a compositor-only WAAPI entrance.
+  useLayoutEffect(() => {
+    const id = card?.cardId;
+    const prev = prevCardIdRef.current;
+    prevCardIdRef.current = id;
+    if (!id || !prev || id === prev) return;
+    const shell = cardShellRef.current;
+    if (!shell || effectiveMotion !== 'full' || typeof shell.animate !== 'function') return;
+    shell.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 8px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 180, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+  }, [card?.cardId, effectiveMotion]);
 
   const nextAvailable = useMemo(
     () =>
@@ -233,18 +291,22 @@ export function StudySession({
       crypto.randomUUID(),
     );
     pendingWrite.current = true;
-    setSaving(true);
+    const slowTimer = window.setTimeout(() => {
+      if (pendingWrite.current) setSaving(true);
+    }, 120);
     let nextLog: ReviewEvent[];
     try {
       nextLog = await onAppendEvent(event);
     } catch {
+      window.clearTimeout(slowTimer);
       onStorageError('Could not save your rating. Please try again.');
       setSaving(false);
       pendingWrite.current = false;
       return;
     }
-    setSaving(false);
+    window.clearTimeout(slowTimer);
     pendingWrite.current = false;
+    setSaving(false);
     setSession((events) => [...events, event]);
     setRevealedCardId(null);
     setSwipeHint(null);
@@ -264,7 +326,6 @@ export function StudySession({
       onCompleteChange(true);
     }
 
-    setIndex((i) => i + 1);
     setCardStarted(Date.now());
     if (window.scrollY > 0) {
       window.scrollTo(0, 0);
@@ -272,7 +333,6 @@ export function StudySession({
   };
 
   const restart = () => {
-    setIndex(0);
     setRevealedCardId(null);
     setSession([]);
     setStarted(Date.now());
@@ -295,7 +355,6 @@ export function StudySession({
     try {
       await onRemoveEvents([session.at(-1)!.id]);
       setSession((prev) => prev.slice(0, -1));
-      setIndex((i) => Math.max(0, i - 1));
       setRevealedCardId(null);
       onCompleteChange(false);
     } catch {
@@ -546,7 +605,6 @@ export function StudySession({
 
             <div className="card-deck">
               <div
-                key={index}
                 ref={cardShellRef}
                 className="card-shell card-shell-enter"
                 onPointerDown={onCardPointerDown}
@@ -636,10 +694,7 @@ export function StudySession({
                       >
                         {label}
                         <small className="rating-interval">
-                          {intervalLabel(
-                            schedule(states.get(card.cardId), key, previewAt, retention),
-                            previewAt,
-                          )}
+                          {ratingIntervals?.[key]}
                         </small>
                       </button>
                     ))}

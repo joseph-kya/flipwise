@@ -2,8 +2,15 @@ import { createEmptyCard, fsrs, Rating as Grade, State, type Card } from 'ts-fsr
 import type { ReviewEvent, Rating } from './reviewLog';
 export const STUDY_CONFIG = { globalNew: 40, defaultNew: 20, rolloverHour: 4, courseNew: { 'analysis-1': 6, 'robotics': 11, 'physics-1': 18, 'programming-1': 5 } };
 export const grades = { again: Grade.Again, hard: Grade.Hard, good: Grade.Good, easy: Grade.Easy };
+const engineCache = new Map<string, ReturnType<typeof fsrs>>();
 export function engine(retention = .9, fuzz = true) {
-  return fsrs({ request_retention: retention, maximum_interval: 36500, enable_fuzz: fuzz, learning_steps: ['1m', '10m'], relearning_steps: ['10m'] });
+  const key = `${retention}:${fuzz ? 1 : 0}`;
+  let cached = engineCache.get(key);
+  if (!cached) {
+    cached = fsrs({ request_retention: retention, maximum_interval: 36500, enable_fuzz: fuzz, learning_steps: ['1m', '10m'], relearning_steps: ['10m'] });
+    engineCache.set(key, cached);
+  }
+  return cached;
 }
 export function schedule(card: Card | undefined, rating: Rating, at: Date, retention = .9, fuzz = true): Card {
   return engine(retention, fuzz).next(card ?? createEmptyCard(at), at, grades[rating]).card;

@@ -548,6 +548,10 @@ async function clickText(page, text) {
       'notes.frameMax', 'notes.layoutMs', 'notes.inp',
       'options.inp',
     ];
+    const P95_KEY = [
+      'rating.frameMax', 'rating.layoutMs',
+      'notes.frameMax', 'notes.layoutMs', 'notes.inp',
+    ];
     let keep = true;
     const lines = [];
     for (const k of KEY) {
@@ -561,6 +565,18 @@ async function clickText(page, text) {
       if (regress) keep = false;
       const mark = improved ? 'IMPROVED' : regress ? 'REGRESS' : 'NOISE';
       lines.push(`${mark.padEnd(8)} ${k}: ${a.median} → ${b.median} (Δ ${delta > 0 ? '+' : ''}${delta}, band ±${band})`);
+    }
+    for (const k of P95_KEY) {
+      const a = prev.summary && prev.summary[k];
+      const b = result.summary[k];
+      if (!a || !b || !a.n || !b.n) continue;
+      const band = +Math.max(0.15 * Math.abs(a.p95), a.noise, 8).toFixed(1);
+      const delta = +(b.p95 - a.p95).toFixed(1);
+      const improved = delta < -band;
+      const regress = delta > band;
+      if (regress) keep = false;
+      const mark = improved ? 'IMPROVED' : regress ? 'REGRESS' : 'NOISE';
+      lines.push(`${mark.padEnd(8)} ${k}.p95: ${a.p95} → ${b.p95} (Δ ${delta > 0 ? '+' : ''}${delta}, band ±${band})`);
     }
     // A keep decision requires at least one IMPROVED key metric and zero REGRESS.
     const improvedN = lines.filter((l) => l.startsWith('IMPROVED')).length;

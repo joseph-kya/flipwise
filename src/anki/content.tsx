@@ -91,6 +91,67 @@ export function sourceUrl(source: string): string | undefined {
 const cardHtmlCache = new Map<string, string>();
 const MAX_CARD_HTML_CACHE = 400;
 
+let katexFontsWarmed = false;
+/** Preload & decode core KaTeX font faces off the interaction critical path. */
+export function warmKatexFonts(): void {
+  if (katexFontsWarmed || typeof document === "undefined" || !("fonts" in document)) return;
+  katexFontsWarmed = true;
+  const faces = [
+    '400 1em KaTeX_Main',
+    'italic 400 1em KaTeX_Math',
+    '400 1em KaTeX_AMS',
+    '400 1em KaTeX_Size1',
+    '400 1em KaTeX_Size2',
+  ];
+  for (const face of faces) {
+    void document.fonts.load(face).catch(() => undefined);
+  }
+}
+
+function renderAnkiHtml(
+  card: DemoCard,
+  side: "front" | "back",
+  media: Record<string, string> = {},
+): string {
+  if (card.format !== "anki") return "";
+  const text = card[side];
+  const hasMedia = Object.keys(media).length > 0;
+  const cacheKey = !hasMedia ? `${card.id}:${side}:${text}` : null;
+  if (cacheKey) {
+    const cached = cardHtmlCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+  }
+  const holder = document.createElement("div");
+  holder.innerHTML = sanitizeAnki(text, media);
+  if (text.includes('$') || text.includes('\\(') || text.includes('\\[')) {
+    renderMathInElement(holder, {
+      delimiters: MATH_DELIMITERS,
+      throwOnError: false,
+      trust: false,
+      strict: "ignore",
+    });
+  }
+  const result = holder.innerHTML;
+  if (cacheKey) {
+    if (cardHtmlCache.size >= MAX_CARD_HTML_CACHE) {
+      const firstKey = cardHtmlCache.keys().next().value;
+      if (firstKey !== undefined) cardHtmlCache.delete(firstKey);
+    }
+    cardHtmlCache.set(cacheKey, result);
+  }
+  return result;
+}
+
+/** Pre-populate sanitized + KaTeX-rendered HTML for an upcoming card during idle. */
+export function prewarmCardHtml(
+  card: DemoCard | undefined,
+  side: "front" | "back" = "front",
+  media: Record<string, string> = {},
+): void {
+  if (!card || card.format !== "anki" || typeof document === "undefined") return;
+  renderAnkiHtml(card, side, media);
+}
+
 export function CardContent({
   card,
   side,
@@ -101,34 +162,10 @@ export function CardContent({
   media?: Record<string, string>;
 }) {
   const text = card[side];
-  const html = useMemo(() => {
-    if (card.format !== "anki") return "";
-    const hasMedia = Object.keys(media).length > 0;
-    const cacheKey = !hasMedia ? `${card.id}:${side}:${text}` : null;
-    if (cacheKey) {
-      const cached = cardHtmlCache.get(cacheKey);
-      if (cached !== undefined) return cached;
-    }
-    const holder = document.createElement("div");
-    holder.innerHTML = sanitizeAnki(text, media);
-    if (text.includes('$') || text.includes('\\(') || text.includes('\\[')) {
-      renderMathInElement(holder, {
-        delimiters: MATH_DELIMITERS,
-        throwOnError: false,
-        trust: false,
-        strict: "ignore",
-      });
-    }
-    const result = holder.innerHTML;
-    if (cacheKey) {
-      if (cardHtmlCache.size >= MAX_CARD_HTML_CACHE) {
-        const firstKey = cardHtmlCache.keys().next().value;
-        if (firstKey !== undefined) cardHtmlCache.delete(firstKey);
-      }
-      cardHtmlCache.set(cacheKey, result);
-    }
-    return result;
-  }, [card.id, side, text, card.format, media]);
+  const html = useMemo(
+    () => renderAnkiHtml(card, side, media),
+    [card.id, side, text, card.format, media],
+  );
   const openNote = useOpenNote();
   const parsedVault = useMemo(
     () => (card.source && side === "back" ? parseVaultSource(card.source) : null),

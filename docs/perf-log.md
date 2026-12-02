@@ -41,4 +41,18 @@ Honest pattern the N=1 numbers hid:
 
 ## Iterations
 
-(append one section per hypothesis)
+### Iteration 1 — First `rating → next` hitch (`bench-1.json` vs `bench-r1.json`)
+- **Hypothesis**: CDP traces showed Card 1 ("What is a proposition?") has no math while Card 2 (`$x+1=3$`) is the first math card in the session, causing synchronous `KaTeX_Main` / `KaTeX_Math` font fetch + HarfBuzz decode during Layout (131 ms layout, 149.9 ms frameMax). Additionally, `rate()` fired a synchronous `setSaving(true)` commit before IndexedDB finished, remounted `.card-shell` via `key={index}` (causing a double mount when `setLog` arrived before `setIndex`), and created 4 fresh `fsrs()` instances on every render.
+- **Changes**:
+  - Cached `fsrs(...)` engines by `(retention, fuzz)` in `src/scheduler.ts`.
+  - Added `warmKatexFonts()` (`document.fonts.load` for `KaTeX_Main`, `KaTeX_Math`, `KaTeX_AMS`, `KaTeX_Size1`, `KaTeX_Size2`) and `prewarmCardHtml()` in `src/anki/content.tsx`.
+  - In `src/study/StudySession.tsx`: warmed KaTeX fonts on mount, pre-warmed current card back + next card front during idle, memoized the 4 FSRS rating interval labels, deferred `setSaving(true)` by 120 ms (`pendingWrite` ref still guards double-taps synchronously), and reused `.card-shell` chrome with compositor-only WAAPI entrance instead of `key={index}` remount.
+  - Narrow harness fix in `scripts/perf-bench.cjs`: `--compare` previously checked only medians (masking first-hit p95 wins when medians were already vsync 16.8 ms); added p95 comparison (±max(15% of p95, noise, 8)) for the 5 first-hit interaction tail metrics (`rating.frameMax`, `rating.layoutMs`, `notes.frameMax`, `notes.layoutMs`, `notes.inp`).
+- **Results (N=5, 4× CPU)**:
+  - `rating.frameMax`: med `16.8 → 16.8` (Δ 0), **p95 `149.9 → 50.0 ms`** (Δ -99.9 ms, **3.0× faster**, target ≤75 ms hit; `over50` 1 → 0, `longMax` 137 → 0 ms)
+  - `rating.layoutMs`: med `2 → 2` (Δ 0), **p95 `131 → 42 ms`** (Δ -89 ms, **3.1× faster**, target ≤65 ms hit)
+  - `rating.commits`: med `2 → 1`, p95 `4 → 3`
+  - `rating20.frameMax / layoutMs`: `16.8 / 2 → 16.8 / 1` (p95 `4 → 2`)
+  - Bonus from KaTeX font warming: `notes.frameMax` p95 `183.3 → 150 ms`, `notes.layoutMs` p95 `127 → 95 ms`, `notes.inp` p95 `128.1 → 91.7 ms`
+  - Zero regressions across all median and p95 metrics.
+- **Verdict**: **KEEP** (new `--compare` target: `artifacts/perf/bench-1.json`).
