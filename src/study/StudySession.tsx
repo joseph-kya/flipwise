@@ -32,6 +32,7 @@ import {
 import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
 import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
+import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 
 export type StudyCard = DemoCard & QueueCard;
 
@@ -106,16 +107,26 @@ function formatElapsed(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
+function SessionElapsed({ started, paused = false }: { started: number; paused?: boolean }) {
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (paused) return;
+    const id = window.setInterval(() => setTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [paused]);
+  return <>{formatElapsed(tick - started)}</>;
+}
+
 function SessionStatsGroup({
   stats,
   totalCards,
-  elapsed,
+  started,
   motion,
   showHeader = false,
 }: {
   stats: ReturnType<typeof sessionStats>;
   totalCards: number;
-  elapsed: string;
+  started: number;
   motion: EffectiveMotion;
   showHeader?: boolean;
 }) {
@@ -178,7 +189,7 @@ function SessionStatsGroup({
         }
         valueStrong
       />
-      <Row title="Time" value={elapsed} valueStrong />
+      <Row title="Time" value={<SessionElapsed started={started} />} valueStrong />
     </Group>
   );
 }
@@ -614,7 +625,6 @@ export function StudySession({
     log.filter((e) => session.some((review) => review.id === e.id)),
     session.length + cards.length,
   );
-  const elapsed = formatElapsed(now - started);
   const canUndo =
     session.length > 0 &&
     hasStorage &&
@@ -624,60 +634,11 @@ export function StudySession({
   // so we never flash "Page not found", "All caught up", or shift the header when ready.
   if (!storageReady) {
     return (
-      <div className="study-loading" aria-busy="true" aria-live="polite" data-study-state="loading">
-        <div className="page-header-wrap study-page-head">
-          <div className="study-placeholder-back" aria-hidden="true" />
-          <div className="page-head page-head-split" style={{ marginBottom: 0 }}>
-            <div className="page-head-text">
-              <h1 className="page-title">
-                {!globalStudy && routeLecture
-                  ? routeLecture.title
-                  : !globalStudy && routeSubject
-                    ? 'All lessons'
-                    : 'Study'}
-              </h1>
-              {!globalStudy && routeSubject?.collectionLabel && (
-                <p className="page-sub">{routeSubject.collectionLabel}</p>
-              )}
-            </div>
-            <div className="study-head-actions study-placeholder-actions" aria-hidden="true" />
-          </div>
-        </div>
-        <div className="study-layout">
-          <div className="study-main">
-            <div className="study-progress-mobile" aria-hidden="true">
-              <div className="progress-meta">
-                <span className="study-placeholder-line study-placeholder-sm" />
-                <span className="study-placeholder-line study-placeholder-xs" />
-              </div>
-              <div className="progress-track">
-                <div className="progress-fill" style={{ transform: 'scaleX(0)' }} />
-              </div>
-            </div>
-            <div className="card-deck">
-              <section
-                className="study-card study-card-placeholder"
-                aria-label="Preparing study session"
-              >
-                <div className="card-meta" aria-hidden="true">
-                  <span className="study-placeholder-line study-placeholder-xs" />
-                  <span className="study-placeholder-line study-placeholder-xs" />
-                </div>
-                <div className="study-placeholder-body" aria-hidden="true">
-                  <span className="study-placeholder-line study-placeholder-lg" />
-                  <span className="study-placeholder-line study-placeholder-md" />
-                </div>
-                <div className="card-reveal-wrap" aria-hidden="true">
-                  <span className="study-placeholder-btn" />
-                </div>
-              </section>
-            </div>
-          </div>
-          <aside className="study-sidebar" aria-hidden="true">
-            <div className="group study-sidebar-placeholder" />
-          </aside>
-        </div>
-      </div>
+      <StudyLoadingPlaceholder
+        globalStudy={globalStudy}
+        routeSubject={routeSubject}
+        routeLecture={routeLecture}
+      />
     );
   }
 
@@ -732,7 +693,7 @@ export function StudySession({
                       ·{' '}
                     </>
                   )}
-                  {elapsed}
+                  <SessionElapsed started={started} />
                 </span>
               </div>
               <div className="progress-track" aria-hidden="true">
@@ -879,7 +840,7 @@ export function StudySession({
             <SessionStatsGroup
               stats={stats}
               totalCards={session.length + cards.length}
-              elapsed={elapsed}
+              started={started}
               motion={effectiveMotion}
               showHeader
             />
@@ -960,7 +921,7 @@ export function StudySession({
               value={<AnimatedNumber value={stats.done} motion={effectiveMotion} />}
               valueStrong
             />
-            <Row title="Time" value={elapsed} valueStrong />
+            <Row title="Time" value={<SessionElapsed started={started} paused />} valueStrong />
             <Row
               title="Streak"
               value={

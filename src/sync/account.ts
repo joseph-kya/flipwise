@@ -6,8 +6,8 @@
 import type { LogStorage } from '../reviewStorage';
 import type { AccountUser, FirebaseClient } from './client';
 import { firebaseSetup, type FirebaseSetup } from './config';
-import { isSyncableReview } from './demo';
-import { SyncEngine, type SyncStatus } from './engine';
+import { isSyncableReview } from './syncable';
+import type { SyncEngine, SyncStatus } from './engine';
 import { AUTH_SETTLE_MS, AUTH_TIMEOUT_MESSAGE, nextFailureCount, readFailures, writeFailures } from './authRecovery';
 import type { SyncState } from './merge';
 
@@ -195,7 +195,10 @@ export class AccountController {
     if (this.disposed || this.authSeq !== seq) return;
     if (prep === 'switched') this.callbacks.onReplaced();
     this.uid = user.uid;
-    const meta = await local.getUidMeta(user.uid);
+    const [meta, { SyncEngine }] = await Promise.all([
+      local.getUidMeta(user.uid),
+      import('./engine'),
+    ]);
     if (this.disposed || this.authSeq !== seq) return;
     const engine: SyncEngine = new SyncEngine({
       local,

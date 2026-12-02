@@ -1,4 +1,4 @@
 import { createContext, useContext } from "react";
-import { subjects } from "./demoSubjects";
-export const ContentContext = createContext(subjects);
+import type { Subject } from "./demoSubjects";
+export const ContentContext = createContext<Subject[]>([]);
 export const useSubjects = () => useContext(ContentContext);

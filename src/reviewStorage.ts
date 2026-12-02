@@ -1,7 +1,7 @@
 import type { ImportedData } from "./anki/types";
-import { loadReviewLog, withStableId, type ReviewEvent } from "./reviewLog";
+import { loadReviewLog, withStableId, type ReviewEvent } from "./reviewLogCore";
 import { loadSettings, saveSettings, type AppearanceSettings } from "./settings";
-import { isSyncableReview } from "./sync/demo";
+import { isSyncableReview } from "./sync/syncable";
 import {
   BASELINE_U,
   SETTINGS_KEY,

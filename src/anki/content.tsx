@@ -88,6 +88,9 @@ export function sourceUrl(source: string): string | undefined {
     "";
   return /^(obsidian:\/\/|https:\/\/)/i.test(candidate) ? candidate : undefined;
 }
+const cardHtmlCache = new Map<string, string>();
+const MAX_CARD_HTML_CACHE = 400;
+
 export function CardContent({
   card,
   side,
@@ -100,16 +103,32 @@ export function CardContent({
   const text = card[side];
   const html = useMemo(() => {
     if (card.format !== "anki") return "";
+    const hasMedia = Object.keys(media).length > 0;
+    const cacheKey = !hasMedia ? `${card.id}:${side}:${text}` : null;
+    if (cacheKey) {
+      const cached = cardHtmlCache.get(cacheKey);
+      if (cached !== undefined) return cached;
+    }
     const holder = document.createElement("div");
     holder.innerHTML = sanitizeAnki(text, media);
-    renderMathInElement(holder, {
-      delimiters: MATH_DELIMITERS,
-      throwOnError: false,
-      trust: false,
-      strict: "ignore",
-    });
-    return holder.innerHTML;
-  }, [text, card.format, media]);
+    if (text.includes('$') || text.includes('\\(') || text.includes('\\[')) {
+      renderMathInElement(holder, {
+        delimiters: MATH_DELIMITERS,
+        throwOnError: false,
+        trust: false,
+        strict: "ignore",
+      });
+    }
+    const result = holder.innerHTML;
+    if (cacheKey) {
+      if (cardHtmlCache.size >= MAX_CARD_HTML_CACHE) {
+        const firstKey = cardHtmlCache.keys().next().value;
+        if (firstKey !== undefined) cardHtmlCache.delete(firstKey);
+      }
+      cardHtmlCache.set(cacheKey, result);
+    }
+    return result;
+  }, [card.id, side, text, card.format, media]);
   const openNote = useOpenNote();
   const parsedVault = useMemo(
     () => (card.source && side === "back" ? parseVaultSource(card.source) : null),

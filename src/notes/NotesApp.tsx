@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import type { EffectiveMotion } from '../settings';
 import { plural } from '../plural';
 import {

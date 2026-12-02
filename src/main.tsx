@@ -1,12 +1,10 @@
 import { State } from 'ts-fsrs';
-import { AiGuidePage } from './AiGuidePage';
 import { plural } from './plural';
-import { mediaType } from './anki/media';
+import { mediaType } from './anki/mediaType';
 import { ContentContext, useSubjects } from './contentCatalog';
-import { stableCardId, type ImportedData } from './anki/types';
-import { ImportPage } from './anki/ImportPage';
+import { stableCardId, mergeImport, type ImportedData } from './anki/types';
 import { queue, queueCounts, replay } from './scheduler';
-import { secondsPerAnswer } from './forecast';
+import { secondsPerAnswer } from './answerTime';
 import {
   applyDemoStudy,
   applyPresetToAll,
@@ -16,16 +14,12 @@ import {
   type DemoStudyStore,
   type StudyLimits,
 } from './studyOptions';
-import { StudyOptionsSheet } from './study/StudyOptionsSheet';
-import { StudySession } from './study/StudySession';
+import { StudyLoadingPlaceholder } from './study/StudyLoadingPlaceholder';
 import { openReviewStorage, type LogStorage } from './reviewStorage';
 import { AccountController } from './sync/account';
 import { hasRealDecks, restoreProgress, isOnboardingComplete, markOnboardingComplete, shouldShowOnboarding } from './onboarding/flow';
 import { Onboarding, useOnline } from './onboarding/Onboarding';
-import { HowItWorksPage } from './onboarding/HowItWorksPage';
 import { starterImport } from './onboarding/starterPack';
-import { mergeImport } from './anki/types';
-import { CatchupPage } from './CatchupPage';
 import { CATCHUP_BACKLOG, dueCount } from './catchup';
 import {
   Suspense,
@@ -39,20 +33,14 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { subjects as demoSubjects, type Subject, type Lecture } from './demoSubjects';
+import { type Subject, type Lecture } from './demoSubjects';
 import './style.css';
 import './pwa/runtime';
 import { UpdatePrompt } from './pwa/InstallApp';
 import { type ReviewEvent } from './reviewLog';
 import { mastery } from './mastery';
 import { aggregateByDay, streak, toStudyDateKey } from './calendar/dailyStats';
-import { CalendarPage } from './calendar/CalendarPage';
-import { buildDefaultCatalog, computeInsights, type RangeKey, type SubjectFilter,
-} from './insights/aggregate';
-import { InsightDetailPage, isValidChartId } from './insights/InsightDetailPage';
-import { InsightsView } from './insights/InsightsView';
-import { markDemoCleared, seedDemoHistoryIfEmpty } from './insights/seedDemoHistory';
-import { AppearancePage } from './AppearancePage';
+import type { RangeKey, SubjectFilter } from './insights/aggregate';
 import {
   applyAppearance,
   loadSettings,
@@ -80,10 +68,30 @@ import {
   SubjectsTabIcon,
   TodayTabIcon,
 } from './ui';
-import { NoteOpenContext, parseNotesHash, type NoteOpenTarget } from './notes/sourceLink';
+import { fetchNotesIndex, NoteOpenContext, parseNotesHash, type NoteOpenTarget } from './notes/sourceLink';
 
-const NotesApp = lazy(() => import('./notes/NotesApp'));
-const NotesOverlay = lazy(() => import('./notes/NotesApp').then((m) => ({ default: m.NotesOverlay })));
+const loadNotesApp = () => import('./notes/NotesApp');
+const loadStudySession = () => import('./study/StudySession');
+const loadStudyOptionsSheet = () => import('./study/StudyOptionsSheet');
+const loadCalendarPage = () => import('./calendar/CalendarPage');
+const loadInsightsRoute = () => import('./insights/InsightsRoute');
+const loadCatchupPage = () => import('./CatchupPage');
+const loadAppearancePage = () => import('./AppearancePage');
+const loadImportPage = () => import('./anki/ImportPage');
+const loadAiGuidePage = () => import('./AiGuidePage');
+const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
+
+const NotesApp = lazy(loadNotesApp);
+const NotesOverlay = lazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
+const StudySession = lazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
+const StudyOptionsSheet = lazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
+const CalendarPage = lazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
+const InsightsRoute = lazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
+const CatchupPage = lazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
+const AppearancePage = lazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
+const ImportPage = lazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
+const AiGuidePage = lazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
+const HowItWorksPage = lazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 
 function formatTodayLabel(): string {
   const today = new Date();
@@ -247,12 +255,14 @@ function App() {
     setShowDemoPref(value);
     try { localStorage.setItem('flipwise.showDemo', String(value)); } catch { /* preference stays in memory */ }
   };
+  const [demoList, setDemoList] = useState<Subject[]>([]);
   const [demoStudy, setDemoStudy] = useState<DemoStudyStore>(() => loadDemoStudy());
   const [studySheet, setStudySheet] = useState<{ subjectId: string; lectureId?: string } | null>(null);
   const subjects = useMemo(
-    () => [...(imported?.subjects ?? []), ...(!realDecks || showDemo ? applyDemoStudy(demoSubjects, demoStudy) : [])],
-    [imported, realDecks, showDemo, demoStudy],
+    () => [...(imported?.subjects ?? []), ...(!realDecks || showDemo ? applyDemoStudy(demoList, demoStudy) : [])],
+    [imported, realDecks, showDemo, demoList, demoStudy],
   );
+  const [likelyOnboarding] = useState(() => !isOnboardingComplete());
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [catchupActive, setCatchupActive] = useState(false);
   const [noteOverlay, setNoteOverlay] = useState<NoteOpenTarget | null>(null);
@@ -293,7 +303,6 @@ function App() {
   const [completedStudyKey, setCompletedStudyKey] = useState<string | null>(null);
   const [insightsRange, setInsightsRange] = useState<RangeKey>('90d');
   const [insightsSubject, setInsightsSubject] = useState<SubjectFilter>('all');
-  const insightsCatalog = useMemo(() => buildDefaultCatalog(subjects), [subjects]);
 
   const accountRef = useRef<AccountController | null>(null);
   const [accountVersion, setAccountVersion] = useState(0);
@@ -301,8 +310,31 @@ function App() {
   const retireDemoHistory = async (events: ReviewEvent[]) => {
     const demoIds = events.filter((e) => e.demo).map((e) => e.id);
     if (!demoIds.length || !storageRef.current) return events;
+    const { markDemoCleared } = await import('./insights/seedDemoHistory');
     markDemoCleared(true);
     return storageRef.current.remove(demoIds);
+  };
+  const seedDemoIfNeeded = async (
+    storage: LogStorage,
+    currentEvents: ReviewEvent[],
+    decks: ImportedData | null,
+    retention: number,
+  ): Promise<ReviewEvent[]> => {
+    if (currentEvents.length > 0 || hasRealDecks(decks)) return currentEvents;
+    const { seedDemoHistoryIfEmpty } = await import('./insights/seedDemoHistory');
+    const { events: initialEvents, seeded } = seedDemoHistoryIfEmpty(
+      currentEvents,
+      new Date(),
+      retention,
+    );
+    if (seeded) {
+      try {
+        await storage.write(initialEvents);
+      } catch {
+        // Keep seeded demo events in memory if persistence fails.
+      }
+    }
+    return initialEvents;
   };
   const applySynced = (next: { data: ImportedData | null; events: ReviewEvent[] }) => {
     const firstRealDecks = !hasRealDecks(importedRef.current) && hasRealDecks(next.data);
@@ -333,20 +365,21 @@ function App() {
         storageRef.current = storage;
         const loaded = await storage.read();
         const decks = await storage.readDecks();
+        const showOnboard = shouldShowOnboarding({
+          completed: isOnboardingComplete(),
+          realDecks: hasRealDecks(decks),
+          progress: restoreProgress().step,
+        });
         setImported(decks);
-        setOnboardingOpen(shouldShowOnboarding({ completed: isOnboardingComplete(), realDecks: hasRealDecks(decks), progress: restoreProgress().step }));
-        const { events: initialEvents, seeded } = seedDemoHistoryIfEmpty(
-          loaded,
-          new Date(),
-          settings.retention,
-        );
-        if (seeded) {
-          try {
-            await storage.write(initialEvents);
-          } catch {
-            // Keep seeded demo events in memory if persistence fails.
-          }
+        setOnboardingOpen(showOnboard);
+        const needsDemo = !showOnboard && (!hasRealDecks(decks) || showDemoPref === true);
+        if (needsDemo) {
+          const { subjects: builtIn } = await import('./demoSubjects');
+          setDemoList(builtIn);
         }
+        const initialEvents = showOnboard
+          ? loaded
+          : await seedDemoIfNeeded(storage, loaded, decks, settings.retention);
         setLog(initialEvents);
         setStorageReady(true);
         const account = new AccountController(storage, {
@@ -364,6 +397,18 @@ function App() {
       );
   }, []);
   const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!storageReady || onboardingOpen || demoList.length > 0) return;
+    if (realDecks && !showDemo) return;
+    let active = true;
+    void import('./demoSubjects').then(({ subjects: builtIn }) => {
+      if (active) setDemoList(builtIn);
+    });
+    return () => {
+      active = false;
+    };
+  }, [storageReady, onboardingOpen, demoList.length, realDecks, showDemo]);
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -472,9 +517,34 @@ function App() {
   };
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, []);
+
+  // Warm the most common lazy routes + notes index during idle once past onboarding,
+  // so tab switches and deck opens never flash a chunk-loading fallback.
+  useEffect(() => {
+    if (!storageReady || onboardingOpen) return;
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      void fetchNotesIndex();
+      void loadNotesApp();
+      void loadStudySession();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
+    }
+    const id = window.setTimeout(warm, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [storageReady, onboardingOpen]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -501,27 +571,41 @@ function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [hash]);
 
+  const inOnboardingFlow = onboardingOpen || (!storageReady && likelyOnboarding);
   const parts = hash.replace(/^#\//, '').split('/');
   const catalog = useMemo(
-    () => subjects.flatMap((s) => s.lectures.flatMap((l, li) => l.cards.map((c, ci) => ({
-            ...c,
-            cardId: stableCardId(s.id, l.id, c),
-            subjectId: s.id, lessonId: l.id, queuePosition: c.queuePosition ?? li * 1000 + ci,
-            dailyNew: s.dailyNew,
-          })),
-        ),
-      ),
-    [subjects],
+    () =>
+      inOnboardingFlow
+        ? []
+        : subjects.flatMap((s) =>
+            s.lectures.flatMap((l, li) =>
+              l.cards.map((c, ci) => ({
+                ...c,
+                cardId: stableCardId(s.id, l.id, c),
+                subjectId: s.id,
+                lessonId: l.id,
+                queuePosition: c.queuePosition ?? li * 1000 + ci,
+                dailyNew: s.dailyNew,
+              })),
+            ),
+          ),
+    [inOnboardingFlow, subjects],
   );
-  // Derived scheduling state is expensive (replays the whole log). The 1 s ticker only drives
-  // the session clock, so queue math is memoised on the log and a 15 s time bucket.
+  // Queue math is memoised on the log and a 15 s time bucket.
   const tick = Math.floor(now / 15_000);
   const previewAt = useMemo(() => new Date(tick * 15_000 + 14_999), [tick]);
   const visibleIds = useMemo(() => new Set(catalog.map((c) => c.cardId)), [catalog]);
-  const studyLog = useMemo(() => log.filter((e) => visibleIds.has(e.cardId)), [visibleIds, log]);
-  const states = useMemo(() => replay(log), [log]);
+  const studyLog = useMemo(
+    () => (inOnboardingFlow ? [] : log.filter((e) => visibleIds.has(e.cardId))),
+    [inOnboardingFlow, visibleIds, log],
+  );
+  const states = useMemo(
+    () => (inOnboardingFlow ? new Map() : replay(log)),
+    [inOnboardingFlow, log],
+  );
   const unseenBySubject = useMemo(() => {
     const map = new Map<string, number>();
+    if (inOnboardingFlow) return map;
     for (const s of subjects) {
       let unseen = 0;
       for (const l of s.lectures) {
@@ -533,36 +617,65 @@ function App() {
       map.set(s.id, unseen);
     }
     return map;
-  }, [subjects, states]);
+  }, [inOnboardingFlow, subjects, states]);
   const limits = useMemo(
     () => queueLimits(subjects, settings, unseenBySubject, previewAt),
     [subjects, settings, unseenBySubject, previewAt],
   );
-  const secPerAnswer = useMemo(() => secondsPerAnswer(log), [log]);
+  const secPerAnswer = useMemo(
+    () => (studySheet || parts[0] === 'settings' ? secondsPerAnswer(log) : 8),
+    [studySheet, parts[0], log],
+  );
   const logSignature = `${log.length}:${log.at(-1)?.id ?? ''}`;
   const isStudyRoute = parts[0] === 'study';
   const globalStudy = parts[1] === 'global';
   const studySessionKey = isStudyRoute ? `${parts[1] ?? ''}/${parts[2] ?? ''}` : '';
-  const available = useMemo(() => queue(
-    catalog.filter(
-      (c) => globalStudy || (c.subjectId === parts[1] && (parts[2] === 'all' || c.lessonId === parts[2])), ),
-    studyLog,
-    previewAt,
-    limits,
-  ), [catalog, studyLog, globalStudy, parts[1], parts[2], previewAt, limits]);
+  const available = useMemo(
+    () =>
+      !isStudyRoute || inOnboardingFlow
+        ? []
+        : queue(
+            catalog.filter(
+              (c) => globalStudy || (c.subjectId === parts[1] && (parts[2] === 'all' || c.lessonId === parts[2])),
+            ),
+            studyLog,
+            previewAt,
+            limits,
+          ),
+    [isStudyRoute, inOnboardingFlow, catalog, studyLog, globalStudy, parts[1], parts[2], previewAt, limits],
+  );
   const cards = storageReady ? available : [];
   const routeSubject = subjects.find((s) => s.id === parts[1]);
-  const todayCounts = useMemo(() => queueCounts(queue(catalog, studyLog, previewAt, limits), log), [catalog, studyLog, log, previewAt, limits]);
-  const backlog = useMemo(() => (parts[0] === '' ? dueCount(catalog, studyLog, previewAt) : 0), [parts[0], catalog, studyLog, previewAt]);
+  const routeLecture = routeSubject?.lectures.find((l) => l.id === parts[2]);
+  const todayCounts = useMemo(
+    () =>
+      inOnboardingFlow || parts[0] !== ''
+        ? { total: 0, new: 0, review: 0, learning: 0 }
+        : queueCounts(queue(catalog, studyLog, previewAt, limits), log),
+    [inOnboardingFlow, parts[0], catalog, studyLog, log, previewAt, limits],
+  );
+  const backlog = useMemo(
+    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt) : 0),
+    [inOnboardingFlow, parts[0], catalog, studyLog, previewAt],
+  );
 
   const todayKey = toStudyDateKey(new Date(now));
-  const dailyAggregate = useMemo(() => aggregateByDay(log), [log]);
-  const streakStats = useMemo(() => streak(dailyAggregate, todayKey), [dailyAggregate, todayKey]);
+  const dailyAggregate = useMemo(
+    () => (isStudyRoute && !inOnboardingFlow ? aggregateByDay(log) : new Map()),
+    [isStudyRoute, inOnboardingFlow, log],
+  );
+  const streakStats = useMemo(
+    () => (isStudyRoute && !inOnboardingFlow ? streak(dailyAggregate, todayKey) : { current: 0, longest: 0 }),
+    [isStudyRoute, inOnboardingFlow, dailyAggregate, todayKey],
+  );
 
-  const demoReviewCount = useMemo(() => log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0),
-    [log]);
+  const demoReviewCount = useMemo(
+    () => (parts[0] === 'settings' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
+    [parts[0], log],
+  );
 
   const clearDemoHistory = async () => {
+    const { markDemoCleared } = await import('./insights/seedDemoHistory');
     markDemoCleared(true);
     setLog(log.filter((e) => !e.demo));
     if (storageRef.current) {
@@ -573,22 +686,6 @@ function App() {
       }
     }
   };
-
-  const insightsData = useMemo(() => {
-    if (parts[0] !== 'insights') return null;
-    return computeInsights(
-      log.filter((e) => insightsCatalog.some((c) => c.cardId === e.cardId)),
-      insightsCatalog, {
-      range: insightsRange,
-      subjectId: insightsSubject,
-      targetRetention: settings.retention,
-    }, subjects,
-    );
-  }, [
-    parts[0],
-    log, insightsCatalog, insightsRange, insightsSubject, settings.retention,
-    subjects,
-  ]);
 
   const calendarModeControl = (
     <div className="cal-mode-switch">
@@ -638,6 +735,10 @@ function App() {
         ? `study:${studySessionKey}`
         : parts.slice(0, 3).join('/') || 'today';
 
+  if (!storageReady && likelyOnboarding) {
+    return <div className="onboarding" aria-busy="true" />;
+  }
+
   if (onboardingOpen && storageReady) {
     const account = accountRef.current && accountSnapshot && accountSnapshot.phase !== 'unavailable'
       ? { controller: accountRef.current, snapshot: accountSnapshot } : null;
@@ -651,13 +752,28 @@ function App() {
             const { data } = mergeImport(importedRef.current, starterImport(pack, ids), log);
             await commitImport(data, log);
           }}
-          renderImport={(onDone) => <ImportPage existing={imported} events={log} onCommit={commitImport} onDone={onDone} />}
-          renderAiGuide={(onImport) => <AiGuidePage onImport={onImport} />}
+          renderImport={(onDone) => (
+            <Suspense fallback={<div className="section-stack" />}>
+              <ImportPage existing={imported} events={log} onCommit={commitImport} onDone={onDone} />
+            </Suspense>
+          )}
+          renderAiGuide={(onImport) => (
+            <Suspense fallback={<div className="section-stack" />}>
+              <AiGuidePage onImport={onImport} />
+            </Suspense>
+          )}
           onFinish={() => {
             markOnboardingComplete();
             setOnboardingOpen(false);
             if (location.hash !== '#/') location.hash = '#/';
             window.scrollTo(0, 0);
+            if (storageRef.current && log.length === 0 && !hasRealDecks(importedRef.current)) {
+              void seedDemoIfNeeded(storageRef.current, log, importedRef.current, settings.retention)
+                .then((seeded) => {
+                  if (seeded.length > 0) setLog(seeded);
+                })
+                .catch(() => undefined);
+            }
           }}
         />
         {/* Offer service-worker updates after setup; an auth popup must not be interrupted by Reload. */}
@@ -842,44 +958,60 @@ function App() {
             </section>
           </div>
         ) : isStudyRoute ? (
-          <StudySession
-            key={studySessionKey}
-            storageReady={storageReady}
-            globalStudy={globalStudy}
-            subjectId={parts[1] || ''}
-            lectureId={parts[2] || 'all'}
-            subjects={subjects}
-            catalog={catalog}
-            visibleIds={visibleIds}
-            cards={cards}
-            log={log}
-            studyLog={studyLog}
-            states={states}
-            limits={limits}
-            previewAt={previewAt}
-            now={now}
-            retention={settings.retention}
-            media={media}
-            effectiveMotion={effectiveMotion}
-            streakDays={streakStats.current}
-            noteOverlayOpen={Boolean(noteOverlay)}
-            hasStorage={Boolean(storageRef.current)}
-            onAppendEvent={async (event) => {
-              const next = await storageRef.current!.append(event);
-              setLog(next);
-              return next;
-            }}
-            onRemoveEvents={async (ids) => {
-              const next = await storageRef.current!.remove(ids);
-              setLog(next);
-              return next;
-            }}
-            onStorageError={setStorageNotice}
-            onOpenStudySheet={setStudySheet}
-            onCompleteChange={(complete) => setCompletedStudyKey(complete ? studySessionKey : null)}
-          />
+          <Suspense
+            fallback={
+              <StudyLoadingPlaceholder
+                globalStudy={globalStudy}
+                routeSubject={routeSubject}
+                routeLecture={routeLecture}
+              />
+            }
+          >
+            <StudySession
+              key={studySessionKey}
+              storageReady={storageReady}
+              globalStudy={globalStudy}
+              subjectId={parts[1] || ''}
+              lectureId={parts[2] || 'all'}
+              subjects={subjects}
+              catalog={catalog}
+              visibleIds={visibleIds}
+              cards={cards}
+              log={log}
+              studyLog={studyLog}
+              states={states}
+              limits={limits}
+              previewAt={previewAt}
+              now={now}
+              retention={settings.retention}
+              media={media}
+              effectiveMotion={effectiveMotion}
+              streakDays={streakStats.current}
+              noteOverlayOpen={Boolean(noteOverlay)}
+              hasStorage={Boolean(storageRef.current)}
+              onAppendEvent={async (event) => {
+                const next = await storageRef.current!.append(event);
+                setLog(next);
+                return next;
+              }}
+              onRemoveEvents={async (ids) => {
+                const next = await storageRef.current!.remove(ids);
+                setLog(next);
+                return next;
+              }}
+              onStorageError={setStorageNotice}
+              onOpenStudySheet={setStudySheet}
+              onCompleteChange={(complete) => setCompletedStudyKey(complete ? studySessionKey : null)}
+            />
+          </Suspense>
         ) : parts[0] === 'notes' ? (
-          <Suspense fallback={<div className="section-stack"><PageHeader title="Notes" /></div>}>
+          <Suspense
+            fallback={
+              <div className="section-stack notes-fallback" aria-busy="true">
+                <PageHeader eyebrow="Semester 1" title="Notes" />
+              </div>
+            }
+          >
             <NotesApp
               courseSlug={notesRoute.courseSlug}
               noteSlug={notesRoute.noteSlug}
@@ -888,89 +1020,94 @@ function App() {
             />
           </Suspense>
         ) : parts[0] === 'calendar' ? (
-          <CalendarPage
-            events={log}
-            motion={effectiveMotion}
-            headerAccessory={calendarModeControl}
-          />
-        ) : parts[0] === 'insights' && !parts[1] && insightsData ? (
-          <div className="section-stack">
-            <PageHeader title="Insights" trailing={calendarModeControl} />
-            <InsightsView
-              data={insightsData}
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Calendar" trailing={calendarModeControl} /></div>}>
+            <CalendarPage
+              events={log}
+              motion={effectiveMotion}
+              headerAccessory={calendarModeControl}
+            />
+          </Suspense>
+        ) : parts[0] === 'insights' ? (
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Insights" trailing={calendarModeControl} /></div>}>
+            <InsightsRoute
+              chartId={parts[1]}
+              log={log}
+              subjects={subjects}
+              retention={settings.retention}
               range={insightsRange}
               subjectId={insightsSubject}
               motion={effectiveMotion}
+              headerAccessory={calendarModeControl}
               onRangeChange={setInsightsRange}
               onSubjectChange={setInsightsSubject}
             />
-          </div>
-        ) : parts[0] === 'insights' && isValidChartId(parts[1]) && insightsData ? (
-          <InsightDetailPage
-            chartId={parts[1]}
-            data={insightsData}
-            range={insightsRange}
-            subjectId={insightsSubject}
-            motion={effectiveMotion}
-            onRangeChange={setInsightsRange}
-            onSubjectChange={setInsightsSubject}
-          />
+          </Suspense>
         ) : parts[0] === 'catchup' && storageReady ? (
-          <CatchupPage
-            scope={{ subjectId: parts[1] || 'global', lessonId: parts[2] || 'all' }}
-            subjects={subjects}
-            catalog={catalog}
-            log={studyLog}
-            retention={settings.retention}
-            media={media}
-            motion={effectiveMotion}
-            onActiveChange={setCatchupActive}
-            onAppend={async (event) => { const next = await storageRef.current!.append(event); setLog(next); return next; }}
-            onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
-          />
+          <Suspense fallback={<div className="section-stack" />}>
+            <CatchupPage
+              scope={{ subjectId: parts[1] || 'global', lessonId: parts[2] || 'all' }}
+              subjects={subjects}
+              catalog={catalog}
+              log={studyLog}
+              retention={settings.retention}
+              media={media}
+              motion={effectiveMotion}
+              onActiveChange={setCatchupActive}
+              onAppend={async (event) => { const next = await storageRef.current!.append(event); setLog(next); return next; }}
+              onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
+            />
+          </Suspense>
         ) : parts[0] === 'how-it-works' ? (
           <div className="section-stack">
             <PageHeader backHref="#/settings" backLabel="Settings" title="How Flipwise works" />
-            <HowItWorksPage />
+            <Suspense fallback={<div className="section-stack" />}>
+              <HowItWorksPage />
+            </Suspense>
           </div>
         ) : parts[0] === 'ai-guide' ? (
-          <AiGuidePage />
+          <Suspense fallback={<div className="section-stack" />}>
+            <AiGuidePage />
+          </Suspense>
         ) : parts[0] === 'import' ? (
+          <Suspense fallback={<div className="section-stack" />}>
             <ImportPage
               existing={imported}
               events={log}
               onCommit={commitImport}
             />
-          ) : parts[0] === 'settings' ? (
-          <AppearancePage
-            settings={settings}
-            effectiveMotion={effectiveMotion}
-            osReducedMotion={osReducedMotion}
-            onChange={updateSettings}
-            data={
-              imported ?? {
-                subjects,
-                media: {},
-                packageName: 'Flipwise',
-                notes: 0,
-                revlog: [],
-                warnings: [],
+          </Suspense>
+        ) : parts[0] === 'settings' ? (
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
+            <AppearancePage
+              settings={settings}
+              effectiveMotion={effectiveMotion}
+              osReducedMotion={osReducedMotion}
+              onChange={updateSettings}
+              data={
+                imported ?? {
+                  subjects,
+                  media: {},
+                  packageName: 'Flipwise',
+                  notes: 0,
+                  revlog: [],
+                  warnings: [],
+                }
               }
-            }
-            showDemo={showDemo}
-            onShowDemo={setShowDemo}
-            onShowWelcome={() => setOnboardingOpen(true)}
-            demoReviewCount={demoReviewCount}
-            onClearDemoHistory={() => void clearDemoHistory()}
-            account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}
-            states={states}
-            unseenBySubject={unseenBySubject}
-            logSignature={logSignature}
-            secPerAnswer={secPerAnswer}
-            today={previewAt}
-            onApplyPresetAll={applyGlobalPace}
-            onOpenCourseOptions={(subjectId) => setStudySheet({ subjectId })}
-          />
+              showDemo={showDemo}
+              onShowDemo={setShowDemo}
+              onShowWelcome={() => setOnboardingOpen(true)}
+              demoReviewCount={demoReviewCount}
+              onClearDemoHistory={() => void clearDemoHistory()}
+              account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}
+              states={states}
+              unseenBySubject={unseenBySubject}
+              logSignature={logSignature}
+              secPerAnswer={secPerAnswer}
+              today={previewAt}
+              onApplyPresetAll={applyGlobalPace}
+              onOpenCourseOptions={(subjectId) => setStudySheet({ subjectId })}
+            />
+          </Suspense>
           ) : (
           <div className="section-stack">
             <PageHeader title="Page not found" />
@@ -1050,20 +1187,22 @@ function App() {
       )}
       </div>
     {sheetSubject && (
-      <StudyOptionsSheet
-        open={Boolean(studySheet)}
-        onClose={() => setStudySheet(null)}
-        subject={sheetSubject}
-        lecture={sheetLecture}
-        global={settings}
-        retention={settings.retention}
-        states={states}
-        logSignature={logSignature}
-        secPerAnswer={secPerAnswer}
-        today={previewAt}
-        onSaveCourse={saveCourseStudy}
-        onSaveLecture={saveLectureStudy}
-      />
+      <Suspense fallback={null}>
+        <StudyOptionsSheet
+          open={Boolean(studySheet)}
+          onClose={() => setStudySheet(null)}
+          subject={sheetSubject}
+          lecture={sheetLecture}
+          global={settings}
+          retention={settings.retention}
+          states={states}
+          logSignature={logSignature}
+          secPerAnswer={secPerAnswer}
+          today={previewAt}
+          onSaveCourse={saveCourseStudy}
+          onSaveLecture={saveLectureStudy}
+        />
+      </Suspense>
     )}
     {noteOverlay && (
       <Suspense fallback={null}>
