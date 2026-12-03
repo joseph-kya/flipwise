@@ -134,3 +134,44 @@ N=5, 4× CPU, 390×844. Before: `artifacts/perf/bench-motion-before.json` (b69d1
 
 **Verdict:** **KEEP** (collapse fix + motion/radius; no jank regression).
 
+## Stability & tab-switch perf hill-climb (`fix/stability`, N=5, 390×844, 4× CPU throttle)
+
+Harness updated in `scripts/perf-bench.cjs` (`c8724c5`) to seed a realistic 60-day, 540-review history after onboarding (leaving Logic cards untouched for study loops) and measure every tab switch (`Today`, `Subjects`, `Notes`, `Calendar`, `Insights`, `Settings`), subject accordion list expand (`list.expand`), and `StudyOptionsSheet` open (`options.contentMs`, `options.longMax`) with in-page `MutationObserver + rAF` time-to-content, long tasks (`longMax`), INP-like double-rAF latency, and frame max.
+
+### Baseline (`artifacts/perf/bench-partb-base.json`, commit `c8724c5`, N=5)
+
+| metric | median | p95 | noise band |
+|---|---:|---:|---:|
+| tabs.inp / contentMs / longMax | 35.8 / 35.8 / 0 | 42.1 / 42.1 / 0 | ±8 / ±8 / ±8 |
+| tabsNotes.inp / contentMs / longMax | 27.6 / 327.4 / 0 | 28.5 / 329.0 / 0 | ±8 / ±32.7 / ±8 |
+| tabsCal.inp / contentMs / longMax / frameMax | **100.2 / 332.1 / 86 / 66.7** | 104.2 / 332.7 / 87 / 66.7 | ±10 / ±33.2 / ±8.6 / ±6.7 |
+| tabsIns.inp / contentMs / longMax / frameMax | **221.2 / 373.9 / 195 / 183.4** | 225.4 / 442.7 / 201 / 200 | ±22.1 / ±37.4 / ±19.5 / ±18.3 |
+| tabsSet.inp / contentMs / longMax / frameMax | **58.2 / 326.6 / 0 / 33.3** | 62.0 / 327.4 / 0 / 33.4 | ±8 / ±32.7 / ±8 / ±4 |
+| tabsToday.inp / contentMs / longMax | 35.0 / 35.7 / 0 | 36.7 / 36.8 / 0 | ±8 / ±8 / ±8 |
+| list.expand.inp / contentMs / frameMax | 27.8 / 13.0 / 16.8 | 31.0 / 15.5 / 16.8 | ±8 / ±8 / ±4 |
+| options.inp / contentMs / frameMax | 25.8 / 313.0 / 16.8 | 28.7 / 319.0 / 16.8 | ±8 / ±31.3 / ±4 |
+| deck.inp / cardMs / frameMax | **97.1 / 139.8 / 66.6** | 99.9 / 160.5 / 66.7 | ±9.7 / ±14 / ±6.7 |
+| rating.inp / frameMax | 37.0 / **100.0** | 39.1 / **100.0** | ±8 / ±10 |
+| rating20.inp / frameMax | **118.9 / 100.0** | 132.5 / **116.7** | ±11.9 / ±10 |
+| notes.inp / readerMs / frameMax | 36.9 / 100.8 / 16.8 | 47.9 / 145.8 / 50.0 | ±10.9 / ±14.8 / ±4 |
+| cold.lcpFirst / lcpWarm / tbt | 224 / 196 / 0 | 224 / 196 / 0 | ±22.4 / ±20 / ±5 |
+| memory.heapMB | 16.3 | 16.3 | ±1.6 |
+
+### Round 1 — Eliminate per-event `Intl.DateTimeFormat`, O(N²) mastery, forced Insights SVG reflows, and duplicate Today replays (`bench-partb-r1.json` vs `bench-partb-base.json`)
+- **Hypothesis**: With 540 realistic reviews, `toStudyDateKey()` constructed a fresh `new Intl.DateTimeFormat` on every single review event during `aggregateByDay()` — hitting Calendar (`100.2 ms` INP, `86 ms` long task), Insights (`221.2 ms` INP, `195 ms` long task), and even Study deck-open & card ratings (`100 ms` frameMax on every single rating because `App` recomputes `dailyAggregate` for `streakDays` on `isStudyRoute`). Additionally, `CalendarPage` + `DayDetailPanel` constructed 33+ `Intl.DateTimeFormat` objects per render, `mastery()` used O(events × cards) `cardIds.includes()`, `Charts.tsx`'s `useContainerWidth` triggered 9 synchronous `getBoundingClientRect` reflows + double-renders inside `useLayoutEffect`, and `Today` replayed the full log 3 times (`states`, `queueCounts`, `dueCount`).
+- **Changes**:
+  - `src/calendar/dailyStats.ts`: fast-path local `toLocalDateKey` / `toStudyDateKey` using native `Date` getters (zero `Intl` construction for local time) and cache the `hour` formatter per `timeZone`.
+  - `src/calendar/CalendarPage.tsx`, `src/calendar/DayDetailPanel.tsx`, `src/insights/aggregate.ts`, `src/main.tsx`: hoist `Intl.DateTimeFormat` singletons to module level; pre-index `rangeEvents` and `subjectEvents` by subject/lesson in `aggregate.ts`.
+  - `src/mastery.ts`, `src/SubjectsGroup.tsx`: use `Set` lookup in `mastery()` and pre-group events by `lessonId` once in `LessonRows`.
+  - `src/insights/Charts.tsx`: initialize `useContainerWidth` with a viewport-aware estimate and measure asynchronously via `ResizeObserver` instead of synchronous `useLayoutEffect` forced reflows.
+  - `src/scheduler.ts`, `src/catchup.ts`, `src/main.tsx`: accept precomputed `states` in `queueCounts` and `dueCount` so `Today` reuses `App`'s memoized FSRS states.
+- **Results (N=5, 390×844, 4× CPU)**:
+  - `tabsCal.inp`: med `100.2 → 25.3 ms` (**4.0×**), `tabsCal.longMax`: med `86 → 0 ms`, p95 `87 → 0 ms` (long task eliminated).
+  - `tabsIns.inp`: med `221.2 → 45.6 ms` (**4.9×**), `tabsIns.longMax`: med `195 → 0 ms`, p95 `201 → 107 ms`.
+  - `deck.inp`: med `97.1 → 26.6 ms` (**3.7×**), `deck.cardMs`: med `139.8 → 72.3 ms` (p95 `160.5 → 84.3 ms`), `deck.frameMax`: `66.6 → 16.8 ms` (**4.0×**, vsync-locked).
+  - `rating.frameMax`: med `100 → 16.8 ms`, p95 `100 → 16.8 ms` (**6.0×**, vsync-locked).
+  - `rating20.frameMax / inp`: med `100 → 16.8 ms` (**6.0×**) / `118.9 → 40.8 ms` (**2.9×**).
+  - `subjects.return.inp`: med `54.5 → 45.5 ms` (p95 `59.3 → 48.1 ms`, `frameMax` p95 `33.4 → 16.8 ms`).
+  - Zero runtime/interaction regressions. Strict `--compare` flagged cold-start cache variance (`cold.lcp` 196 → 220, `cold.lcpFirst` 224 → 328, `cold.longMax` 52 → 75; `cold.scriptMs` 117 → 120 is noise and cold welcome does not execute any changed paths — same 224–500 ms cold variance noted in Round 3).
+- **Verdict**: **KEEP** (17 real interaction improvements up to 6×; new comparison target: `artifacts/perf/bench-partb-r1.json`).
+

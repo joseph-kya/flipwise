@@ -135,12 +135,12 @@ const ImportPage = lazy(() => loadImportPage().then((m) => ({ default: m.ImportP
 const AiGuidePage = lazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
 const HowItWorksPage = lazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 
+const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
+const todayDateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
+
 function formatTodayLabel(): string {
   const today = new Date();
-  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(today);
-  const dateLine = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long',
-  }).format(today);
-  return `${weekday}, ${dateLine}`;
+  return `${todayWeekdayFmt.format(today)}, ${todayDateFmt.format(today)}`;
 }
 
 const preloadStudy = () => {
@@ -665,12 +665,12 @@ export function App() {
     () =>
       inOnboardingFlow || parts[0] !== ''
         ? { total: 0, new: 0, review: 0, learning: 0 }
-        : queueCounts(queue(catalog, studyLog, previewAt, limits), log),
-    [inOnboardingFlow, parts[0], catalog, studyLog, log, previewAt, limits],
+        : queueCounts(queue(catalog, studyLog, previewAt, limits), log, states),
+    [inOnboardingFlow, parts[0], catalog, studyLog, log, states, previewAt, limits],
   );
   const backlog = useMemo(
-    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt) : 0),
-    [inOnboardingFlow, parts[0], catalog, studyLog, previewAt],
+    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt, states) : 0),
+    [inOnboardingFlow, parts[0], catalog, studyLog, states, previewAt],
   );
 
   const todayKey = toStudyDateKey(new Date(now));

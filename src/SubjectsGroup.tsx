@@ -36,27 +36,34 @@ export const LessonRows = memo(function LessonRows({
     element: HTMLElement;
   }) => void;
 }) {
-  const rows = useMemo(
-    () =>
-      subject.lectures.map((lecture: Lecture) => {
-        const knowledge = mastery(
-          log as ReviewEvent[],
-          subject.id,
-          lecture.id,
-          lecture.cards.map((c) => stableCardId(subject.id, lecture.id, c)),
-        );
-        return {
-          lecture,
-          knowledge,
-          level: knowledge.label.toLowerCase().replace(' ', '-'),
-          hasOverride: Boolean(
-            lecture.study &&
-              (lecture.study.newPerDay !== undefined || lecture.study.reviewsPerDay !== undefined),
-          ),
-        };
-      }),
-    [subject, log],
-  );
+  const rows = useMemo(() => {
+    const byLesson = new Map<string, ReviewEvent[]>();
+    for (let i = 0; i < log.length; i++) {
+      const e = log[i];
+      if (e.subjectId !== subject.id) continue;
+      let list = byLesson.get(e.lessonId);
+      if (!list) { list = []; byLesson.set(e.lessonId, list); }
+      list.push(e);
+    }
+    return subject.lectures.map((lecture: Lecture) => {
+      const lessonEvents = byLesson.get(lecture.id) ?? [];
+      const knowledge = mastery(
+        lessonEvents,
+        subject.id,
+        lecture.id,
+        lecture.cards.map((c) => stableCardId(subject.id, lecture.id, c)),
+      );
+      return {
+        lecture,
+        knowledge,
+        level: knowledge.label.toLowerCase().replace(' ', '-'),
+        hasOverride: Boolean(
+          lecture.study &&
+            (lecture.study.newPerDay !== undefined || lecture.study.reviewsPerDay !== undefined),
+        ),
+      };
+    });
+  }, [subject, log]);
 
   return (
     <>
