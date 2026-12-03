@@ -1,3 +1,5 @@
+import { useAiReady } from './useAiReady';
+import { makeAiQuiz } from './aiQuiz';
 import { RatingButtons } from '../study/RatingButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Subject } from '../demoSubjects';
@@ -78,7 +80,12 @@ export function PracticePage({
       ),
     [cards, mode, subjectId, lectureId],
   );
-  const questions = useMemo(
+  const ready = useAiReady();
+  const [aiQuestions, setAiQuestions] = useState<
+    Awaited<ReturnType<typeof makeAiQuiz<(typeof deck)[number]>>>
+  >([]);
+  const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const localQuestions = useMemo(
     () =>
       deck
         .map((c) =>
@@ -94,8 +101,31 @@ export function PracticePage({
         .filter((q) => q !== null),
     [deck],
   );
+  const questions = aiQuestions.length ? aiQuestions : localQuestions;
   const question = questions[index],
     card = mode === 'quiz' ? question?.card : deck[index];
+  const startAiQuiz = async () => {
+    setLoadingQuiz(true);
+    setError('');
+    try {
+      const generated = await makeAiQuiz(deck);
+      if (!generated.length) throw new Error();
+      setAiQuestions(generated);
+      setIndex(0);
+      setSelected(null);
+    } catch (failure) {
+      setAiQuestions([]);
+      setIndex(0);
+      setSelected(null);
+      setError(
+        failure instanceof Error && failure.name === 'AiUnavailable'
+          ? failure.message
+          : 'AI quiz unavailable. You can practise with your cards below.',
+      );
+    } finally {
+      setLoadingQuiz(false);
+    }
+  };
   const next = () => {
     setIndex((i) => i + 1);
     setSelected(null);
@@ -194,10 +224,24 @@ export function PracticePage({
           ? 'A quick check from your own cards. Quiz answers do not change your study schedule.'
           : 'Write your answer, reveal the card, then choose your rating. Ratings update your normal study schedule.'}
       </p>
-      <p className="row-sub">
-        AI feedback is an optional power-up.{' '}
-        <a href="#/settings/ai">Set it up</a>
-      </p>
+      {mode === 'quiz' && ready && deck.length > 0 && (
+        <Button
+          variant="secondary"
+          disabled={loadingQuiz}
+          onClick={() => void startAiQuiz()}
+        >
+          {loadingQuiz ? 'Writing quiz…' : 'Generate AI quiz'}
+        </Button>
+      )}
+      {!ready && mode !== 'card' && (
+        <p className="row-sub">
+          {mode === 'quiz'
+            ? 'Try AI-written questions with the optional power-up.'
+            : 'Get AI feedback with the optional power-up.'}{' '}
+          <a href="#/settings/ai">Set it up</a>
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
       {subjectId && mode !== 'card' && (
         <label>
           Lecture
@@ -225,7 +269,14 @@ export function PracticePage({
           </p>
           <Group>
             <div className="practice-content">
-              <CardContent card={card} side="front" media={media} />
+              {question &&
+              'stem' in question &&
+              typeof question.stem === 'string' &&
+              mode === 'quiz' ? (
+                question.stem
+              ) : (
+                <CardContent card={card} side="front" media={media} />
+              )}
             </div>
           </Group>
           {mode === 'quiz' && question ? (
@@ -301,7 +352,6 @@ export function PracticePage({
               )}
             </>
           )}
-          {error && <p role="alert">{error}</p>}
         </>
       ) : (
         <Group>

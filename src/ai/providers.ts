@@ -125,6 +125,7 @@ export class AiUnavailable extends Error {
     message = 'Out for today',
   ) {
     super(`${message}. Try again at ${reset.toLocaleString()}.`);
+    this.name = 'AiUnavailable';
   }
 }
 export interface AiReply {
