@@ -5,6 +5,9 @@ export type FontFamily = 'system' | 'rounded' | 'serif';
 export type TextSize = 'sm' | 'md' | 'lg';
 export type MotionSetting = 'full' | 'reduced' | 'off';
 export type EffectiveMotion = 'full' | 'reduced' | 'off';
+export type GradientMotion = 'animated' | 'still';
+export type GradientPalette = 'ocean' | 'dusk' | 'ember';
+export type GradientIntensity = 'subtle' | 'bold';
 
 export type PacePreset = 'slow' | 'medium' | 'aggressive' | 'exam' | 'custom';
 
@@ -22,6 +25,14 @@ export interface AppearanceSettings {
   font: FontFamily;
   textSize: TextSize;
   motion: MotionSetting;
+  /** Gradient on the Today and Notes heroes, sheet headers and the session-complete sheet. */
+  gradientSurfaces: boolean;
+  /** A faint gradient behind the whole app. */
+  gradientBackground: boolean;
+  /** Animated or still. Reduce Motion (system, or Motion set below Full) forces still. */
+  gradientMotion: GradientMotion;
+  gradientPalette: GradientPalette;
+  gradientIntensity: GradientIntensity;
 }
 
 export const SETTINGS_STORAGE_KEY = 'flipwise.appearance.v1';
@@ -37,7 +48,18 @@ export const DEFAULT_SETTINGS: AppearanceSettings = {
   font: 'system',
   textSize: 'md',
   motion: 'full',
+  gradientSurfaces: true,
+  gradientBackground: false,
+  gradientMotion: 'animated',
+  gradientPalette: 'ocean',
+  gradientIntensity: 'bold',
 };
+
+export const GRADIENT_PALETTES: ReadonlyArray<{ id: GradientPalette; label: string; swatch: string }> = [
+  { id: 'ocean', label: 'Ocean', swatch: 'linear-gradient(135deg, #0a0f2e, #1a2bd6 45%, #3fd8e8 80%, #dcdcdc)' },
+  { id: 'dusk', label: 'Dusk', swatch: 'linear-gradient(135deg, #1a1a2a, #5a5ad8 55%, #d6b0e0)' },
+  { id: 'ember', label: 'Ember', swatch: 'linear-gradient(135deg, #2a0710, #c8143c 55%, #f5a040)' },
+];
 
 export const ACCENTS: ReadonlyArray<{ id: AccentId; label: string; swatch: string }> = [
   { id: 'blue', label: 'Blue', swatch: '#007aff' },
@@ -91,6 +113,13 @@ export function sanitizeSettings(input: unknown): AppearanceSettings {
     motion: typeof raw.motion === 'string' && VALID_MOTIONS.has(raw.motion)
       ? (raw.motion as MotionSetting)
       : DEFAULT_SETTINGS.motion,
+    gradientSurfaces: typeof raw.gradientSurfaces === 'boolean' ? raw.gradientSurfaces : DEFAULT_SETTINGS.gradientSurfaces,
+    gradientBackground: typeof raw.gradientBackground === 'boolean' ? raw.gradientBackground : DEFAULT_SETTINGS.gradientBackground,
+    gradientMotion: raw.gradientMotion === 'animated' || raw.gradientMotion === 'still' ? raw.gradientMotion : DEFAULT_SETTINGS.gradientMotion,
+    gradientPalette: raw.gradientPalette === 'ocean' || raw.gradientPalette === 'dusk' || raw.gradientPalette === 'ember'
+      ? raw.gradientPalette
+      : DEFAULT_SETTINGS.gradientPalette,
+    gradientIntensity: raw.gradientIntensity === 'subtle' || raw.gradientIntensity === 'bold' ? raw.gradientIntensity : DEFAULT_SETTINGS.gradientIntensity,
   };
 }
 
@@ -128,6 +157,11 @@ export function resolveMotion(
   return prefersReducedMotion ? 'reduced' : 'full';
 }
 
+/** Gradients only move when the user wants it and nothing asks for reduced motion. */
+export function resolveGradientMotion(setting: GradientMotion, effectiveMotion: EffectiveMotion): GradientMotion {
+  return setting === 'animated' && effectiveMotion === 'full' ? 'animated' : 'still';
+}
+
 export function applyAppearance(
   settings: AppearanceSettings,
   prefersReducedMotion: boolean,
@@ -140,5 +174,10 @@ export function applyAppearance(
   root.dataset.font = settings.font;
   root.dataset.textSize = settings.textSize;
   root.dataset.motion = effectiveMotion;
+  root.dataset.gradient = settings.gradientSurfaces ? 'on' : 'off';
+  root.dataset.gradientBg = settings.gradientBackground ? 'on' : 'off';
+  root.dataset.gradientMotion = resolveGradientMotion(settings.gradientMotion, effectiveMotion);
+  root.dataset.gradientPalette = settings.gradientPalette;
+  root.dataset.gradientIntensity = settings.gradientIntensity;
   return effectiveMotion;
 }

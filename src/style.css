@@ -12,13 +12,13 @@
 
   --radius-xs: 10px;
   --radius-sm: 16px;
-  --radius-md: 28px;
-  --radius-lg: 32px;
-  --radius-sheet: 40px;
-  --radius-tile: 14px;
-  --radius-tile-sm: 10px;
-  --radius-tile-lg: 18px;
-  --radius-rating: 20px;
+  --radius-md: 32px;
+  --radius-lg: 36px;
+  --radius-sheet: 44px;
+  --radius-tile: 16px;
+  --radius-tile-sm: 12px;
+  --radius-tile-lg: 20px;
+  --radius-rating: 22px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -48,13 +48,13 @@
   /* Radius scale */
   --radius-xs: 10px;
   --radius-sm: 16px;
-  --radius-md: 28px;
-  --radius-lg: 32px;
-  --radius-sheet: 40px;
-  --radius-tile: 14px;
-  --radius-tile-sm: 10px;
-  --radius-tile-lg: 18px;
-  --radius-rating: 20px;
+  --radius-md: 32px;
+  --radius-lg: 36px;
+  --radius-sheet: 44px;
+  --radius-tile: 16px;
+  --radius-tile-sm: 12px;
+  --radius-tile-lg: 20px;
+  --radius-rating: 22px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -233,7 +233,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .route-screen-return { animation: none; }
 
 /* Shell, glass ambient backdrop, desktop top bar & phone bottom tab bar */
-.app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--label); }
+.app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--label); overflow-x: clip; }
 :root[data-card-style="glass"] .app {
   background:
     radial-gradient(640px 420px at 22% 8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
@@ -582,6 +582,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .inline-card-text .katex { font-size: 1em; }
 
 .page-header-wrap { display: flex; flex-direction: column; }
+/* Large titles align with the content inside cards (the hero figure, row text), not the bare page gutter. */
+.main .page-header-wrap { padding-inline: var(--spacing-5); }
 .page-head-text { min-width: 0; }
 
 .due-row { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-4); padding: var(--spacing-5); }
@@ -2097,11 +2099,10 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 :root[data-motion="off"] .ob-hero-card, :root[data-motion="off"] .ob-hero-flip, :root[data-motion="off"] .ob-hero-glow { animation: none; }
 
 /* ---------- Surfaces: soft colour where it carries meaning ---------- */
-/* Today's hero: two soft lights (accent, top right; a cooler hue, bottom left) on the surface. */
+/* Today's hero with gradients off: one soft accent light on the surface (on: see gradient/gradient.css). */
 .group.hero-surface {
   background:
-    radial-gradient(120% 150% at 100% 0%, color-mix(in srgb, var(--accent) 15%, transparent) 0%, transparent 58%),
-    radial-gradient(90% 130% at 0% 100%, color-mix(in srgb, var(--hue-analysis) 9%, transparent) 0%, transparent 62%),
+    radial-gradient(120% 150% at 100% 0%, color-mix(in srgb, var(--accent) 8%, transparent) 0%, transparent 60%),
     var(--surface);
   border-color: color-mix(in srgb, var(--accent) 16%, var(--separator));
 }
@@ -2111,9 +2112,16 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .main.has-subject-wash { position: relative; isolation: isolate; }
 .main.has-subject-wash::before {
   content: ''; position: absolute; z-index: -1; pointer-events: none;
-  inset: 0 calc(-1 * var(--page-pad)) auto; height: 340px;
+  /* Stay inside main. Negative inset used to extend through page padding, but on
+     phone main is already full-viewport, so it overflowed 16px and reveal scrolled
+     the gutter away (scrollWidth 406, scrollX 16). */
+  inset: 0 0 auto; height: 340px;
   /* Centred ellipse that reaches transparent exactly at the box edges: no visible seams. */
   background: radial-gradient(50% 100% at 50% 0%, color-mix(in srgb, var(--subject) var(--wash, 16%), transparent), transparent);
+}
+@media (min-width: 961px) {
+  /* On a wide canvas, bleed the wash slightly into the side margins — still inside the viewport. */
+  .main.has-subject-wash::before { inset: 0 calc(-1 * var(--page-pad)) auto; }
 }
 :root[data-theme="dark"], :root[data-theme="black"] { --wash: 10%; }
 @media (prefers-color-scheme: dark) { :root[data-theme="auto"] { --wash: 10%; } }
@@ -2458,23 +2466,3 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   background: var(--sem-orange-bg); padding: var(--spacing-2) var(--spacing-3); border-radius: var(--radius-sm);
 }
 
-/* Optional continuous corners (squircles) for cards, groups, tiles and dialogs only; circles/pills stay round */
-@supports (corner-shape: squircle) {
-  .group,
-  .study-card,
-  .swipe-tint,
-  .catchup-tint,
-  .icon-tile,
-  .ob-hero-card,
-  .ob-hero-face,
-  .ui-sheet,
-  .complete-sheet,
-  .ui-select-sheet,
-  .forecast,
-  .rating-btn,
-  .preview-rating,
-  .forecast-stat,
-  .exam-callout {
-    corner-shape: squircle;
-  }
-}

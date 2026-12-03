@@ -1,0 +1,204 @@
+/* ---------- Ambient gradient system ----------
+   One palette set, one component (<Ambient>), one renderer. Settings → Appearance → Gradients:
+     html[data-gradient]            on | off      surfaces (heroes, sheet bands)
+     html[data-gradient-bg]         on | off      the whole-app background layer
+     html[data-gradient-motion]     animated | still (still under any reduced motion)
+     html[data-gradient-palette]    ocean | dusk | ember
+     html[data-gradient-intensity]  bold | subtle */
+
+/* Palettes: g0 deepest → g3 lightest; g4 the colour of the drifting pockets. */
+:root, :root[data-gradient-palette="ocean"] {
+  --g0: #0a0f2e; --g1: #1a2bd6; --g2: #3fd8e8; --g3: #dcdcdc; --g4: #070b24;
+  --grain-size: 180px; --grain-opacity: .2;
+}
+:root[data-gradient-palette="dusk"] {
+  --g0: #1a1a2a; --g1: #3b3a9e; --g2: #5a5ad8; --g3: #d6b0e0; --g4: #141420;
+  --grain-size: 320px; --grain-opacity: .28; /* coarse, heavy */
+}
+:root[data-gradient-palette="ember"] {
+  --g0: #2a0710; --g1: #8e0c2c; --g2: #c8143c; --g3: #f5a040; --g4: #3d0814;
+  --grain-size: 160px; --grain-opacity: .18;
+}
+:root {
+  --g-deep: color-mix(in srgb, var(--g0) 65%, var(--g1)); /* the scrim tone */
+  --g-intensity: 1;   /* read by the shader */
+  --g-pullback: 0%;   /* the CSS fallback's equivalent */
+  --g-band: .6;       /* band opacity, light */
+  --g-band-dark: .62;
+  --wash-scale: 1;
+}
+:root[data-gradient-intensity="subtle"] {
+  --g-intensity: .55; --g-pullback: 45%; --g-band: .38; --g-band-dark: .4; --wash-scale: .6;
+  --grain-opacity: .14;
+}
+
+/* Fine film grain: grayscale fractal noise, static, blended into the colour underneath. */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.ambient {
+  position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  /* Static CSS mesh: the look while the shader chunk loads, and the fallback without WebGL. */
+  background:
+    linear-gradient(color-mix(in srgb, var(--g-deep) var(--g-pullback), transparent) 0 0),
+    radial-gradient(55% 120% at 92% 18%, var(--g3) 0%, transparent 62%),
+    radial-gradient(60% 140% at 70% 95%, var(--g2) 0%, transparent 64%),
+    radial-gradient(75% 150% at 38% 10%, var(--g1) 0%, transparent 70%),
+    radial-gradient(60% 120% at 10% 80%, var(--g4) 0%, transparent 70%),
+    var(--g0);
+}
+/* The text side stays deep in the fallback too (the shader does this with uScrim). */
+.ambient[data-scrim] {
+  background:
+    linear-gradient(90deg, var(--g-deep) 0, var(--g-deep) min(300px, 55%), transparent min(420px, 85%)),
+    linear-gradient(color-mix(in srgb, var(--g-deep) var(--g-pullback), transparent) 0 0),
+    radial-gradient(55% 120% at 92% 18%, var(--g3) 0%, transparent 62%),
+    radial-gradient(60% 140% at 70% 95%, var(--g2) 0%, transparent 64%),
+    radial-gradient(75% 150% at 38% 10%, var(--g1) 0%, transparent 70%),
+    var(--g0);
+}
+.ambient::after {
+  content: ''; position: absolute; inset: 0; z-index: 2;
+  background-image: var(--grain); background-size: var(--grain-size);
+  mix-blend-mode: overlay; opacity: var(--grain-opacity);
+}
+/* Ember: fine vertical reed-glass streaks over the glow. */
+:root[data-gradient-palette="ember"] .ambient::before {
+  content: ''; position: absolute; inset: 0; z-index: 1;
+  background: repeating-linear-gradient(90deg,
+    rgba(255, 255, 255, .07) 0 1px, transparent 1px 4px, rgba(0, 0, 0, .08) 4px 5px, transparent 5px 7px);
+  mix-blend-mode: overlay;
+}
+.ambient-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  opacity: 0; transition: opacity 600ms var(--ease-out);
+}
+.ambient-canvas.is-ready { opacity: 1; }
+:root[data-gradient="off"] .ambient { display: none; }
+
+/* Band: colour at the top of a sheet that melts into the sheet. */
+.ambient[data-variant="band"] {
+  inset: 0 0 auto; height: var(--ambient-h, 136px);
+  /* Strong over the handle, a light tint (≤ ~20%) where the title and subtitle sit. */
+  -webkit-mask-image: linear-gradient(#000 0%, rgba(0, 0, 0, .55) 22%, rgba(0, 0, 0, .22) 50%, transparent 92%);
+  mask-image: linear-gradient(#000 0%, rgba(0, 0, 0, .55) 22%, rgba(0, 0, 0, .22) 50%, transparent 92%);
+  opacity: var(--g-band);
+}
+:root[data-theme="dark"] .ambient[data-variant="band"],
+:root[data-theme="black"] .ambient[data-variant="band"] { opacity: var(--g-band-dark); }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] .ambient[data-variant="band"] { opacity: var(--g-band-dark); } }
+
+/* ---------- Places ---------- */
+
+/* 1 · Today hero: always a deep card, white type on the deepened text side. */
+.group.hero-surface { position: relative; isolation: isolate; }
+:root[data-gradient="on"] .group.hero-surface {
+  /* No border: a transparent one let the deep base colour show as a dark 1px ring.
+     The edge is a faint inner highlight drawn above the gradient (see ::after below). */
+  background: var(--g0); border: 0; color: #fff;
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--g0) 55%, transparent);
+}
+:root[data-gradient="on"] .hero-surface .due-figure { color: #fff; }
+:root[data-gradient="on"] .hero-surface .due-label { color: rgba(255, 255, 255, .8); }
+:root[data-gradient="on"] .hero-surface .due-row { min-height: 148px; }
+:root[data-gradient="on"] .hero-surface .btn-primary {
+  background: #fff; color: var(--g0); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .45);
+}
+
+/* 2 · Notes hero. Off: back to a plain page header. */
+.notes-hero { position: relative; isolation: isolate; }
+:root[data-gradient="on"] .notes-hero {
+  overflow: hidden; border-radius: var(--radius-md);
+  padding: var(--spacing-8) var(--spacing-5) var(--spacing-5);
+  min-height: 168px; display: flex; flex-direction: column; justify-content: flex-end;
+}
+/* Faint inner highlight on gradient cards, above the canvas (an inset box-shadow would sit under it). */
+:root[data-gradient="on"] .group.hero-surface::after,
+:root[data-gradient="on"] .notes-hero::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1);
+}
+:root[data-gradient="on"] .notes-hero .page-header-wrap { padding-inline: 0; }
+:root[data-gradient="on"] .notes-hero .page-title { color: #fff; }
+:root[data-gradient="on"] .notes-hero .page-eyebrow,
+:root[data-gradient="on"] .notes-hero .page-sub { color: rgba(255, 255, 255, .82); }
+
+/* 3 · Sheet headers and 4 · session complete: bands. */
+.ui-sheet { position: relative; isolation: isolate; }
+.complete-sheet { isolation: isolate; --ambient-h: 230px; }
+:root[data-gradient="on"] .complete-head::before { display: none; }
+:root[data-gradient="on"] .complete-sheet .sheet-handle,
+:root[data-gradient="on"] .ui-sheet .sheet-handle { background: rgba(255, 255, 255, .55); }
+
+/* 5 · App background (optional, off by default): one fixed CSS layer for the whole app, no
+   WebGL. The same palette, toned well down so text on the page stays readable. Only the
+   colour layer drifts, on the compositor; the grain stays still. Paused when still and in a
+   hidden tab. */
+.app { position: relative; isolation: isolate; }
+.app-wash { display: none; }
+:root[data-gradient-bg="on"] .app-wash {
+  display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  --wash-a: calc(9% * var(--wash-scale)); --wash-b: calc(11% * var(--wash-scale)); --wash-c: calc(14% * var(--wash-scale));
+  --wash-grain: .05;
+}
+:root[data-gradient-bg="on"][data-theme="dark"] .app-wash,
+:root[data-gradient-bg="on"][data-theme="black"] .app-wash {
+  --wash-a: calc(14% * var(--wash-scale)); --wash-b: calc(7% * var(--wash-scale)); --wash-c: calc(8% * var(--wash-scale));
+  --wash-grain: .07;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-gradient-bg="on"][data-theme="auto"] .app-wash {
+    --wash-a: calc(14% * var(--wash-scale)); --wash-b: calc(7% * var(--wash-scale)); --wash-c: calc(8% * var(--wash-scale));
+    --wash-grain: .07;
+  }
+}
+.app-wash::before {
+  content: ''; position: absolute; inset: -10%;
+  background:
+    radial-gradient(42% 36% at 18% 12%, color-mix(in srgb, var(--g1) var(--wash-a), transparent), transparent 72%),
+    radial-gradient(40% 34% at 78% 22%, color-mix(in srgb, var(--g2) var(--wash-b), transparent), transparent 72%),
+    radial-gradient(46% 40% at 88% 78%, color-mix(in srgb, var(--g2) var(--wash-a), transparent), transparent 72%),
+    radial-gradient(44% 38% at 14% 86%, color-mix(in srgb, var(--g3) var(--wash-c), transparent), transparent 72%);
+  will-change: transform;
+}
+.app-wash::after {
+  content: ''; position: absolute; inset: 0;
+  background-image: var(--grain); background-size: 180px; mix-blend-mode: overlay; opacity: var(--wash-grain);
+}
+:root[data-gradient-bg="on"][data-gradient-motion="animated"] .app-wash::before {
+  animation: app-wash-drift 48s ease-in-out infinite alternate;
+}
+:root[data-page-hidden] .app-wash::before { animation-play-state: paused; }
+@keyframes app-wash-drift {
+  from { transform: translate3d(-5%, -3%, 0) rotate(-2deg); }
+  to { transform: translate3d(5%, 3%, 0) rotate(2deg); }
+}
+
+/* Settings: the motion row when Reduce Motion locks gradients to still. */
+.gradient-locked { font-size: var(--text-sm); color: var(--label-secondary); }
+
+/* 6 · Subject marks: a static gradient orb per subject, in a 40px slot so rows keep their rhythm.
+   Same palette tokens and grain as the surfaces; no canvas, no animation. */
+.subject-orb {
+  --orb: 30px;
+  flex-shrink: 0; position: relative; overflow: hidden; isolation: isolate;
+  width: var(--orb); height: var(--orb); margin: calc((40px - var(--orb)) / 2);
+  border-radius: 50%;
+  background:
+    radial-gradient(60% 60% at 30% 25%, color-mix(in srgb, #fff 28%, transparent), transparent 70%),
+    radial-gradient(70% 70% at 78% 82%, color-mix(in srgb, var(--tile) 50%, var(--g0)), transparent 70%),
+    conic-gradient(from 210deg at 55% 55%,
+      var(--tile), color-mix(in srgb, var(--tile) 62%, var(--g2)), color-mix(in srgb, var(--tile) 58%, var(--g3)), var(--tile));
+  box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .1);
+}
+.subject-orb::after {
+  content: ''; position: absolute; inset: 0;
+  background-image: var(--grain); background-size: 90px; mix-blend-mode: overlay; opacity: .32;
+}
+.subject-orb-sm { --orb: 22px; margin: 3px; }
+.subject-orb-lg { --orb: 44px; margin: 6px; }
+:root[data-theme="black"] .subject-orb { box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); }
+:root[data-gradient="off"] .subject-orb { background: var(--tile); }
+:root[data-gradient="off"] .subject-orb::after { display: none; }
+@media (prefers-contrast: more) { .subject-orb { background: var(--tile); } .subject-orb::after { display: none; } }

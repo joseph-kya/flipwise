@@ -9,22 +9,22 @@ Replace scattered radii with this proposed scale; current `sm: 10px`, `md: 14px`
 ```css
 --radius-xs: 10px;       /* code, tiny rectangular marks */
 --radius-sm: 16px;       /* inputs, search, small popovers */
---radius-md: 28px;       /* grouped list containers */
---radius-lg: 32px;       /* cards and large study surfaces */
---radius-sheet: 40px;    /* sheet corners (top on mobile; all sides on desktop) */
---radius-tile: 14px;     /* 40px icon tiles; squircle where supported */
---radius-tile-sm: 10px;  /* 28px tiles */
---radius-tile-lg: 18px;  /* 56px tiles */
---radius-rating: 20px;   /* Again / Hard / Good / Easy */
+--radius-md: 32px;       /* grouped list containers */
+--radius-lg: 36px;       /* cards and large study surfaces */
+--radius-sheet: 44px;    /* sheet corners (top on mobile; all sides on desktop) */
+--radius-tile: 16px;     /* 40px icon tiles */
+--radius-tile-sm: 12px;  /* 28px tiles */
+--radius-tile-lg: 20px;  /* 56px tiles */
+--radius-rating: 22px;   /* Again / Hard / Good / Easy */
 --radius-pill: 999px;    /* buttons, chips, tracks, handles */
 --radius-circle: 50%;    /* circular icon buttons, dots, avatars */
 ```
 
 Size selects the radius, not component nesting depth. Keep icon tiles proportional: 28/40/56px tiles use 7/10/14px radii. Do not make ordinary buttons pills. Sheet desktop dialogs use `lg` on all corners.
 
-For nested surfaces sharing a contour, **outer radius = inner radius + inset** (padding plus border measured between their edges). Example: 24px outer, 12px inset → 12px inner. Derive locally with `max(0px, calc(var(--outer-radius) - var(--inset)))`; do not force unrelated child controls to follow this rule. This is exact for circular corners, a visual approximation for squircles.
+For nested surfaces sharing a contour, **outer radius = inner radius + inset** (padding plus border measured between their edges). Example: 24px outer, 12px inset → 12px inner. Derive locally with `max(0px, calc(var(--outer-radius) - var(--inset)))`; do not force unrelated child controls to follow this rule. This is exact for circular corners.
 
-Apple continuous corners are the visual reference, not a promise of identical geometry. Use ordinary `border-radius` as the complete fallback. Optionally apply `@supports (corner-shape: squircle) { … { corner-shape: squircle; } }` only to cards, groups, tiles and dialogs, with matching shapes on nested clipped surfaces. Keep circles/pills round. No SVG masks, JS corner generation, or animated radii. Check both shapes at 390px before adoption; CSS squircles are not Apple's proprietary curve. [Corner-shape reference](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/corner-shape).
+Use ordinary circular `border-radius`. CSS `corner-shape: squircle` (`superellipse(2)`) reads visibly flatter than a circular corner of the same radius, so it is not used — it made 32px cards look almost square. Keep circles/pills round. No SVG masks, JS corner generation, or animated radii.
 
 ## Motion tokens and policy
 

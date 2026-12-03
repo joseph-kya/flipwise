@@ -1,3 +1,4 @@
+import { Ambient } from './gradient/Ambient';
 import {
   useEffect,
   useId,
@@ -217,13 +218,17 @@ export function IconTile({ hue, size = 'md', children, className }: { hue: Subje
   );
 }
 
-/** A subject's glyph on its colour tile. */
+/**
+ * A subject's mark: a small static gradient orb in the subject's hue, blended into the active
+ * gradient palette, with grain (plain CSS, no canvas). With gradients off it is a flat disc.
+ */
 export function SubjectTile({ subjectId, name, size = 'md' }: { subjectId: string; name?: string; size?: 'sm' | 'md' | 'lg' }) {
-  const glyph = size === 'sm' ? 16 : size === 'lg' ? 26 : 22;
   return (
-    <IconTile hue={subjectHue(subjectId, name)} size={size}>
-      <SubjectIcon subjectId={subjectId} name={name} size={glyph} />
-    </IconTile>
+    <span
+      className={`subject-orb subject-orb-${size}`}
+      style={{ '--tile': `var(--hue-${subjectHue(subjectId, name)})` } as CSSProperties}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -1349,6 +1354,7 @@ export function Sheet({
         aria-modal="true"
         aria-labelledby={titleId}
       >
+        <Ambient variant="band" />
         <div
           className="ui-sheet-drag-zone"
           onPointerDown={onDragPointerDown}

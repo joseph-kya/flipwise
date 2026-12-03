@@ -14,6 +14,9 @@ import {
   type CardStyle,
   type EffectiveMotion,
   type FontFamily,
+  GRADIENT_PALETTES,
+  type GradientIntensity,
+  type GradientMotion,
   type MotionSetting,
   type TextSize,
   type ThemeMode,
@@ -26,6 +29,7 @@ import {
   SectionHeader,
   Segmented,
   SwatchPicker,
+  Switch,
 } from './ui';
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemeMode; label: string }> = [
@@ -81,6 +85,16 @@ const MOTION_OPTIONS: ReadonlyArray<{ value: MotionSetting; label: string }> = [
   { value: 'off', label: 'Off' },
 ];
 
+const GRADIENT_MOTION_OPTIONS: ReadonlyArray<{ value: GradientMotion; label: string }> = [
+  { value: 'animated', label: 'Animated' },
+  { value: 'still', label: 'Still' },
+];
+
+const GRADIENT_INTENSITY_OPTIONS: ReadonlyArray<{ value: GradientIntensity; label: string }> = [
+  { value: 'subtle', label: 'Subtle' },
+  { value: 'bold', label: 'Bold' },
+];
+
 export function AppearancePage({
   settings,
   effectiveMotion,
@@ -122,6 +136,8 @@ export function AppearancePage({
 }) {
   const [previewFlipped, setPreviewFlipped] = useState(false);
   const subjects = useSubjects();
+  // Any reduced motion (system, or the app's Motion below Full) locks gradients to still.
+  const gradientMotionLocked = effectiveMotion !== 'full';
 
   return (
     <div className="section-stack">
@@ -264,6 +280,73 @@ export function AppearancePage({
                   options={MOTION_OPTIONS}
                   value={settings.motion}
                   onChange={(motion) => onChange({ motion })}
+                />
+              }
+            />
+          </Group>
+
+          <Group ariaLabel="Gradients">
+            <Row
+              title="Gradients"
+              subtitle="Today, Notes, sheets and session complete"
+              trailing={
+                <Switch
+                  ariaLabel="Gradients on cards and sheets"
+                  checked={settings.gradientSurfaces}
+                  onChange={(gradientSurfaces) => onChange({ gradientSurfaces })}
+                />
+              }
+            />
+            <Row
+              title="App background"
+              subtitle="A faint wash behind every page"
+              trailing={
+                <Switch
+                  ariaLabel="Gradient app background"
+                  checked={settings.gradientBackground}
+                  onChange={(gradientBackground) => onChange({ gradientBackground })}
+                />
+              }
+            />
+            <Row
+              title="Gradient motion"
+              subtitle={gradientMotionLocked ? 'Still while Reduce Motion is on' : undefined}
+              stacked={!gradientMotionLocked}
+              trailing={
+                gradientMotionLocked ? (
+                  <span className="gradient-locked">Still</span>
+                ) : (
+                  <Segmented
+                    ariaLabel="Gradient motion"
+                    options={GRADIENT_MOTION_OPTIONS}
+                    value={settings.gradientMotion}
+                    onChange={(gradientMotion) => onChange({ gradientMotion })}
+                  />
+                )
+              }
+            />
+            <Row
+              title="Palette"
+              subtitle={GRADIENT_PALETTES.find((p) => p.id === settings.gradientPalette)?.label}
+              stacked
+              trailing={
+                <SwatchPicker
+                  ariaLabel="Gradient palette"
+                  options={GRADIENT_PALETTES}
+                  value={settings.gradientPalette}
+                  onChange={(gradientPalette) => onChange({ gradientPalette })}
+                />
+              }
+            />
+            <Row
+              title="Intensity"
+              stacked
+              trailing={
+                <Segmented
+                  ariaLabel="Gradient intensity"
+                  options={GRADIENT_INTENSITY_OPTIONS}
+                  value={settings.gradientIntensity}
+                  onChange={(gradientIntensity) => onChange({ gradientIntensity })}
                 />
               }
             />
