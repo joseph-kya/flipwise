@@ -122,7 +122,6 @@ export function DataSettings({
             <Row
               title="Show demo decks"
               titleId={demoLabelId}
-              subtitle="Include built-in sample courses in your library"
               trailing={
                 <Switch
                   checked={showDemo}
@@ -168,7 +167,6 @@ export function DataSettings({
             ) : (
               <Row
                 title="Clear demo history"
-                subtitle="No demo reviews stored"
                 value="Cleared"
               />
             )}

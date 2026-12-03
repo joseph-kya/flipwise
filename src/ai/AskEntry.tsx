@@ -81,13 +81,13 @@ export function PracticeEntries({
   const scope = `${encodeURIComponent(subjectId)}/${encodeURIComponent(lectureId ?? 'all')}`;
   return (
     <nav className="practice-entries" aria-label="Practise">
-      <Entry href={`#/practice/quiz/${scope}`} icon={<QuizIcon />} label="Quick quiz" note="No key needed" onNavigate={onNavigate} />
-      <Entry href={`#/practice/test/${scope}`} icon={<PenIcon />} label="Test me" note="Type, then rate" onNavigate={onNavigate} />
+      <Entry href={`#/practice/quiz/${scope}`} icon={<QuizIcon />} label="Quick quiz" onNavigate={onNavigate} />
+      <Entry href={`#/practice/test/${scope}`} icon={<PenIcon />} label="Test me" onNavigate={onNavigate} />
       <Entry
         href={ready ? chatHref({ kind: 'subject', subjectId, lectureId }) : '#/settings/ai'}
         icon={<ChatIcon />}
         label="Ask"
-        note={ready ? 'Your cards & notes' : 'Set up AI'}
+        note={ready ? undefined : 'Set up AI'}
         locked={!ready}
         onNavigate={onNavigate}
       />

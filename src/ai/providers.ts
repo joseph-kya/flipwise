@@ -3,6 +3,7 @@ import {
   getAiSettings,
   getKey,
   readLocal,
+  resolveProvider,
   writeLocal,
   type Provider,
   type Feature,
@@ -123,25 +124,28 @@ export async function cachedModels(
 }
 
 /**
- * Preferred defaults, best first. Chat wants a fast, capable Flash model (not the Lite tier, which
+ * Preferred defaults, best first (OpenRouter is the Automatic provider; Gemini the fallback). Chat wants a fast, capable Flash model (not the Lite tier, which
  * answered poorly, and not the slow reasoning tiers); grading one short answer is easy, so Test me
  * leads with the Lite tier for its speed and larger free quota. Unknown ids fall back to
  * `familyRank`, so a renamed or newer model still sorts sensibly.
  */
+export const OPENROUTER_DEFAULT_MODEL = 'google/gemma-4-26b-a4b-it:free';
 const preferences: Record<Provider, Record<Feature, string[]>> = {
   gemini: {
     chat: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen'],
     quiz: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
     test: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'],
   },
+  // Gemma 4 26B-A4B: a mixture-of-experts model with ~4B active parameters, so it starts
+  // answering fast, and it supports structured output for quiz and grading JSON.
   openrouter: {
     chat: [
+      OPENROUTER_DEFAULT_MODEL,
       'google/gemma-4-31b-it:free',
       'nvidia/nemotron-3.5-super-vl:free',
-      'nvidia/nemotron-3-ultra-550b-a55b:free',
     ],
-    quiz: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
-    test: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
+    quiz: [OPENROUTER_DEFAULT_MODEL, 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
+    test: [OPENROUTER_DEFAULT_MODEL, 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
   },
 };
 /** Lower is better: Flash, then Flash-Lite, then everything else; newer versions first; previews last. */
@@ -442,13 +446,13 @@ async function run(
   signal?: AbortSignal,
 ): Promise<AiReply> {
   const settings = await getAiSettings();
-  const key = await getKey(settings.provider);
+  const provider = await resolveProvider(settings.provider);
+  const key = await getKey(provider);
   if (!settings.enabled || !key)
     throw new AiError(
       'setup',
-      'AI is not set up yet. Turn on the AI power-up and connect a provider in Settings.',
+      'AI is not set up yet. Turn on the AI power-up and connect OpenRouter or Gemini in Settings.',
     );
-  const provider = settings.provider;
   const name = providerName(provider);
   let models: AiModel[];
   try {

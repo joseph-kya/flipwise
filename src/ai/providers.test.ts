@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AiError, availableModels, generate, modelChain, nextReset, streamReply, usage } from './providers';
-import { getAiSettings, readLocal, setKey, writeLocal } from './storage';
+import { AiError, OPENROUTER_DEFAULT_MODEL, availableModels, generate, modelChain, nextReset, streamReply, usage } from './providers';
+import { defaultSettings, getAiSettings, readLocal, resolveProvider, setKey, writeLocal } from './storage';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -271,4 +271,24 @@ it('resets a saved Flash-Lite choice to Automatic once, then respects new choice
   expect(saved?.migrated).toContain('lite-to-automatic');
   await writeLocal('settings', { ...saved, models: { chat: 'gemini-3.5-flash-lite' } });
   expect((await getAiSettings()).models).toEqual({ chat: 'gemini-3.5-flash-lite' });
+});
+
+it('Automatic prefers OpenRouter, falls back to Gemini, and keeps an explicit pick', async () => {
+  expect(defaultSettings.provider).toBe('auto');
+  await setKey('openrouter');
+  await setKey('gemini', 'g');
+  expect(await resolveProvider('auto')).toBe('gemini');
+  await setKey('openrouter', 'o');
+  expect(await resolveProvider('auto')).toBe('openrouter');
+  expect(await resolveProvider('gemini')).toBe('gemini');
+  expect(await resolveProvider('openrouter')).toBe('openrouter');
+  await setKey('gemini');
+  expect(await resolveProvider('gemini')).toBe('openrouter');
+  await setKey('openrouter');
+});
+
+it('leads every OpenRouter feature with the fast default model', () => {
+  const models = ['google/gemma-4-31b-it:free', OPENROUTER_DEFAULT_MODEL].map((id) => ({ id, name: id, structured: true }));
+  for (const feature of ['chat', 'quiz', 'test'] as const)
+    expect(modelChain('openrouter', feature, models)[0].id).toBe(OPENROUTER_DEFAULT_MODEL);
 });
