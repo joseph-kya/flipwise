@@ -89,7 +89,7 @@ export function DataSettings({
       <div className="settings-group-stack">
         <Group ariaLabel="Add cards">
           <NavRow
-            href="#/import"
+            href="#/add"
             title="Add cards"
             subtitle="Paste from your AI or import an Anki package"
           />
@@ -177,7 +177,7 @@ export function DataSettings({
             )}
 
             <NavRow
-              href="#/ai-guide"
+              href="#/add/advanced"
               title="Make decks with coding agents"
               subtitle="Prompts and skill for Obsidian & notes"
             />

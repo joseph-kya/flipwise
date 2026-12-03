@@ -149,7 +149,7 @@ export function AiGuidePage({
         <SectionHeader title="Next step" />
         <Group ariaLabel="Import deck">
           <NavRow
-            href={onImport ? '#/welcome' : '#/import'}
+            href={onImport ? '#/welcome' : '#/add'}
             onClick={onImport}
             title="Import Anki package"
             subtitle="Preview notes, courses and review history before saving"

@@ -200,11 +200,11 @@ export function SubjectGroup({
                 Import with your AI
               </Button>
             ) : (
-              <Button variant="primary" href="#/import">
+              <Button variant="primary" href="#/add">
                 Add cards
               </Button>
             )}
-            <Button variant="secondary" href="#/import">
+            <Button variant="secondary" href="#/add">
               Import .apkg
             </Button>
           </div>

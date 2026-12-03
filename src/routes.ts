@@ -18,8 +18,8 @@ export type Screen =
   | 'calendar'
   | 'insights'
   | 'intro'
-  | 'aiGuide'
-  | 'import'
+  | 'add'
+  | 'addAdvanced'
   | 'settings'
   | 'notFound';
 
@@ -42,6 +42,8 @@ export interface Route {
 
 /** Old or retired hashes → their canonical hash. Applied once; targets are never aliases themselves. */
 export const ALIASES: ReadonlyArray<readonly [RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^#\/import\/?$/, () => '#/add'],
+  [/^#\/ai-guide\/?$/, () => '#/add/advanced'],
   [/^#\/how-it-works\/?$/, () => '#/intro'],
 ];
 
@@ -49,7 +51,7 @@ const LABELS: Record<string, string> = {
   '#/': 'Today',
   '#/subjects': 'Subjects',
   '#/settings': 'Settings',
-  '#/import': 'Import',
+  '#/add': 'Add cards',
 };
 
 const label = (href: string) => LABELS[href] ?? 'Back';
@@ -107,10 +109,10 @@ export function resolve(hash: string): Route {
       return route('insights', 'progress');
     case 'intro':
       return route('intro', null, fixed('#/settings'));
-    case 'ai-guide':
-      return route('aiGuide', null, fromPrev(['#/import', '#/settings'], '#/settings'));
-    case 'import':
-      return route('import', null, fromPrev(['#/subjects', '#/settings'], '#/subjects'));
+    case 'add':
+      // #/add/ai is #/add with the "Import with your AI" sheet opened on arrival.
+      if (params[0] === 'advanced') return route('addAdvanced', 'subjects', fixed('#/add'));
+      return route('add', 'subjects', fromPrev(['#/subjects', '#/settings'], '#/subjects'));
     case 'settings':
       return route('settings', 'settings', none, root);
     default:

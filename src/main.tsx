@@ -61,11 +61,11 @@ import {
   NavRow,
   NotesTabIcon,
   PageHeader,
+  PlusIcon,
   SectionHeader,
   Segmented,
   SettingsTabIcon,
   SlidersIcon,
-  SparklesIcon,
   SubjectTile,
   subjectColor,
   SubjectsTabIcon,
@@ -594,6 +594,10 @@ export function App() {
   const parts = hash.replace(/^#\//, '').split('/');
   const route = useMemo(() => resolveRoute(hash), [hash]);
   const back = route.parent(prevHash);
+  // #/add/ai opens the "Import with your AI" sheet over Add cards on arrival.
+  useEffect(() => {
+    if (hash === '#/add/ai' && storageReady && !onboardingOpen) openAiSheet();
+  }, [hash, storageReady, onboardingOpen, openAiSheet]);
 
   // Preload StudySession + StudyOptionsSheet as soon as user enters Today/Subjects/Study.
   useEffect(() => {
@@ -776,7 +780,9 @@ export function App() {
       ? `notes:${notesRoute.courseSlug ?? ''}:${notesRoute.noteSlug ?? ''}`
       : isStudyRoute
         ? `study:${studySessionKey}`
-        : parts.slice(0, 3).join('/') || 'today';
+        : route.screen === 'add'
+          ? 'add'
+          : parts.slice(0, 3).join('/') || 'today';
 
   if (!storageReady && likelyOnboarding) {
     return <div className="onboarding" aria-busy="true" />;
@@ -976,15 +982,8 @@ export function App() {
               title="Subjects"
               trailing={
                 <div className="subjects-head-actions">
-                  <Button variant="plain" className="btn-compact" href="#/import">
-                    Import
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    className="btn-compact subjects-ai-btn"
-                    onClick={openAiSheet}
-                  >
-                    <SparklesIcon size={15} />
+                  <Button variant="secondary" className="btn-compact subjects-ai-btn" href="#/add">
+                    <PlusIcon size={15} />
                     Add cards
                   </Button>
                 </div>
@@ -1173,11 +1172,11 @@ export function App() {
               <HowItWorksPage />
             </Suspense>
           </div>
-        ) : parts[0] === 'ai-guide' ? (
+        ) : route.screen === 'addAdvanced' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
             <AiGuidePage back={back ?? undefined} />
           </Suspense>
-        ) : parts[0] === 'import' ? (
+        ) : route.screen === 'add' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Add cards" /></div>}>
             <ImportPage
               existing={imported}
@@ -1335,14 +1334,21 @@ export function App() {
         <Suspense fallback={null}>
           <AiImportSheet
             open={aiSheetOpen}
-            onClose={() => setAiSheetOpen(false)}
+            onClose={() => {
+              setAiSheetOpen(false);
+              // Arrived via #/add/ai: closing the sheet leaves plain #/add (no extra history entry).
+              if (hash === '#/add/ai') {
+                history.replaceState(history.state, '', '#/add');
+                setHash('#/add');
+              }
+            }}
             onExited={() => setRetainedAiSheet(false)}
             existing={imported}
             events={log}
             onCommit={commitImport}
             onOpenApkg={() => {
               setAiSheetOpen(false);
-              if (location.hash !== '#/import') location.hash = '#/import';
+              if (location.hash !== '#/add') location.hash = '#/add';
             }}
           />
         </Suspense>
