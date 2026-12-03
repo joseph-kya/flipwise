@@ -165,18 +165,5 @@ export function readPageContext(scope: ChatScope): PageContext | null {
   }
 }
 
-/** Conversation kept per scope for this tab, so opening a cited card and coming back keeps it. */
-export function loadTurns<T>(scope: ChatScope): T[] {
-  try {
-    return JSON.parse(sessionStorage.getItem(`flipwise.chat:${chatHref(scope)}`) ?? '[]') as T[];
-  } catch {
-    return [];
-  }
-}
-export function saveTurns<T>(scope: ChatScope, turns: readonly T[]) {
-  try {
-    sessionStorage.setItem(`flipwise.chat:${chatHref(scope)}`, JSON.stringify(turns.slice(-20)));
-  } catch {
-    /* storage full or blocked: the chat still works for this visit */
-  }
-}
+/** Conversation history kept per scope (now backed by multi-chat localStorage with legacy migration). */
+export { loadTurns, saveTurns } from './chatStore';
