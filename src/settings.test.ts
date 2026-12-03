@@ -3,7 +3,9 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
   loadSettings,
+  resolveGradientMotion,
   resolveMotion,
+  sanitizeSettings,
   saveSettings,
   type AppearanceSettings,
 } from './settings';
@@ -37,6 +39,11 @@ describe('settings', () => {
       font: 'serif',
       textSize: 'lg',
       motion: 'reduced',
+      gradientSurfaces: false,
+      gradientBackground: true,
+      gradientMotion: 'still',
+      gradientPalette: 'ember',
+      gradientIntensity: 'subtle',
     };
     saveSettings(custom, storage);
     expect(loadSettings(storage)).toEqual(custom);
@@ -75,6 +82,11 @@ describe('settings', () => {
       font: 'system',
       textSize: 'sm',
       motion: 'off',
+      gradientSurfaces: true,
+      gradientBackground: false,
+      gradientMotion: 'animated',
+      gradientPalette: 'ocean',
+      gradientIntensity: 'bold',
     });
   });
 
@@ -85,5 +97,28 @@ describe('settings', () => {
     expect(resolveMotion('reduced', true)).toBe('reduced');
     expect(resolveMotion('off', false)).toBe('off');
     expect(resolveMotion('off', true)).toBe('off');
+  });
+
+  it('gradient defaults: surfaces on, background off, Ocean, bold, animated', () => {
+    expect(DEFAULT_SETTINGS.gradientSurfaces).toBe(true);
+    expect(DEFAULT_SETTINGS.gradientBackground).toBe(false);
+    expect(DEFAULT_SETTINGS.gradientPalette).toBe('ocean');
+    expect(DEFAULT_SETTINGS.gradientIntensity).toBe('bold');
+    expect(sanitizeSettings({ gradientPalette: 'neon', gradientBackground: 'yes' })).toMatchObject({
+      gradientPalette: 'ocean',
+      gradientBackground: false,
+    });
+    const storage = createMemoryStorage();
+    saveSettings({ ...DEFAULT_SETTINGS, gradientBackground: true, gradientPalette: 'dusk' }, storage);
+    expect(loadSettings(storage)).toMatchObject({ gradientBackground: true, gradientPalette: 'dusk' });
+  });
+
+  it('reduced motion (system or app) forces gradients still', () => {
+    expect(resolveGradientMotion('animated', 'full')).toBe('animated');
+    expect(resolveGradientMotion('animated', 'reduced')).toBe('still');
+    expect(resolveGradientMotion('animated', 'off')).toBe('still');
+    expect(resolveGradientMotion('still', 'full')).toBe('still');
+    // System Reduce Motion with the app's Motion on Full still resolves to still.
+    expect(resolveGradientMotion('animated', resolveMotion('full', true))).toBe('still');
   });
 });

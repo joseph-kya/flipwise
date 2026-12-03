@@ -1,3 +1,4 @@
+import { Ambient } from '../gradient/Ambient';
 import {
   useEffect,
   useLayoutEffect,
@@ -792,6 +793,7 @@ export function StudySession({
     return (
       <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="complete-title">
         <section className="complete-sheet">
+          <Ambient variant="band" />
           <ConfettiBurst active motion={effectiveMotion} />
           <div className="sheet-handle" aria-hidden="true" />
 

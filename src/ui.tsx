@@ -1,3 +1,4 @@
+import { Ambient } from './gradient/Ambient';
 import {
   useEffect,
   useId,
@@ -1349,6 +1350,7 @@ export function Sheet({
         aria-modal="true"
         aria-labelledby={titleId}
       >
+        <Ambient variant="band" />
         <div
           className="ui-sheet-drag-zone"
           onPointerDown={onDragPointerDown}

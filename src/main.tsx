@@ -38,6 +38,8 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { type Subject } from './demoSubjects';
 import './style.css';
+import './gradient/gradient.css';
+import { Ambient, installPageVisibility } from './gradient/Ambient';
 import './pwa/runtime';
 import { UpdatePrompt } from './pwa/InstallApp';
 import { type ReviewEvent } from './reviewLog';
@@ -799,6 +801,7 @@ function App() {
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
       <div className="app" aria-hidden={Boolean(noteOverlay)}>
+        <div className="app-wash" aria-hidden="true" />
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">
@@ -875,6 +878,7 @@ function App() {
 
             <section aria-label="Due summary">
               <Group divider={false} className="hero-surface">
+                <Ambient scrim={0.7} />
                 <div className="due-row">
                   <div>
                     <div className="due-figure"><AnimatedNumber value={todayCounts.total} motion={effectiveMotion} /></div>
@@ -1264,4 +1268,5 @@ function App() {
   );
 }
 
+installPageVisibility();
 createRoot(document.getElementById('root')!).render(<App />);

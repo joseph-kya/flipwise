@@ -1,0 +1,127 @@
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import type { MeshHandle } from './meshRenderer';
+
+/**
+ * One gradient system for the whole app. Every place uses <Ambient>; the palette and intensity
+ * are the user's (Settings → Appearance → Gradients) and live in CSS as `--g0…--g4` and
+ * `--g-intensity` on <html>, so the static CSS mesh and the shader read the same source.
+ *
+ * - `data-gradient="off"` hides every Ambient and each host falls back to its flat surface.
+ * - One lazy-loaded WebGL renderer serves every surface (see meshRenderer.ts).
+ * - It pauses offscreen, in a hidden tab, and when gradients are still (one frame).
+ * - No WebGL (or a lost context): the CSS mesh underneath stays visible.
+ */
+export type AmbientVariant = 'card' | 'band';
+
+interface GradientState {
+  on: boolean;
+  animate: boolean;
+  /** Palette + intensity: a change re-reads the colours. */
+  look: string;
+}
+
+const OFF: GradientState = { on: false, animate: false, look: '' };
+let snapshot: GradientState = OFF;
+
+function read(): GradientState {
+  if (typeof document === 'undefined') return OFF;
+  const ds = document.documentElement.dataset;
+  const on = ds.gradient === 'on';
+  const animate = on && ds.gradientMotion === 'animated';
+  const look = `${ds.gradientPalette ?? ''}/${ds.gradientIntensity ?? ''}`;
+  if (on !== snapshot.on || animate !== snapshot.animate || look !== snapshot.look) {
+    snapshot = { on, animate, look };
+  }
+  return snapshot;
+}
+
+function subscribe(cb: () => void): () => void {
+  if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return () => {};
+  const mo = new MutationObserver(cb);
+  mo.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-gradient', 'data-gradient-motion', 'data-gradient-palette', 'data-gradient-intensity'],
+  });
+  return () => mo.disconnect();
+}
+
+export function useGradientState(): GradientState {
+  return useSyncExternalStore(subscribe, read, () => OFF);
+}
+
+let meshModule: Promise<typeof import('./meshRenderer')> | null = null;
+const loadMesh = () => (meshModule ??= import('./meshRenderer'));
+
+export function Ambient({
+  variant = 'card',
+  scrim = 0,
+  scrimPx = 300,
+  className,
+}: {
+  /** card: fills a hero card. band: a soft band at the top of a sheet, melting into it. */
+  variant?: AmbientVariant;
+  /** 0–1: deepen the text side so white type there keeps its contrast. */
+  scrim?: number;
+  /** Width in CSS px, from the left edge, that holds text and gets the full scrim. */
+  scrimPx?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const handle = useRef<MeshHandle | null>(null);
+  const { on, animate, look } = useGradientState();
+  const animateRef = useRef(animate);
+  animateRef.current = animate;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    let cancelled = false;
+    const mount = () =>
+      void loadMesh()
+        .then((m) => {
+          if (cancelled) return;
+          handle.current = m.mountMesh(el, { scrim, scrimPx, animate: animateRef.current });
+        })
+        .catch(() => {
+          /* CSS fallback stays */
+        });
+    // Let the page's own first paint and data work go first; the CSS mesh covers the wait.
+    const ric = 'requestIdleCallback' in window ? window.requestIdleCallback.bind(window) : null;
+    const idle = ric ? ric(mount, { timeout: 900 }) : window.setTimeout(mount, 250);
+    return () => {
+      cancelled = true;
+      if (ric) window.cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
+      handle.current?.destroy();
+      handle.current = null;
+    };
+  }, [on, scrim, scrimPx, look]);
+
+  useEffect(() => {
+    handle.current?.setAnimate(animate);
+  }, [animate]);
+
+  return (
+    <div
+      ref={ref}
+      className={`ambient${className ? ` ${className}` : ''}`}
+      data-variant={variant}
+      data-scrim={scrim > 0 ? '' : undefined}
+      aria-hidden="true"
+    />
+  );
+}
+
+/**
+ * Pause the app background drift while the tab is hidden. Browsers throttle hidden tabs
+ * anyway; this makes the pause explicit (and resumes where it left off).
+ */
+export function installPageVisibility(root: HTMLElement = document.documentElement): () => void {
+  const sync = () => {
+    if (document.visibilityState === 'hidden') root.dataset.pageHidden = '';
+    else delete root.dataset.pageHidden;
+  };
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  return () => document.removeEventListener('visibilitychange', sync);
+}

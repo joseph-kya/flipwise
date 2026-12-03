@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Ambient } from '../gradient/Ambient';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import type { EffectiveMotion } from '../settings';
@@ -95,11 +96,14 @@ function NotesCourseList({
 
   return (
     <div className="section-stack notes-shell">
-      <PageHeader
-        eyebrow="Semester 1"
-        title="Notes"
-        subtitle={`${plural(index.courses.length, 'course')} · ${plural(totalLectures, 'lecture')}`}
-      />
+      <div className="notes-hero">
+        <Ambient scrim={0.7} />
+        <PageHeader
+          eyebrow="Semester 1"
+          title="Notes"
+          subtitle={`${plural(index.courses.length, 'course')} · ${plural(totalLectures, 'lecture')}`}
+        />
+      </div>
 
       <div className="notes-search-wrap">
         <SearchIcon size={16} />
@@ -1132,7 +1136,10 @@ export default function NotesApp({
   if (!index) {
     return (
       <div className="section-stack notes-shell notes-shell-loading" role="status" aria-live="polite">
-        <PageHeader eyebrow="Semester 1" title="Notes" />
+        <div className="notes-hero">
+          <Ambient scrim={0.7} />
+          <PageHeader eyebrow="Semester 1" title="Notes" subtitle={'\u00a0'} />
+        </div>
         <div className="notes-skeleton notes-skeleton-search" />
         <div className="notes-course-grid" aria-hidden="true">
           <div className="notes-skeleton notes-skeleton-card" />

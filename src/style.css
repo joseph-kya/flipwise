@@ -582,6 +582,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .inline-card-text .katex { font-size: 1em; }
 
 .page-header-wrap { display: flex; flex-direction: column; }
+/* Large titles align with the content inside cards (the hero figure, row text), not the bare page gutter. */
+.main .page-header-wrap { padding-inline: var(--spacing-5); }
 .page-head-text { min-width: 0; }
 
 .due-row { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-4); padding: var(--spacing-5); }
@@ -2097,11 +2099,10 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 :root[data-motion="off"] .ob-hero-card, :root[data-motion="off"] .ob-hero-flip, :root[data-motion="off"] .ob-hero-glow { animation: none; }
 
 /* ---------- Surfaces: soft colour where it carries meaning ---------- */
-/* Today's hero: two soft lights (accent, top right; a cooler hue, bottom left) on the surface. */
+/* Today's hero with gradients off: one soft accent light on the surface (on: see gradient/gradient.css). */
 .group.hero-surface {
   background:
-    radial-gradient(120% 150% at 100% 0%, color-mix(in srgb, var(--accent) 15%, transparent) 0%, transparent 58%),
-    radial-gradient(90% 130% at 0% 100%, color-mix(in srgb, var(--hue-analysis) 9%, transparent) 0%, transparent 62%),
+    radial-gradient(120% 150% at 100% 0%, color-mix(in srgb, var(--accent) 8%, transparent) 0%, transparent 60%),
     var(--surface);
   border-color: color-mix(in srgb, var(--accent) 16%, var(--separator));
 }
