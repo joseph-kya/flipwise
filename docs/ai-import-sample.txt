@@ -1,0 +1,40 @@
+FLIPWISE CARDS v1
+
+# Deck: Spring 2027::Cell Biology::L03 Mitochondria
+
+Q: What is the main function of mitochondria in a eukaryotic cell?
+A: They produce most of the cell's ATP through oxidative phosphorylation.
+Tags: core definition
+Source: L03 slides, slide 4
+
+Q: Where in the mitochondrion is the electron transport chain located?
+A: In the **inner mitochondrial membrane**, folded into cristae to enlarge its surface.
+Tags: core
+Source: L03 slides, slide 7
+
+Q: Fill in the blank: mitochondria contain their own ____, inherited only from the mother in humans.
+A: DNA (mtDNA).
+Tags: core
+Source: L03 slides, slide 12
+
+# Deck: Spring 2027::Microeconomics::L05 Elasticity
+
+Q: How is the price elasticity of demand \(\varepsilon\) defined?
+A: \[\varepsilon = \frac{\%\Delta Q_d}{\%\Delta P}\]
+The percentage change in quantity demanded divided by the percentage change in price.
+Tags: core formula
+Source: L05 slides, slide 3
+
+Q: Demand for a good has \(|\varepsilon| = 0.4\). Is it elastic or inelastic, and what happens to total revenue if the price rises?
+A: Inelastic, because \(|\varepsilon| < 1\). Total revenue rises: quantity falls proportionally less than the price increases.
+Tags: method exam
+Source: L05 slides, slide 9
+
+Q: Which factors make demand for a good more elastic?
+A: - Close substitutes are available
+- It takes a large share of the budget
+- The time horizon is long
+Tags: why
+Source: L05 slides, slide 11
+
+END FLIPWISE CARDS
