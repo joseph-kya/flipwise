@@ -753,6 +753,8 @@ export function App() {
           account={account}
           online={online}
           imported={imported}
+          appearance={settings}
+          onAppearance={updateSettings}
           onAddStarter={async (pack, ids) => {
             const { data } = mergeImport(importedRef.current, starterImport(pack, ids), log);
             await commitImport(data, log);
@@ -811,7 +813,7 @@ export function App() {
           }}
         >
           <Suspense fallback={<main id="main" className="onboarding" aria-busy="true" />}>
-            <HowItWorksPage />
+            <HowItWorksPage appearance={settings} onAppearance={updateSettings} />
           </Suspense>
         </ErrorBoundary>
       </ContentContext.Provider>

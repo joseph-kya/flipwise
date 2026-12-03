@@ -1,15 +1,28 @@
 import { useMemo, useState } from 'react';
 import { useSubjects } from '../contentCatalog';
+import type { AppearanceSettings } from '../settings';
 import { Button, ChevronLeft, IconButton } from '../ui';
 import { EXPLAINER_PANELS, Explainer } from './Explainer';
+import { LookStep, type LookSettings } from './LookStep';
 import { OnboardingProgress, OnboardingStage } from './OnboardingStage';
 
+/** Pick a look, then the explainer panels. */
+const TOTAL = EXPLAINER_PANELS + 1;
+
 /**
- * Settings → Replay intro (#/intro) & How Flipwise works (#/how-it-works).
- * Replays the 3-step animated explainer on the same full-screen interactive gradient stage
- * without touching flipwise.onboarded.v1 or sign-in.
+ * Settings → Replay intro (#/intro; #/how-it-works redirects here).
+ * Replays Pick a look and the 3-step animated explainer on the same full-screen interactive
+ * gradient stage. Only appearance settings change; flipwise.onboarded.v1 and sign-in are untouched.
  */
-export function HowItWorksPage({ onDone }: { onDone?: () => void } = {}) {
+export function HowItWorksPage({
+  appearance,
+  onAppearance,
+  onDone,
+}: {
+  appearance: LookSettings;
+  onAppearance: (patch: Partial<AppearanceSettings>) => void;
+  onDone?: () => void;
+}) {
   const [index, setIndex] = useState(0);
   const subjects = useSubjects();
   const courseNames = useMemo(() => subjects.map((s) => s.name).slice(0, 3), [subjects]);
@@ -34,14 +47,18 @@ export function HowItWorksPage({ onDone }: { onDone?: () => void } = {}) {
         >
           <ChevronLeft size={22} />
         </IconButton>
-        <OnboardingProgress index={index} total={EXPLAINER_PANELS} ariaLabel="Intro progress" />
+        <OnboardingProgress index={index} total={TOTAL} ariaLabel="Intro progress" />
         <button type="button" className="ob-skip" onClick={finish}>
           Close
         </button>
       </div>
       <main id="main" className="ob-body">
-        <div className="ob-step">
-          <Explainer index={index} onIndex={setIndex} courseNames={courseNames} />
+        <div key={index === 0 ? 'look' : 'learn'} className="ob-step">
+          {index === 0 ? (
+            <LookStep settings={appearance} onChange={onAppearance} />
+          ) : (
+            <Explainer index={index - 1} onIndex={(i) => setIndex(i + 1)} courseNames={courseNames} />
+          )}
         </div>
       </main>
       <div className="ob-actions">
@@ -50,11 +67,11 @@ export function HowItWorksPage({ onDone }: { onDone?: () => void } = {}) {
             variant="primary"
             size="full"
             onClick={() => {
-              if (index < EXPLAINER_PANELS - 1) setIndex(index + 1);
+              if (index < TOTAL - 1) setIndex(index + 1);
               else finish();
             }}
           >
-            {index < EXPLAINER_PANELS - 1 ? 'Next' : 'Done'}
+            {index < TOTAL - 1 ? 'Next' : 'Done'}
           </Button>
         </div>
       </div>

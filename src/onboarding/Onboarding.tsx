@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ImportedData } from '../anki/types';
+import type { AppearanceSettings } from '../settings';
 import { plural } from '../plural';
 import { InstallButton } from '../pwa/InstallApp';
 import type { AccountController, AccountSnapshot } from '../sync/account';
@@ -21,12 +22,14 @@ import { EXPLAINER_PANELS, Explainer } from './Explainer';
 import {
   canContinueOffline,
   hasRealDecks,
+  isIntroStep,
   onboardingGate,
   persistProgress,
   restoreProgress,
   type OnboardingStep,
   type StartView,
 } from './flow';
+import { LookStep, type LookSettings } from './LookStep';
 import { OnboardingProgress, OnboardingStage } from './OnboardingStage';
 import { loadStarterPack, type StarterPack } from './starterPack';
 
@@ -39,9 +42,12 @@ export interface OnboardingProps {
   renderAiImport?: (onDone: () => void, onAdvanced: () => void) => ReactNode;
   renderAiGuide: (onImport: () => void) => ReactNode;
   onFinish: () => void;
+  /** Step 1 reads and writes the same gradient settings as Settings › Appearance. */
+  appearance: LookSettings;
+  onAppearance: (patch: Partial<AppearanceSettings>) => void;
 }
 
-const TOTAL_SEGMENTS = 6; // 3 explainer panels + start + account + ready
+const TOTAL_SEGMENTS = 7; // look + 3 explainer panels + start + account + ready
 
 function useOnline() {
   const [online, setOnline] = useState(
@@ -70,6 +76,8 @@ export function Onboarding({
   renderAiImport,
   renderAiGuide,
   onFinish,
+  appearance,
+  onAppearance,
 }: OnboardingProps) {
   const [saved] = useState(restoreProgress);
   const [step, setStep] = useState<OnboardingStep>(saved.step);
@@ -131,13 +139,9 @@ export function Onboarding({
   }, [step, view]);
 
   const segIndex =
-    step === 'learn' ? panel : step === 'start' ? 3 : step === 'account' ? 4 : 5;
+    step === 'look' ? 0 : step === 'learn' ? panel + 1 : step === 'start' ? 4 : step === 'account' ? 5 : 6;
 
-  const canGoBack =
-    !gate.loading &&
-    !gate.finish &&
-    step !== 'done' &&
-    (step !== 'learn' || panel > 0);
+  const canGoBack = !gate.loading && !gate.finish && step !== 'done' && step !== 'look';
 
   const back = () => {
     if (step === 'start' && view !== 'choose') {
@@ -147,6 +151,7 @@ export function Onboarding({
       setDir('back');
       return setPanel(panel - 1);
     }
+    if (step === 'learn') return go('look', 'back');
     if (step === 'start') return go('learn', 'back');
     if (step === 'account') return go('start', 'back');
   };
@@ -172,6 +177,13 @@ export function Onboarding({
           ? 'Checking your decks…'
           : 'Restoring your account…'}
       </p>
+    );
+  } else if (step === 'look') {
+    body = <LookStep settings={appearance} onChange={onAppearance} />;
+    actions = (
+      <Button variant="primary" size="full" onClick={() => go('learn')}>
+        Continue
+      </Button>
     );
   } else if (step === 'learn') {
     body = (
@@ -440,7 +452,7 @@ export function Onboarding({
           <span className="ob-back-spacer" aria-hidden="true" />
         )}
         <OnboardingProgress index={segIndex} total={TOTAL_SEGMENTS} />
-        {!gate.loading && !gate.finish && step === 'learn' ? (
+        {!gate.loading && !gate.finish && isIntroStep(step) ? (
           <button type="button" className="ob-skip" onClick={() => go('start')}>
             Skip
           </button>

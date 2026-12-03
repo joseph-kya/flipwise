@@ -3,8 +3,12 @@ import type { ImportedData } from '../anki/types';
 import type { AccountSnapshot } from '../sync/account';
 
 export const ONBOARDED_KEY = 'flipwise.onboarded.v1';
-export type OnboardingStep = 'learn' | 'start' | 'account' | 'done';
-export const STEPS: readonly OnboardingStep[] = ['learn', 'start', 'account', 'done'];
+/** look: pick the gradient palette (or plain) on the live stage. learn: the 3-panel explainer. */
+export type OnboardingStep = 'look' | 'learn' | 'start' | 'account' | 'done';
+export const STEPS: readonly OnboardingStep[] = ['look', 'learn', 'start', 'account', 'done'];
+
+/** The intro steps before any decks or account work: a reload here is still "not started". */
+export const isIntroStep = (step: OnboardingStep | undefined) => step === 'look' || step === 'learn';
 
 /** Real decks = any imported/synced/starter card. Built-in demo decks never count. */
 export function hasRealDecks(data: ImportedData | null): boolean {
@@ -17,7 +21,7 @@ export function shouldShowOnboarding(o: {
   realDecks: boolean;
   progress?: OnboardingStep;
 }): boolean {
-  return !o.completed && (!o.realDecks || (!!o.progress && o.progress !== 'learn'));
+  return !o.completed && (!o.realDecks || (!!o.progress && !isIntroStep(o.progress)));
 }
 
 /** True when sign-in isn't available right now (unconfigured Firebase or offline). */
@@ -75,7 +79,7 @@ export interface OnboardingProgress {
 }
 
 export const defaultProgress = (): OnboardingProgress => ({
-  step: 'learn',
+  step: 'look',
   view: 'choose',
   panel: 0,
   choices: null,
@@ -133,18 +137,18 @@ export function onboardingGate(o: {
   }
   if (o.account?.phase === 'signedIn') {
     if (o.completed) return { loading: false, step: 'done', finish: true };
-    if (o.step === 'learn' || o.step === 'account') {
+    if (isIntroStep(o.step) || o.step === 'account') {
       const outcome = accountOutcome(o.account, o.realDecks);
       if (outcome === 'done') return { loading: false, step: 'done', finish: true };
       if (outcome === 'checking') return { loading: true, step: o.step, finish: false };
       // Signed in with no cloud decks yet: if they arrived via step 5 (account), move to ready;
-      // if they reloaded from the start (learn), let them pick decks on start.
+      // if they reloaded from the start (look/learn), let them pick decks on start.
       return { loading: false, step: o.step === 'account' ? 'done' : 'start', finish: false };
     }
   }
   return {
     loading: false,
-    step: o.account?.authTimedOut && o.step === 'learn' ? 'account' : o.step,
+    step: o.account?.authTimedOut && isIntroStep(o.step) ? 'account' : o.step,
     finish: false,
   };
 }

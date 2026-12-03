@@ -88,6 +88,20 @@ describe('resumable account gate', () => {
     expect(onboardingGate({ step: 'learn', account: { ...signedIn, status: { kind: 'syncing' } }, realDecks: false, completed: false }).loading).toBe(true);
   });
 
+  it('starts at Pick a look, which gates like the explainer (an intro step)', () => {
+    expect(defaultProgress().step).toBe('look');
+    expect(shouldShowOnboarding({ completed: false, realDecks: true, progress: 'look' })).toBe(false);
+    expect(onboardingGate({ step: 'look', account: signedIn, realDecks: false, completed: false }))
+      .toEqual({ loading: false, step: 'start', finish: false });
+    expect(onboardingGate({ step: 'look', account: signedIn, realDecks: true, completed: false }).finish).toBe(true);
+    const timedOut = { phase: 'signedOut' as const, authSettled: true, authTimedOut: true, status: { kind: 'idle' as const } };
+    expect(onboardingGate({ step: 'look', account: timedOut, realDecks: false, completed: false }).step).toBe('account');
+    expect(onboardingGate({ step: 'look', account: null, realDecks: false, completed: false }).step).toBe('look');
+    const s = memory();
+    persistProgress({ step: 'look', view: 'choose', panel: 0, choices: null }, s);
+    expect(restoreProgress(s).step).toBe('look');
+  });
+
   it('moves learn to account on auth timeout so the error and escape are visible, without rewinding later steps', () => {
     const timedOut = { phase: 'signedOut' as const, authSettled: true, authTimedOut: true, status: { kind: 'idle' as const } };
     expect(onboardingGate({ step: 'learn', account: timedOut, realDecks: false, completed: false }))
@@ -108,7 +122,7 @@ describe('resumable account gate', () => {
     expect(restoreProgress(s)).toEqual({ step: 'learn', view: 'choose', panel: 0, choices: null });
 
     markOnboardingComplete(s);
-    expect(restoreProgress(s).step).toBe('learn');
+    expect(restoreProgress(s).step).toBe('look');
   });
 
   it('recovers safely from corrupt/unavailable storage and validates individual fields', () => {
