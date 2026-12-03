@@ -31,8 +31,7 @@ export function staleCaches(keys: readonly string[], version: string): string[] 
  * formats that browsers with woff2 never request).
  */
 export function shouldPrecache(path: string): boolean {
-  if (path === 'notes/index.json') return true; // precache lecture notes index for instant offline browse & deep links
-  if (/(^|\/)notes\//.test(path)) return false; // individual notes runtime-cached on fetch
+  if (path.startsWith('notes/')) return path.endsWith('.json'); // Search and open bundled notes offline.
   if (/(^|\/)starter\//.test(path)) return false; // runtime-cached when chosen
   if (/\.(wasm|map|zip|md|ttf|woff)$/.test(path)) return false;
   if (/^(sw\.js|icons\/flipwise-mark\.svg)$/.test(path)) return false;
