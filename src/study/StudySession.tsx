@@ -175,6 +175,7 @@ export function StudySession({
 
   const pendingWrite = useRef(false);
   const cardShellRef = useRef<HTMLDivElement>(null);
+  const cardAnimRef = useRef<Animation | null>(null);
   const prevCardIdRef = useRef<string | undefined>(undefined);
   const tintRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
@@ -243,6 +244,18 @@ export function StudySession({
     };
   }, [storageReady, card, nextCard, media]);
 
+  // Cancel any running card WAAPI effect if motion mode changes or session unmounts.
+  useEffect(() => {
+    if (effectiveMotion !== 'full') {
+      cardAnimRef.current?.cancel();
+      cardAnimRef.current = null;
+    }
+    return () => {
+      cardAnimRef.current?.cancel();
+      cardAnimRef.current = null;
+    };
+  }, [effectiveMotion]);
+
   // Reuse .card-shell chrome across card transitions and replay a compositor-only WAAPI entrance.
   useLayoutEffect(() => {
     const id = card?.cardId;
@@ -250,13 +263,20 @@ export function StudySession({
     prevCardIdRef.current = id;
     if (!id || !prev || id === prev) return;
     const shell = cardShellRef.current;
+    cardAnimRef.current?.cancel();
+    cardAnimRef.current = null;
     if (!shell || effectiveMotion !== 'full' || typeof shell.animate !== 'function') return;
-    shell.animate(
+    const anim = shell.animate(
       [
         { opacity: 0, transform: 'translate3d(0, 8px, 0)' },
         { opacity: 1, transform: 'translate3d(0, 0, 0)' },
       ],
-      { duration: 180, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+      { duration: 150, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+    cardAnimRef.current = anim;
+    anim.finished.then(
+      () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
+      () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
     );
   }, [card?.cardId, effectiveMotion]);
 
@@ -508,16 +528,23 @@ export function StudySession({
 
     setSwipeHint(null);
     if (shell) {
+      cardAnimRef.current?.cancel();
+      cardAnimRef.current = null;
       if (effectiveMotion === 'full' && typeof shell.animate === 'function') {
-        shell.animate(
+        const anim = shell.animate(
           [
             { transform: currentTransform },
             { transform: 'translate3d(0, 0, 0) rotate(0deg)' },
           ],
           {
-            duration: 280,
-            easing: 'cubic-bezier(0.22, 1.18, 0.36, 1)',
+            duration: 200,
+            easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
           },
+        );
+        cardAnimRef.current = anim;
+        anim.finished.then(
+          () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
+          () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
         );
       }
       shell.style.transform = '';

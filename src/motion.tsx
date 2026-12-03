@@ -2,6 +2,35 @@ import { useEffect, useRef, useState } from 'react';
 import type { Rating } from './reviewLog';
 import type { EffectiveMotion } from './settings';
 
+/** Reads the active effective motion mode set by `applyAppearance` / `resolveMotion`. */
+export function getEffectiveMotion(): EffectiveMotion {
+  if (typeof document !== 'undefined') {
+    const attr = document.documentElement.dataset.motion;
+    if (attr === 'off' || attr === 'reduced' || attr === 'full') return attr;
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full';
+  }
+  return 'full';
+}
+
+const activeAnimations = new WeakMap<HTMLElement, Animation>();
+
+function playTracked(
+  el: HTMLElement,
+  keyframes: Keyframe[],
+  options: KeyframeAnimationOptions,
+): Animation {
+  activeAnimations.get(el)?.cancel();
+  const anim = el.animate(keyframes, options);
+  activeAnimations.set(el, anim);
+  const clear = () => {
+    if (activeAnimations.get(el) === anim) activeAnimations.delete(el);
+  };
+  anim.finished.then(clear, clear);
+  return anim;
+}
+
 export function AnimatedNumber({
   value,
   motion,
@@ -200,15 +229,15 @@ export function ConfettiBurst({ active, motion }: { active: boolean; motion: Eff
 
 export function animateButtonSpring(el: HTMLElement | null, motion: EffectiveMotion) {
   if (!el || motion !== 'full' || typeof el.animate !== 'function') return;
-  el.animate(
+  playTracked(
+    el,
     [
-      { transform: 'scale(0.95)' },
-      { transform: 'scale(1.04)', offset: 0.62 },
+      { transform: 'scale(0.97)' },
       { transform: 'scale(1)' },
     ],
     {
-      duration: 240,
-      easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
+      duration: 150,
+      easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
     },
   );
 }
@@ -230,20 +259,21 @@ export function animateCardExit(
     return Promise.resolve();
   }
   if (motion === 'reduced') {
-    const anim = el.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 140,
+    const anim = playTracked(el, [{ opacity: 1 }, { opacity: 0 }], {
+      duration: 100,
       easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
       fill: 'forwards',
     });
     return anim.finished.then(() => undefined, () => undefined);
   }
-  const anim = el.animate(
+  const anim = playTracked(
+    el,
     [
       { transform: startTransform, opacity: 1 },
       { transform: EXIT_TRANSFORMS[rating], opacity: 0 },
     ],
     {
-      duration: 230,
+      duration: 200,
       easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
       fill: 'forwards',
     },

@@ -34,6 +34,7 @@ function formatFullDate(d: Date): string {
 export function StudyOptionsSheet({
   open,
   onClose,
+  onExited,
   subject,
   lecture,
   global,
@@ -47,6 +48,7 @@ export function StudyOptionsSheet({
 }: {
   open: boolean;
   onClose: () => void;
+  onExited?: () => void;
   subject: Subject;
   lecture?: Lecture;
   global: GlobalStudy;
@@ -238,6 +240,7 @@ export function StudyOptionsSheet({
     <Sheet
       open={open}
       onClose={onClose}
+      onExited={onExited}
       wide
       title={isLecture ? lecture!.title : subject.name}
       subtitle={

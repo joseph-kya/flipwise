@@ -5,12 +5,14 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type Ref,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Subject } from './demoSubjects';
+import { getEffectiveMotion, springSamples } from './motion';
 
 interface IconProps {
   className?: string;
@@ -1028,30 +1030,339 @@ export function SwatchPicker<T extends string>({
   );
 }
 
-/** Bottom sheet on phones, centred dialog on desktop. Escape or the backdrop closes it. */
-export function Sheet({ open, title, onClose, children, wide = false, subtitle, leading }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean; subtitle?: ReactNode; leading?: ReactNode }) {
+let bodyScrollLockCount = 0;
+let savedBodyOverflow = '';
+
+function lockBodyScroll(): () => void {
+  if (typeof document === 'undefined') return () => undefined;
+  if (bodyScrollLockCount === 0) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  bodyScrollLockCount++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    bodyScrollLockCount = Math.max(0, bodyScrollLockCount - 1);
+    if (bodyScrollLockCount === 0) {
+      document.body.style.overflow = savedBodyOverflow;
+    }
+  };
+}
+
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+const SHEET_EXIT_FULL_MS = 200;
+const SHEET_EXIT_REDUCED_MS = 100;
+const SHEET_DRAG_DISMISS_RATIO = 0.3;
+const SHEET_DRAG_VELOCITY = 0.5;
+const SHEET_DRAG_MIN_TRAVEL = 12;
+
+/** Bottom sheet on phones, centred dialog on desktop. Escape, Done, drag or backdrop closes it. */
+export function Sheet({
+  open,
+  title,
+  onClose,
+  onExited,
+  children,
+  wide = false,
+  subtitle,
+  leading,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  onExited?: () => void;
+  children: ReactNode;
+  wide?: boolean;
+  subtitle?: ReactNode;
+  leading?: ReactNode;
+}) {
+  const [rendered, setRendered] = useState(open);
+  const [exiting, setExiting] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onExitedRef = useRef(onExited);
+  onExitedRef.current = onExited;
+
+  const animRef = useRef<Animation | null>(null);
+  const dismissFromYRef = useRef<number | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    dy: number;
+    hist: Array<{ y: number; t: number }>;
+  } | null>(null);
+
   const titleId = useId();
+
+  // Mount immediately when opening; retain portal through exit animation with cancellation-safe cleanup.
+  useLayoutEffect(() => {
+    if (open) {
+      animRef.current?.cancel();
+      animRef.current = null;
+      dismissFromYRef.current = null;
+      if (sheetRef.current) {
+        sheetRef.current.style.transform = '';
+        sheetRef.current.style.animation = '';
+        sheetRef.current.style.transition = '';
+      }
+      if (backdropRef.current) {
+        backdropRef.current.style.opacity = '';
+      }
+      setRendered(true);
+      setExiting(false);
+      return;
+    }
+
+    if (!rendered) return;
+    const motion = getEffectiveMotion();
+    if (motion === 'off') {
+      animRef.current?.cancel();
+      animRef.current = null;
+      dismissFromYRef.current = null;
+      setExiting(false);
+      setRendered(false);
+      onExitedRef.current?.();
+      return;
+    }
+
+    setExiting(true);
+    const sheetEl = sheetRef.current;
+    const fromY = dismissFromYRef.current;
+    dismissFromYRef.current = null;
+    if (sheetEl && fromY !== null && motion === 'full' && typeof sheetEl.animate === 'function') {
+      animRef.current?.cancel();
+      sheetEl.style.animation = 'none';
+      sheetEl.style.transform = '';
+      animRef.current = sheetEl.animate(
+        [
+          { transform: `translate3d(0, ${fromY}px, 0)` },
+          { transform: 'translate3d(0, 100%, 0)' },
+        ],
+        {
+          duration: SHEET_EXIT_FULL_MS,
+          easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+          fill: 'forwards',
+        },
+      );
+    }
+
+    const duration = motion === 'reduced' ? SHEET_EXIT_REDUCED_MS : SHEET_EXIT_FULL_MS;
+    const timer = window.setTimeout(() => {
+      animRef.current?.cancel();
+      animRef.current = null;
+      setExiting(false);
+      setRendered(false);
+      onExitedRef.current?.();
+    }, duration);
+
+    return () => {
+      window.clearTimeout(timer);
+      animRef.current?.cancel();
+      animRef.current = null;
+    };
+  }, [open, rendered]);
+
+  // Cancel any running WAAPI spring if component unmounts.
+  useEffect(() => () => {
+    animRef.current?.cancel();
+    animRef.current = null;
+  }, []);
+
+  // Focus trap, background scroll lock, Escape dismissal, and trigger focus restoration.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !rendered) return;
     const previous = document.activeElement as HTMLElement | null;
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const unlockScroll = lockBodyScroll();
+    closeRef.current?.focus({ preventScroll: true });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && sheetRef.current) {
+        const focusables = Array.from(
+          sheetRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter((el) => !el.hasAttribute('disabled') && el.tabIndex !== -1);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || !sheetRef.current.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus({ preventScroll: true });
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
+    };
+
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); previous?.focus?.(); };
-  }, [open]);
-  if (!open || typeof document === 'undefined') return null;
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unlockScroll();
+      previous?.focus?.({ preventScroll: true });
+    };
+  }, [open, rendered]);
+
+  const onDragPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!open || exiting || e.button > 0 || dragRef.current) return;
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+    if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+
+    // Catch an interrupted spring-back at its current on-screen translateY.
+    let currentY = 0;
+    if (animRef.current) {
+      if (typeof DOMMatrixReadOnly !== 'undefined') {
+        const computed = getComputedStyle(sheetEl).transform;
+        if (computed && computed !== 'none') {
+          currentY = Math.max(0, new DOMMatrixReadOnly(computed).m42);
+        }
+      }
+      animRef.current.cancel();
+      animRef.current = null;
+    }
+
+    sheetEl.style.animation = 'none';
+    sheetEl.style.transition = 'none';
+    sheetEl.style.transform = `translate3d(0, ${currentY}px, 0)`;
+
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY - currentY,
+      dy: currentY,
+      hist: [{ y: e.clientY, t: performance.now() }],
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture errors in synthetic tests.
+    }
+  };
+
+  const onDragPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+
+    const dy = Math.max(0, e.clientY - d.startY);
+    d.dy = dy;
+    const now = performance.now();
+    d.hist.push({ y: e.clientY, t: now });
+    if (d.hist.length > 6) d.hist.shift();
+
+    sheetEl.style.transform = `translate3d(0, ${dy}px, 0)`;
+    if (backdropRef.current) {
+      const h = Math.max(240, sheetEl.offsetHeight || 400);
+      backdropRef.current.style.opacity = String(Math.max(0.2, 1 - dy / h));
+    }
+  };
+
+  const finishDrag = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+
+    const now = performance.now();
+    const recent = d.hist.find((sample) => now - sample.t <= 80) ?? d.hist[0];
+    const last = d.hist.at(-1);
+    const dt = recent && last ? last.t - recent.t : 0;
+    const vy = dt > 0 ? (last!.y - recent!.y) / dt : 0; // px/ms
+
+    const height = sheetEl.offsetHeight || 400;
+    const shouldDismiss =
+      !cancelled &&
+      (d.dy >= height * SHEET_DRAG_DISMISS_RATIO ||
+        (d.dy >= SHEET_DRAG_MIN_TRAVEL && vy >= SHEET_DRAG_VELOCITY));
+
+    if (shouldDismiss) {
+      dismissFromYRef.current = d.dy;
+      if (backdropRef.current) backdropRef.current.style.opacity = '';
+      onCloseRef.current();
+      return;
+    }
+
+    if (backdropRef.current) backdropRef.current.style.opacity = '';
+    sheetEl.style.transform = '';
+    const motion = getEffectiveMotion();
+    if (motion !== 'full' || d.dy <= 0 || typeof sheetEl.animate !== 'function') {
+      return;
+    }
+    // Critically damped velocity-seeded spring back (~250–300ms, no visible bounce).
+    const { samples, duration } = springSamples(d.dy, Math.max(0, vy), {
+      stiffness: 1300,
+      damping: 72,
+      mass: 1,
+    });
+    animRef.current?.cancel();
+    animRef.current = sheetEl.animate(
+      samples.map((y) => ({ transform: `translate3d(0, ${Math.max(0, y)}px, 0)` })),
+      { duration, easing: 'linear' },
+    );
+    const currentAnim = animRef.current;
+    currentAnim.finished.then(
+      () => {
+        if (animRef.current === currentAnim) animRef.current = null;
+      },
+      () => {
+        if (animRef.current === currentAnim) animRef.current = null;
+      },
+    );
+  };
+
+  if (!rendered || typeof document === 'undefined') return null;
   // Portal to <body>: a transformed ancestor (e.g. an animating onboarding step) would otherwise
   // become the containing block for position: fixed and clip the backdrop.
   return createPortal(
-    <div className="ui-sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <section className={`ui-sheet${wide ? ' ui-sheet-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className="sheet-handle" aria-hidden="true" />
-        <div className="ui-sheet-head">
-          {leading}
-          <div className="ui-sheet-head-text">
-            <h2 id={titleId} className="ui-sheet-title">{title}</h2>
-            {subtitle && <p className="ui-sheet-sub">{subtitle}</p>}
+    <div
+      ref={backdropRef}
+      className={`ui-sheet-backdrop${exiting ? ' is-exiting' : ''}`}
+      onClick={(e) => {
+        if (!exiting && e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section
+        ref={sheetRef}
+        className={`ui-sheet${wide ? ' ui-sheet-wide' : ''}${exiting ? ' is-exiting' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <div
+          className="ui-sheet-drag-zone"
+          onPointerDown={onDragPointerDown}
+          onPointerMove={onDragPointerMove}
+          onPointerUp={(e) => finishDrag(e, false)}
+          onPointerCancel={(e) => finishDrag(e, true)}
+        >
+          <div className="sheet-handle" aria-hidden="true" />
+          <div className="ui-sheet-head">
+            {leading}
+            <div className="ui-sheet-head-text">
+              <h2 id={titleId} className="ui-sheet-title">{title}</h2>
+              {subtitle && <p className="ui-sheet-sub">{subtitle}</p>}
+            </div>
           </div>
         </div>
         {children}

@@ -243,7 +243,7 @@ function ExitCard({ exit, motion, onDone, children }: { exit: Exit; motion: Effe
     if (!el || typeof el.animate !== 'function') { onDone(); return; }
     let anim: Animation;
     if (motion === 'reduced') {
-      anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' });
+      anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'forwards' });
     } else {
       const dir = exit.knew ? 1 : -1;
       const dist = window.innerWidth + el.offsetWidth;
@@ -288,10 +288,21 @@ function SwipeCard({ children, motion, entering, onCommit, onTap }: {
     const el = ref.current;
     if (!entering || motion === 'off' || !el || typeof el.animate !== 'function') return;
     const a = motion === 'full'
-      ? el.animate([{ transform: 'translate3d(0, 8px, 0) scale(0.97)', opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
-      : el.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      ? el.animate([{ transform: 'translate3d(0, 8px, 0) scale(0.97)', opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' })
+      : el.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 100, easing: 'ease-out' });
     return () => a.cancel();
-  }, []);
+  }, [motion]);
+
+  useEffect(() => {
+    if (motion !== 'full') {
+      spring.current?.cancel();
+      spring.current = null;
+    }
+    return () => {
+      spring.current?.cancel();
+      spring.current = null;
+    };
+  }, [motion]);
 
   const transformFor = (dx: number) => `translate3d(${dx}px,0,0) rotate(${motion === 'full' ? dx * 0.04 : 0}deg)`;
   const setX = (dx: number) => {
@@ -354,12 +365,14 @@ function SwipeCard({ children, motion, entering, onCommit, onTap }: {
       setTimeout(() => { if (ref.current) { ref.current.style.visibility = ''; setX(0); } }, 600);
       return;
     }
-    // Spring back, seeded with the release velocity (no bounce under reduced motion).
+    // Spring back, seeded with the release velocity (reduced/off snap immediately).
     setX(0);
-    if (motion === 'off' || typeof el.animate !== 'function') return;
-    const { samples, duration } = motion === 'full' ? springSamples(d.dx, v) : { samples: [d.dx, 0], duration: 160 };
+    if (motion !== 'full' || typeof el.animate !== 'function') return;
+    const { samples, duration } = springSamples(d.dx, v);
+    spring.current?.cancel();
     spring.current = el.animate(samples.map((x) => ({ transform: transformFor(x) })), { duration, easing: 'linear' });
-    spring.current.finished.then(() => { spring.current = null; }, () => undefined);
+    const current = spring.current;
+    current.finished.then(() => { if (spring.current === current) spring.current = null; }, () => { if (spring.current === current) spring.current = null; });
   };
 
   return (

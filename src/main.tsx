@@ -162,6 +162,11 @@ function App() {
   const [demoList, setDemoList] = useState<Subject[]>([]);
   const [demoStudy, setDemoStudy] = useState<DemoStudyStore>(() => loadDemoStudy());
   const [studySheet, setStudySheet] = useState<{ subjectId: string; lectureId?: string } | null>(null);
+  const [retainedStudySheet, setRetainedStudySheet] = useState<{ subjectId: string; lectureId?: string } | null>(null);
+  const openStudySheet = useCallback((target: { subjectId: string; lectureId?: string }) => {
+    setStudySheet(target);
+    setRetainedStudySheet(target);
+  }, []);
   const subjects = useMemo(
     () => [...(imported?.subjects ?? []), ...(!realDecks || showDemo ? applyDemoStudy(demoList, demoStudy) : [])],
     [imported, realDecks, showDemo, demoList, demoStudy],
@@ -784,9 +789,10 @@ function App() {
     );
   }
 
-  const sheetSubject = studySheet ? subjects.find((s) => s.id === studySheet.subjectId) : undefined;
-  const sheetLecture = sheetSubject && studySheet?.lectureId
-    ? sheetSubject.lectures.find((l) => l.id === studySheet.lectureId)
+  const activeStudySheet = studySheet ?? retainedStudySheet;
+  const sheetSubject = activeStudySheet ? subjects.find((s) => s.id === activeStudySheet.subjectId) : undefined;
+  const sheetLecture = sheetSubject && activeStudySheet?.lectureId
+    ? sheetSubject.lectures.find((l) => l.id === activeStudySheet.lectureId)
     : undefined;
 
   return (
@@ -856,9 +862,11 @@ function App() {
               ? ' route-screen-return'
               : isStudyRoute
                 ? ' route-screen-study'
-                : isTopTabRoute || isNotesReader
-                  ? ' route-screen-tab'
-                  : ''
+                : isNotesReader
+                  ? ' route-screen-notes-reader'
+                  : isTopTabRoute
+                    ? ' route-screen-tab'
+                    : ''
           }`}
         >
           {parts[0] === '' ? (
@@ -940,7 +948,7 @@ function App() {
                 <Button
                   variant="secondary"
                   className="btn-compact"
-                  onClick={() => setStudySheet({ subjectId: routeSubject.id })}
+                  onClick={() => openStudySheet({ subjectId: routeSubject.id })}
                 >
                   <SlidersIcon size={16} />
                   Study options
@@ -978,7 +986,7 @@ function App() {
                   subject={routeSubject}
                   log={log}
                   preloadStudy={preloadStudy}
-                  onOpenLectureOptions={(lectureId) => setStudySheet({ subjectId: routeSubject.id, lectureId })}
+                  onOpenLectureOptions={(lectureId) => openStudySheet({ subjectId: routeSubject.id, lectureId })}
                 />
               </Group>
             </section>
@@ -1028,7 +1036,7 @@ function App() {
                 return next;
               }}
               onStorageError={setStorageNotice}
-              onOpenStudySheet={setStudySheet}
+              onOpenStudySheet={openStudySheet}
               onCompleteChange={(complete) => setCompletedStudyKey(complete ? studySessionKey : null)}
             />
           </Suspense>
@@ -1141,7 +1149,7 @@ function App() {
               secPerAnswer={secPerAnswer}
               today={previewAt}
               onApplyPresetAll={applyGlobalPace}
-              onOpenCourseOptions={(subjectId) => setStudySheet({ subjectId })}
+              onOpenCourseOptions={(subjectId) => openStudySheet({ subjectId })}
             />
           </Suspense>
           ) : (
@@ -1226,6 +1234,7 @@ function App() {
         <StudyOptionsSheet
           open={Boolean(studySheet)}
           onClose={() => setStudySheet(null)}
+          onExited={() => setRetainedStudySheet(null)}
           subject={sheetSubject}
           lecture={sheetLecture}
           global={settings}
