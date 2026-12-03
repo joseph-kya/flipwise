@@ -81,6 +81,7 @@ import {
   type SubjectsReturnSnapshot,
 } from './subjectsState';
 import { canonicalize, resolve as resolveRoute } from './routes';
+import { usesBundledNotes } from './notes/bundled';
 import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, peekNoteDocument, prefetchNoteDocument, type NoteOpenTarget } from './notes/sourceLink';
 
 const loadNotesApp = () => import('./notes/NotesApp');
@@ -565,6 +566,9 @@ export function App() {
   const parts = hash.replace(/^#\//, '').split('/');
   const route = useMemo(() => resolveRoute(hash), [hash]);
   const back = route.parent(prevHash);
+  // Notes earns a tab only when imported decks link to the bundled lecture notes (or while on it).
+  const bundledNotes = useMemo(() => usesBundledNotes(imported?.subjects ?? []), [imported]);
+  const showNotesTab = bundledNotes || route.tab === 'notes';
   // #/add/ai opens the "Import with your AI" sheet over Add cards on arrival.
   useEffect(() => {
     if (hash === '#/add/ai' && storageReady && !onboardingOpen) openAiSheet();
@@ -824,13 +828,15 @@ export function App() {
             >
               Subjects
             </a>
-            <a
-              className="nav-link"
-              href="#/notes"
-              aria-current={route.tab === 'notes' ? 'page' : undefined}
-            >
-              Notes
-            </a>
+            {showNotesTab && (
+              <a
+                className="nav-link"
+                href="#/notes"
+                aria-current={route.tab === 'notes' ? 'page' : undefined}
+              >
+                Notes
+              </a>
+            )}
             <a
               className="nav-link"
               href="#/progress"
@@ -1206,16 +1212,18 @@ export function App() {
               </span>
               <span>Subjects</span>
             </a>
-            <a
-              className="tab-item"
-              href="#/notes"
-              aria-current={route.tab === 'notes' ? 'page' : undefined}
-            >
-              <span className="tab-icon">
-                <NotesTabIcon />
-              </span>
-              <span>Notes</span>
-            </a>
+            {showNotesTab && (
+              <a
+                className="tab-item"
+                href="#/notes"
+                aria-current={route.tab === 'notes' ? 'page' : undefined}
+              >
+                <span className="tab-icon">
+                  <NotesTabIcon />
+                </span>
+                <span>Notes</span>
+              </a>
+            )}
             <a
               className="tab-item"
               href="#/progress"
