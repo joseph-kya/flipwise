@@ -145,6 +145,32 @@ export function SlidersIcon({ size = 18, className }: IconProps) {
   );
 }
 
+export function SparklesIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <path d="M12 3l1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7L12 3Z" />
+      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
+    </Svg>
+  );
+}
+
+export function CopyIcon({ size = 16, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </Svg>
+  );
+}
+
+export function PlusIcon({ size = 16, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  );
+}
+
 export function subjectIconKey(name: string) {
   const value = name.toLowerCase();
   if (/analysis|calculus/.test(value)) return 'analysis-1';
@@ -1073,6 +1099,7 @@ export function Sheet({
   onExited,
   children,
   wide = false,
+  band = true,
   subtitle,
   leading,
 }: {
@@ -1082,6 +1109,8 @@ export function Sheet({
   onExited?: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Render the top gradient band. Set false when the sheet body has its own hero <Ambient>. */
+  band?: boolean;
   subtitle?: ReactNode;
   leading?: ReactNode;
 }) {
@@ -1354,7 +1383,7 @@ export function Sheet({
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <Ambient variant="band" />
+        {band && <Ambient variant="band" />}
         <div
           className="ui-sheet-drag-zone"
           onPointerDown={onDragPointerDown}

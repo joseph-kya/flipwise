@@ -1,28 +1,31 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { ImportPreview } from '../ai-import/ImportPreview';
 import { Ambient } from '../gradient/Ambient';
 import { plural } from '../plural';
 import type { ReviewEvent } from '../reviewLog';
 import {
   Button,
   CheckIcon,
-  ChevronDown,
+  ChevronRight,
   Group,
   NavRow,
   PageHeader,
   Row,
-  SectionFooter,
   SectionHeader,
+  SparklesIcon,
   SubjectTile,
   Switch,
 } from '../ui';
+import { parseCardText } from './cardText';
 import { parseInWorker } from './parseInWorker';
-import { mergeImport, mergeReviews, type ImportedCard, type ImportedData } from './types';
+import { mergeImport, mergeReviews, type ImportedData } from './types';
 
 export function ImportPage({
   existing,
   events,
   onCommit,
   onDone,
+  onOpenAiImport,
   back,
 }: {
   existing: ImportedData | null;
@@ -30,6 +33,8 @@ export function ImportPage({
   onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
   /** Embedded use (onboarding): replaces "Go to subjects" with a continue action. */
   onDone?: () => void;
+  /** Opens the "Import with your AI" sheet from the Import page. */
+  onOpenAiImport?: () => void;
   /** Routed use: where the back link goes (Subjects or Settings, whichever opened Import). */
   back?: { href: string; label: string };
 }) {
@@ -50,12 +55,22 @@ export function ImportPage({
     setPreview(null);
     setDone(false);
     try {
-      if (!/\.(apkg|colpkg)$/i.test(file.name)) {
-        throw new Error('Choose an .apkg or .colpkg file.');
+      if (/\.(txt|md|text)$/i.test(file.name)) {
+        const res = parseCardText(await file.text(), {
+          packageName: file.name,
+          existingSubjects: existing?.subjects,
+        });
+        if (!res.data) {
+          throw new Error(res.errors[0]?.message ?? 'Could not parse card text file.');
+        }
+        setPreview(res.data);
+      } else if (/\.(apkg|colpkg)$/i.test(file.name)) {
+        setPreview(
+          await parseInWorker(new Uint8Array(await file.arrayBuffer()), file.name),
+        );
+      } else {
+        throw new Error('Choose an .apkg, .colpkg or Flipwise .txt file.');
       }
-      setPreview(
-        await parseInWorker(new Uint8Array(await file.arrayBuffer()), file.name),
-      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -86,19 +101,14 @@ export function ImportPage({
   };
 
   const cards = preview?.subjects.reduce((sum, s) => sum + s.total, 0) ?? 0;
-  const tags = new Set(
-    preview?.subjects.flatMap((s) =>
-      s.lectures.flatMap((l) => l.cards.flatMap((c) => (c as ImportedCard).tags)),
-    ) ?? [],
-  ).size;
 
   return (
     <div className="section-stack">
       <PageHeader
         backHref={back?.href}
         backLabel={back?.label}
-        title="Import Anki package"
-        subtitle="Add decks or update existing cards while keeping your review progress."
+        title="Add cards"
+        subtitle="Make cards with your AI, or import an Anki package or Flipwise .txt file while keeping your progress."
       />
 
       {error && (
@@ -108,7 +118,7 @@ export function ImportPage({
       )}
       {busy && (
         <p className="inline-notice" role="status">
-          {preview ? 'Saving your collection…' : 'Reading package…'}
+          {preview ? 'Saving your collection…' : 'Reading file…'}
         </p>
       )}
 
@@ -162,22 +172,42 @@ export function ImportPage({
         </div>
       ) : (
         <>
+          {!preview && onOpenAiImport && (
+            <button
+              type="button"
+              className="group hero-surface ai-entry-hero"
+              onClick={onOpenAiImport}
+            >
+              <Ambient scrim={0.7} scrimPx={420} />
+              <span className="ai-entry-badge" aria-hidden="true">
+                <SparklesIcon size={20} />
+              </span>
+              <span className="ai-entry-copy">
+                <span className="ai-entry-title">Import with your AI</span>
+                <span className="ai-entry-sub">
+                  ChatGPT, Claude or Gemini · turn slide PDFs into cards in minutes
+                </span>
+              </span>
+              <ChevronRight size={18} className="ai-entry-chevron" />
+            </button>
+          )}
+
           <section
             className="group import-drop"
-            aria-label="Choose package"
+            aria-label="Choose package or text file"
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
               void select(e.dataTransfer.files[0]);
             }}
           >
-            <p className="import-drop-title">Drop an Anki package here</p>
+            <p className="import-drop-title">Drop an Anki package or card .txt file here</p>
             <input
               ref={input}
               hidden
-              aria-label="Anki package"
+              aria-label="Anki package or card text file"
               type="file"
-              accept=".apkg,.colpkg"
+              accept=".apkg,.colpkg,.txt"
               disabled={busy}
               onChange={(e) => {
                 void select(e.target.files?.[0]);
@@ -192,124 +222,51 @@ export function ImportPage({
               Choose file
             </Button>
             <p className="import-filename" role="status">
-              {filename || '.apkg or .colpkg'}
+              {filename || '.apkg, .colpkg or .txt'}
             </p>
           </section>
 
           {preview && merged && (
-            <>
-              <section aria-label="Import summary">
-                <SectionHeader title={preview.packageName} />
-                <Group divider={false} padded>
-                  <dl className="import-summary">
-                    {(
-                      [
-                        ['Notes', preview.notes],
-                        ['Cards', cards],
-                        ['Tags', tags],
-                        ['Media', Object.keys(preview.media).length],
-                        ['Revlog', preview.revlog.length],
-                        ['New', merged.report.new],
-                        ['Updated', merged.report.updated],
-                        ['Unchanged', merged.report.unchanged],
-                      ] as const
-                    ).map(([label, count]) => (
-                      <div key={label}>
-                        <dt>{label}</dt>
-                        <dd>{Number(count).toLocaleString()}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </Group>
-                {merged.report.missing > 0 && (
-                  <SectionFooter>
-                    {merged.report.missing} missing notes kept in your collection.
-                  </SectionFooter>
-                )}
-              </section>
-
-              <section aria-label="Courses in package">
-                <SectionHeader title="Courses" />
-                <Group inset="icons" ariaLabel="Courses in package">
-                  {preview.subjects.map((s) => (
-                    <details key={s.id} className="import-course">
-                      <summary className="group-row group-row-interactive">
-                        <SubjectTile subjectId={s.id} name={s.name} />
-                        <span className="row-main">
-                          <span className="row-title">{s.name}</span>
-                          <span className="row-sub">
-                            {s.collectionLabel ? `${s.collectionLabel} · ` : ''}
-                            {plural(s.lectures.length, 'lecture')}
-                          </span>
-                        </span>
-                        <span className="row-value">
-                          {plural(s.total, 'card')}
-                        </span>
-                        <ChevronDown size={16} className="row-chevron import-course-chevron" />
-                      </summary>
-                      <ul className="import-lectures">
-                        {s.lectures.map((l) => (
-                          <li className="group-row" key={l.id}>
-                            <span className="row-main">
-                              <span className="lesson-title">{l.title}</span>
-                            </span>
-                            <span className="row-value">{l.cards.length}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  ))}
-                </Group>
-              </section>
-
-              {preview.warnings.length > 0 && (
-                <section aria-label="Import notes">
-                  <SectionHeader title="Notes" />
-                  <Group ariaLabel="Import warnings">
-                    {preview.warnings.map((w) => (
-                      <div key={w} className="group-row" role="note">
-                        <span className="row-sub">{w}</span>
-                      </div>
-                    ))}
-                  </Group>
-                </section>
-              )}
-
-              <Group ariaLabel="Review history option">
-                <Row
-                  title="Import review history"
-                  titleId={historyLabelId}
-                  subtitle="Merge Anki review log while preserving local reviews"
-                  trailing={
-                    <Switch
-                      checked={history}
-                      onChange={setHistory}
-                      disabled={busy}
-                      labelledBy={historyLabelId}
+            <ImportPreview
+              preview={preview}
+              report={merged.report}
+              busy={busy}
+              onConfirm={() => void confirm()}
+              onBack={() => {
+                setPreview(null);
+                setFilename('');
+              }}
+              backLabel="Choose another"
+              extra={
+                preview.revlog.length > 0 ? (
+                  <Group ariaLabel="Review history option">
+                    <Row
+                      title="Keep my Anki progress"
+                      titleId={historyLabelId}
+                      subtitle={`Merge ${plural(preview.revlog.length, 'review')} while preserving local history`}
+                      trailing={
+                        <Switch
+                          checked={history}
+                          onChange={setHistory}
+                          disabled={busy}
+                          labelledBy={historyLabelId}
+                        />
+                      }
                     />
-                  }
-                />
-              </Group>
-
-              <Button
-                variant="primary"
-                size="full"
-                disabled={busy}
-                onClick={() => void confirm()}
-              >
-                Confirm import
-              </Button>
-            </>
+                  </Group>
+                ) : undefined
+              }
+            />
           )}
 
           {!preview && (
             <section aria-label="Create decks">
-              <SectionHeader title="Need a deck?" />
+              <SectionHeader title="Advanced" />
               <Group ariaLabel="Create decks with AI">
                 <NavRow
                   href="#/ai-guide"
-                  title="Make decks with AI"
-                  subtitle="Turn Obsidian vaults or lecture notes into Anki packages"
+                  title="Make decks with AI (coding agents & Obsidian)"
+                  subtitle="Portable Python skill for Obsidian vaults or lecture notes"
                 />
               </Group>
             </section>

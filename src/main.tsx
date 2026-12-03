@@ -65,6 +65,7 @@ import {
   Segmented,
   SettingsTabIcon,
   SlidersIcon,
+  SparklesIcon,
   SubjectTile,
   subjectColor,
   SubjectsTabIcon,
@@ -92,6 +93,8 @@ const loadCatchupPage = () => import('./CatchupPage');
 const loadAppearancePage = () => import('./AppearancePage');
 const loadImportPage = () => import('./anki/ImportPage');
 const loadAiGuidePage = () => import('./AiGuidePage');
+const loadAiImportSheet = () => import('./ai-import/AiImportSheet');
+const loadAiImportFlow = () => import('./ai-import/AiImportFlow');
 const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -133,6 +136,8 @@ const CatchupPage = preloadableLazy(() => loadCatchupPage().then((m) => ({ defau
 const AppearancePage = preloadableLazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
 const ImportPage = preloadableLazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
 const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
+const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ default: m.AiImportSheet })));
+const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ default: m.AiImportFlow })));
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 
 const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
@@ -169,6 +174,13 @@ export function App() {
   const openStudySheet = useCallback((target: { subjectId: string; lectureId?: string }) => {
     setStudySheet(target);
     setRetainedStudySheet(target);
+  }, []);
+  const [aiSheetOpen, setAiSheetOpen] = useState(false);
+  const [retainedAiSheet, setRetainedAiSheet] = useState(false);
+  const openAiSheet = useCallback(() => {
+    void AiImportSheet.preload();
+    setAiSheetOpen(true);
+    setRetainedAiSheet(true);
   }, []);
   const subjects = useMemo(
     () => [...(imported?.subjects ?? []), ...(!realDecks || showDemo ? applyDemoStudy(demoList, demoStudy) : [])],
@@ -536,6 +548,7 @@ export function App() {
         // Modals/sheets live in React state; never let them outlive a route change.
         setNoteOverlay(null);
         setStudySheet(null);
+        setAiSheetOpen(false);
         setHash(nextHash);
       });
       if (!isNoteAnchorJump && !isSubjectsReturn) {
@@ -936,6 +949,7 @@ export function App() {
                 openIds={openSubjectIds}
                 onToggle={toggleSubjectOpen}
                 preloadStudy={preloadStudy}
+                onOpenAiImport={openAiSheet}
               />
             </section>
           </div>
@@ -944,9 +958,19 @@ export function App() {
             <PageHeader
               title="Subjects"
               trailing={
-                <Button variant="plain" href="#/import">
-                  Import
-                </Button>
+                <div className="subjects-head-actions">
+                  <Button variant="plain" className="btn-compact" href="#/import">
+                    Import
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="btn-compact subjects-ai-btn"
+                    onClick={openAiSheet}
+                  >
+                    <SparklesIcon size={15} />
+                    Add cards
+                  </Button>
+                </div>
               }
             />
             <SubjectGroup
@@ -956,6 +980,7 @@ export function App() {
               preloadStudy={preloadStudy}
               onBeforeStudyNavigate={captureSubjectsBeforeNavigate}
               restoreSnapshotRef={subjectsReturnSnapshotRef}
+              onOpenAiImport={openAiSheet}
             />
           </div>
         ) : parts[0] === 'subjects' && routeSubject ? (
@@ -1135,11 +1160,12 @@ export function App() {
             <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />
           </Suspense>
         ) : parts[0] === 'import' ? (
-          <Suspense fallback={<div className="section-stack"><PageHeader title="Import" /></div>}>
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Add cards" /></div>}>
             <ImportPage
               existing={imported}
               events={log}
               onCommit={commitImport}
+              onOpenAiImport={openAiSheet}
               back={backTo(prevHash, ['#/subjects', '#/settings'], '#/subjects')}
             />
           </Suspense>
@@ -1279,6 +1305,33 @@ export function App() {
             today={previewAt}
             onSaveCourse={saveCourseStudy}
             onSaveLecture={saveLectureStudy}
+          />
+        </Suspense>
+      </ErrorBoundary>
+    )}
+    {(aiSheetOpen || retainedAiSheet) && (
+      <ErrorBoundary
+        scope="sheet:ai-import"
+        resetKey={String(aiSheetOpen)}
+        variant="sheet"
+        onGoHome={() => {
+          setAiSheetOpen(false);
+          setRetainedAiSheet(false);
+          if (location.hash !== '#/') location.hash = '#/';
+        }}
+      >
+        <Suspense fallback={null}>
+          <AiImportSheet
+            open={aiSheetOpen}
+            onClose={() => setAiSheetOpen(false)}
+            onExited={() => setRetainedAiSheet(false)}
+            existing={imported}
+            events={log}
+            onCommit={commitImport}
+            onOpenApkg={() => {
+              setAiSheetOpen(false);
+              if (location.hash !== '#/import') location.hash = '#/import';
+            }}
           />
         </Suspense>
       </ErrorBoundary>

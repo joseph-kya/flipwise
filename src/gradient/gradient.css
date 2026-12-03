@@ -224,6 +224,37 @@
 :root[data-gradient="on"] .ob-done-hero .ob-done-title { color: #fff; }
 :root[data-gradient="on"] .ob-done-hero .ob-done-lead { color: rgba(255, 255, 255, .82); }
 
+/* AI Import hero, Import entry hero, and Empty decks hero */
+:root[data-gradient="on"] .ai-import-hero .ai-hero-badge,
+:root[data-gradient="on"] .ai-entry-hero .ai-entry-badge,
+:root[data-gradient="on"] .empty-decks-hero .empty-decks-badge {
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+:root[data-gradient="on"] .ai-import-hero .ai-hero-title,
+:root[data-gradient="on"] .ai-entry-hero .ai-entry-title,
+:root[data-gradient="on"] .empty-decks-hero .empty-decks-title { color: #fff; }
+:root[data-gradient="on"] .ai-import-hero .ai-hero-sub,
+:root[data-gradient="on"] .ai-entry-hero .ai-entry-sub,
+:root[data-gradient="on"] .empty-decks-hero .empty-decks-sub,
+:root[data-gradient="on"] .ai-entry-hero .ai-entry-chevron { color: rgba(255, 255, 255, .84); }
+:root[data-gradient="on"] .ai-import-hero .ai-step-card {
+  background: color-mix(in srgb, var(--g0) 48%, rgba(255, 255, 255, .08));
+  border-color: rgba(255, 255, 255, .16);
+}
+:root[data-gradient="on"] .ai-import-hero .ai-step-pill {
+  background: rgba(255, 255, 255, .18);
+  color: #fff;
+}
+:root[data-gradient="on"] .ai-import-hero .ai-step-title { color: #fff; }
+:root[data-gradient="on"] .ai-import-hero .ai-step-detail { color: rgba(255, 255, 255, .82); }
+:root[data-gradient="on"] .empty-decks-hero .btn-secondary {
+  background: color-mix(in srgb, var(--g0) 68%, transparent);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+
 /* 2 · Notes hero. Off: back to a plain page header. */
 .notes-hero { position: relative; isolation: isolate; }
 :root[data-gradient="on"] .notes-hero {

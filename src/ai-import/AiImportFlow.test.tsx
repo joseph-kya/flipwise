@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { allCards, type ImportedData } from '../anki/types';
+import { AiImportFlow } from './AiImportFlow';
+import { AI_IMPORT_PROMPT } from './prompt';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const roots: ReturnType<typeof createRoot>[] = [];
+
+function mountFlow(existing: ImportedData | null = null) {
+  const el = document.createElement('div');
+  document.body.append(el);
+  const root = createRoot(el);
+  roots.push(root);
+  const committed: ImportedData[] = [];
+  const onDone = vi.fn();
+
+  act(() => {
+    root.render(
+      <AiImportFlow
+        existing={existing}
+        events={[]}
+        onCommit={async (data) => {
+          committed.push(data);
+        }}
+        onDone={onDone}
+      />,
+    );
+  });
+
+  const findButton = (re: RegExp) => {
+    const btn = Array.from(el.querySelectorAll('button')).find((b) => re.test(b.textContent ?? ''));
+    if (!btn) throw new Error(`Button matching ${re} not found`);
+    return btn;
+  };
+
+  const setTextarea = (value: string) => {
+    const ta = el.querySelector<HTMLTextAreaElement>('textarea.ai-paste-textarea');
+    if (!ta) throw new Error('Paste textarea not found');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    act(() => {
+      setter.call(ta, value);
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  return { el, committed, onDone, findButton, setTextarea };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => roots.splice(0).forEach((r) => r.unmount()));
+  document.body.innerHTML = '';
+});
+
+describe('AiImportFlow', () => {
+  it('copies the master prompt on click and shows manual fallback if clipboard fails', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+
+    const flow = mountFlow();
+    await act(async () => {
+      flow.findButton(/Copy prompt/).click();
+    });
+    expect(writeText).toHaveBeenCalledWith(AI_IMPORT_PROMPT);
+    expect(flow.el.textContent).toContain('Copied');
+
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await act(async () => {
+      flow.findButton(/Copied|Copy prompt/).click();
+    });
+    expect(flow.el.querySelector('textarea.ai-manual-textarea')).not.toBeNull();
+  });
+
+  it('validates pasted sample cards, previews decks & samples, and commits through mergeImport', async () => {
+    const sample = readFileSync(resolve('docs/ai-import-sample.txt'), 'utf8');
+    const flow = mountFlow();
+
+    flow.setTextarea(sample);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(flow.el.textContent).toContain('Found 6 cards across 2 lectures');
+    act(() => {
+      flow.findButton(/Preview cards/).click();
+    });
+
+    expect(flow.el.textContent).toContain('6 new cards');
+    expect(flow.el.textContent).toContain('Cell Biology');
+    expect(flow.el.textContent).toContain('Microeconomics');
+    expect(flow.el.textContent).toContain('Sample cards (3 of 6)');
+
+    await act(async () => {
+      flow.findButton(/Confirm import/).click();
+    });
+
+    expect(flow.committed).toHaveLength(1);
+    expect(allCards(flow.committed[0])).toHaveLength(6);
+    expect(flow.el.textContent).toContain('Cards added');
+  });
+
+  it('shows line-numbered truncation error and lets user import complete cards', async () => {
+    const truncated = [
+      'FLIPWISE CARDS v1',
+      '# Deck: Spring 2027::Physics::L01 Motion',
+      'Q: First law?',
+      'A: Inertia.',
+      'Q: Second law?',
+      'A: F = ma.',
+      'Q: Third law?',
+      'A: Equal and opp',
+    ].join('\n');
+
+    const flow = mountFlow();
+    flow.setTextarea(truncated);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(flow.el.textContent).toContain('Line 8');
+    expect(flow.el.textContent).toContain('Import the 2 complete cards');
+
+    act(() => {
+      flow.findButton(/Import the 2 complete cards/).click();
+    });
+    await act(async () => {
+      flow.findButton(/Confirm import/).click();
+    });
+
+    expect(flow.committed).toHaveLength(1);
+    expect(allCards(flow.committed[0])).toHaveLength(2);
+  });
+
+  it('offers automatic fix for double-escaped LaTeX', () => {
+    const doubled = [
+      'FLIPWISE CARDS v1',
+      '# Deck: Spring 2027::Math::L01',
+      'Q: What is \\\\(\\alpha\\\\)?',
+      'A: \\\\[\\\\frac{1}{2}\\\\]',
+      'END FLIPWISE CARDS',
+    ].join('\n');
+
+    const flow = mountFlow();
+    flow.setTextarea(doubled);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+
+    expect(flow.el.textContent).toContain('Fix automatically');
+    act(() => {
+      flow.findButton(/Fix automatically/).click();
+    });
+    expect(flow.el.textContent).not.toContain('Fix automatically');
+    expect(flow.el.textContent).toContain('Found 1 card across 1 lecture');
+  });
+});

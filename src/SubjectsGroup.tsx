@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject
 import { stableCardId } from './anki/types';
 import { useSubjects } from './contentCatalog';
 import type { Lecture, Subject } from './demoSubjects';
+import { Ambient } from './gradient/Ambient';
 import { mastery } from './mastery';
 import { plural } from './plural';
 import type { ReviewEvent } from './reviewLog';
@@ -12,10 +13,12 @@ import {
   type SubjectsReturnSnapshot,
 } from './subjectsState';
 import {
+  Button,
   ChevronDown,
   ChevronRight,
   SUBJECT_DESCRIPTIONS,
   SlidersIcon,
+  SparklesIcon,
   SubjectTile,
 } from './ui';
 
@@ -130,6 +133,7 @@ export function SubjectGroup({
   preloadStudy,
   onBeforeStudyNavigate,
   restoreSnapshotRef,
+  onOpenAiImport,
 }: {
   log: readonly ReviewEvent[];
   openIds: ReadonlySet<string>;
@@ -141,6 +145,7 @@ export function SubjectGroup({
     element: HTMLElement;
   }) => void;
   restoreSnapshotRef?: MutableRefObject<SubjectsReturnSnapshot | null>;
+  onOpenAiImport?: () => void;
 }) {
   const subjects = useSubjects();
   const groupRef = useRef<HTMLDivElement>(null);
@@ -167,6 +172,37 @@ export function SubjectGroup({
     });
     onToggle(id);
   };
+
+  if (subjects.length === 0) {
+    return (
+      <section className="group hero-surface empty-decks-hero" aria-label="No courses yet">
+        <Ambient scrim={0.7} scrimPx={420} />
+        <div className="empty-decks-body">
+          <span className="empty-decks-badge" aria-hidden="true">
+            <SparklesIcon size={20} />
+          </span>
+          <h3 className="empty-decks-title">Add your first deck</h3>
+          <p className="empty-decks-sub">
+            Turn your lecture slides into flashcards with ChatGPT, Claude or Gemini, or import an Anki package.
+          </p>
+          <div className="empty-decks-actions">
+            {onOpenAiImport ? (
+              <Button variant="primary" onClick={onOpenAiImport}>
+                Import with your AI
+              </Button>
+            ) : (
+              <Button variant="primary" href="#/import">
+                Add cards
+              </Button>
+            )}
+            <Button variant="secondary" href="#/import">
+              Import .apkg
+            </Button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <div ref={groupRef} className="group group-divider group-icons">
