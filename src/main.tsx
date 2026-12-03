@@ -1054,7 +1054,7 @@ export function App() {
             </section>
           </div>
         ) : parts[0] === 'practice' ? (
-          <PracticePage key={hash} subjects={subjects} mode={parts[1] || 'search'} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} lectureId={parts[3]} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+          <PracticePage key={hash} subjects={subjects} mode={parts[1] || 'search'} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} lectureId={parts[3] ? decodeURIComponent(parts[3]) : undefined} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
         ) : isStudyRoute ? (
           <Suspense
             fallback={

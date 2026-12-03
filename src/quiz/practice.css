@@ -1,11 +1,74 @@
-.practice { max-width: 760px; margin-inline: auto; width:100%; }
-.practice label { display:grid; gap:8px; font-weight:500; }
-.practice input,.practice textarea,.practice select { width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--line,#DCE4E1);border-radius:12px;padding:12px;background:var(--surface,#fff);color:inherit;font:inherit; }
-.practice textarea {min-height:140px;resize:vertical;}
-.practice-content {padding:24px;display:grid;gap:16px;overflow-wrap:anywhere;}
-.practice-options {display:grid;gap:12px;}
-.practice-options .btn {height:auto;min-height:52px;text-align:left;white-space:normal;justify-content:flex-start;padding:16px;}
-.practice-ratings {display:grid;grid-template-columns:repeat(2,1fr);gap:8px;}
-.practice .group-row {min-height:52px;overflow-wrap:anywhere;}
-.practice-actions {display:flex;flex-wrap:wrap;gap:8px;}
-@media(min-width:768px){.practice-ratings{grid-template-columns:repeat(4,1fr)}}
+.practice {
+  max-width: 760px;
+  margin-inline: auto;
+  width: 100%;
+}
+.practice label {
+  display: grid;
+  gap: 8px;
+  font-weight: 500;
+}
+.practice input,
+.practice textarea,
+.practice select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid var(--line, #dce4e1);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+.practice textarea {
+  min-height: 140px;
+  resize: vertical;
+}
+.practice-content {
+  padding: 24px;
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.practice-options {
+  display: grid;
+  gap: 12px;
+}
+.practice-options .btn {
+  height: auto;
+  min-height: 52px;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+  padding: 16px;
+}
+.practice-ratings {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.practice .group-row {
+  min-height: 52px;
+  overflow-wrap: anywhere;
+}
+.practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (min-width: 768px) {
+  .practice-ratings {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+.practice-options .practice-correct {
+  border: 2px solid currentColor;
+  opacity: 1;
+}
+.practice input:focus-visible,
+.practice textarea:focus-visible,
+.practice select:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
