@@ -8,7 +8,6 @@ import { queue, queueCounts, replay } from './scheduler';
 import { secondsPerAnswer } from './answerTime';
 import {
   applyDemoStudy,
-  applyPresetToAll,
   loadDemoStudy,
   queueLimits,
   saveDemoStudy,
@@ -445,33 +444,6 @@ export function App() {
     });
   };
 
-  const applyGlobalPace = (preset: 'slow' | 'medium' | 'aggressive') => {
-    const { globalNew, pace, bySubject } = applyPresetToAll(subjects, preset, unseenBySubject, previewAt);
-    const cur = importedRef.current;
-    const importedIds = new Set(cur?.subjects.map((s) => s.id) ?? []);
-    if (cur && cur.subjects.length > 0) {
-      const updated: ImportedData = {
-        ...cur,
-        subjects: cur.subjects.map((s) => {
-          const study = bySubject.get(s.id);
-          return study ? { ...s, study } : s;
-        }),
-      };
-      persistImportedDecks(updated);
-    }
-    const demoEntries = [...bySubject.entries()].filter(([id]) => !importedIds.has(id));
-    if (demoEntries.length > 0) {
-      setDemoStudy((prev) => {
-        const courses = { ...prev.courses };
-        for (const [id, study] of demoEntries) courses[id] = study;
-        const updated = { ...prev, courses };
-        saveDemoStudy(updated);
-        return updated;
-      });
-    }
-    updateSettings({ newPerDay: globalNew, pace });
-  };
-
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -659,8 +631,8 @@ export function App() {
     [subjects, settings, unseenBySubject, previewAt],
   );
   const secPerAnswer = useMemo(
-    () => (studySheet || parts[0] === 'settings' ? secondsPerAnswer(log) : 8),
-    [studySheet, parts[0], log],
+    () => (studySheet ? secondsPerAnswer(log) : 8),
+    [studySheet, log],
   );
   const logSignature = `${log.length}:${log.at(-1)?.id ?? ''}`;
   const isStudyRoute = parts[0] === 'study';
@@ -1211,12 +1183,8 @@ export function App() {
               demoReviewCount={demoReviewCount}
               onClearDemoHistory={() => void clearDemoHistory()}
               account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}
-              states={states}
               unseenBySubject={unseenBySubject}
-              logSignature={logSignature}
-              secPerAnswer={secPerAnswer}
               today={previewAt}
-              onApplyPresetAll={applyGlobalPace}
               onOpenCourseOptions={(subjectId) => openStudySheet({ subjectId })}
             />
           </Suspense>

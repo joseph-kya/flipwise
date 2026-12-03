@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { Card } from 'ts-fsrs';
 import { DataSettings } from './anki/DataSettings';
 import { Ambient } from './gradient/Ambient';
 import { AccountSection } from './sync/AccountSection';
@@ -59,12 +58,8 @@ export function AppearancePage({
   onClearDemoHistory,
   account,
   onShowWelcome,
-  states,
   unseenBySubject,
-  logSignature = '',
-  secPerAnswer = 8,
   today,
-  onApplyPresetAll,
   onOpenCourseOptions,
 }: {
   settings: AppearanceSettings;
@@ -78,12 +73,8 @@ export function AppearancePage({
   onClearDemoHistory?: () => void;
   account?: { controller: AccountController; snapshot: AccountSnapshot };
   onShowWelcome?: () => void;
-  states?: ReadonlyMap<string, Card>;
   unseenBySubject?: ReadonlyMap<string, number>;
-  logSignature?: string;
-  secPerAnswer?: number;
   today?: Date;
-  onApplyPresetAll?: (preset: 'slow' | 'medium' | 'aggressive') => void;
   onOpenCourseOptions?: (subjectId: string) => void;
 }) {
   const [previewFlipped, setPreviewFlipped] = useState(false);
@@ -273,13 +264,9 @@ export function AppearancePage({
       <StudySettingsSection
         settings={settings}
         subjects={subjects}
-        states={states ?? new Map()}
         unseenBySubject={unseenBySubject ?? new Map()}
-        logSignature={logSignature}
-        secPerAnswer={secPerAnswer}
         today={today ?? new Date()}
         onChangeSettings={onChange}
-        onApplyPresetAll={onApplyPresetAll ?? (() => undefined)}
         onOpenCourse={onOpenCourseOptions ?? (() => undefined)}
       />
 

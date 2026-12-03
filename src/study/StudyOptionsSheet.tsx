@@ -393,7 +393,7 @@ export function StudyOptionsSheet({
               />
               {!isLecture && effectiveNew > global.newPerDay && (
                 <p className="pace-hint">
-                  Global limit is {global.newPerDay}/day across all courses, so this course will receive at most {global.newPerDay}/day.
+                  Global limit is {global.newPerDay}/day across all courses (Settings › Study), so this course will receive at most {global.newPerDay}/day.
                 </p>
               )}
               {isLecture && courseResolved.newPerDay.value !== null && effectiveNew > courseResolved.newPerDay.value && (

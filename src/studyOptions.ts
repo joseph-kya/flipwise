@@ -114,25 +114,6 @@ export function setExamDate(current: StudyLimits | undefined, targetDate: string
   return { preset: 'exam', targetDate, newPerDay: sol.newPerDay, reviewsPerDay: Math.min(500, Math.max(10, 10 * sol.newPerDay)) };
 }
 
-/** Apply a pace preset to every course and return the matching combined global cap. */
-export function applyPresetToAll(
-  subjects: readonly Pick<Subject, 'id' | 'study'>[],
-  preset: 'slow' | 'medium' | 'aggressive',
-  unseenBySubject: ReadonlyMap<string, number>,
-  today: Date,
-): { globalNew: number; pace: 'slow' | 'medium' | 'aggressive'; bySubject: Map<string, StudyLimits> } {
-  const bySubject = new Map<string, StudyLimits>();
-  let totalNew = 0;
-  for (const s of subjects) {
-    const next = applyPreset(s.study, preset, unseenBySubject.get(s.id) ?? 0, today);
-    bySubject.set(s.id, next);
-    totalNew += next.newPerDay ?? 0;
-  }
-  const fallback = { slow: 20, medium: 40, aggressive: 80 }[preset];
-  const globalNew = Math.min(500, totalNew > 0 ? totalNew : fallback);
-  return { globalNew, pace: preset, bySubject };
-}
-
 /** Smallest active cap across levels; null if every level is uncapped. */
 export function effectiveCap(...caps: (number | null | undefined)[]): number | null {
   let min: number | null = null;
