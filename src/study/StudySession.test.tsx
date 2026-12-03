@@ -203,6 +203,18 @@ describe('StudySession deck-open transition & state integrity', () => {
     expect(host.textContent).not.toContain('Page not found');
   });
 
+  it('goes back to where study started: Today for global, the subject page otherwise', () => {
+    const global = mount(
+      <StudySession {...baseProps({ globalStudy: true, subjectId: 'global', lectureId: 'all' })} />,
+    );
+    const globalBack = global.querySelector<HTMLAnchorElement>('.back-link');
+    expect(globalBack?.getAttribute('href')).toBe('#/');
+    expect(globalBack?.textContent).toContain('Today');
+
+    const scoped = mount(<StudySession {...baseProps()} />);
+    expect(scoped.querySelector('.back-link')?.getAttribute('href')).toBe('#/subjects/analysis-1');
+  });
+
   it('reveals the answer face on demand without animating stage height', () => {
     const host = mount(<StudySession {...baseProps()} />);
     const stage = host.querySelector<HTMLElement>('.card-stage')!;

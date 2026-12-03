@@ -196,6 +196,8 @@ function App() {
   );
 
   const [hash, setHash] = useState(location.hash || '#/');
+  // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
+  const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
   const subjectsReturnSnapshotRef = useRef<SubjectsReturnSnapshot | null>(null);
   const [subjectsReturning, setSubjectsReturning] = useState(false);
@@ -527,6 +529,9 @@ function App() {
           setCompletedStudyKey(null);
         }
         setSubjectsReturning(isSubjectsReturn);
+        if (prevRoute !== nextRoute) setPrevHash(hash);
+        // A note opened from a card is a modal over that screen; it never outlives a route change.
+        setNoteOverlay(null);
         setHash(nextHash);
       });
       if (!isNoteAnchorJump && !isSubjectsReturn) {
@@ -1114,7 +1119,7 @@ function App() {
           </div>
         ) : parts[0] === 'ai-guide' ? (
           <Suspense fallback={<div className="section-stack" />}>
-            <AiGuidePage />
+            <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />
           </Suspense>
         ) : parts[0] === 'import' ? (
           <Suspense fallback={<div className="section-stack" />}>
@@ -1122,6 +1127,7 @@ function App() {
               existing={imported}
               events={log}
               onCommit={commitImport}
+              back={backTo(prevHash, ['#/subjects', '#/settings'], '#/subjects')}
             />
           </Suspense>
         ) : parts[0] === 'settings' ? (
@@ -1266,6 +1272,13 @@ function App() {
     </NoteOpenContext.Provider>
     </ContentContext.Provider>
   );
+}
+
+/** Back target for a page with several parents: the screen we came from if it is one of them. */
+function backTo(prev: string | null, parents: readonly string[], fallback: string): { href: string; label: string } {
+  const href = prev && parents.includes(prev) ? prev : fallback;
+  const labels: Record<string, string> = { '#/subjects': 'Subjects', '#/settings': 'Settings', '#/import': 'Import' };
+  return { href, label: labels[href] ?? 'Back' };
 }
 
 installPageVisibility();

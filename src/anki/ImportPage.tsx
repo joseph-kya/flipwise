@@ -21,12 +21,15 @@ export function ImportPage({
   events,
   onCommit,
   onDone,
+  back,
 }: {
   existing: ImportedData | null;
   events: ReviewEvent[];
   onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
   /** Embedded use (onboarding): replaces "Go to subjects" with a continue action. */
   onDone?: () => void;
+  /** Routed use: where the back link goes (Subjects or Settings, whichever opened Import). */
+  back?: { href: string; label: string };
 }) {
   const [preview, setPreview] = useState<ImportedData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +93,8 @@ export function ImportPage({
   return (
     <div className="section-stack">
       <PageHeader
+        backHref={back?.href}
+        backLabel={back?.label}
         title="Import Anki package"
         subtitle="Add decks or update existing cards while keeping your review progress."
       />
