@@ -82,6 +82,7 @@ import {
   shouldKeepSubjectsSnapshot,
   type SubjectsReturnSnapshot,
 } from './subjectsState';
+import { canonicalize, resolve as resolveRoute } from './routes';
 import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, peekNoteDocument, prefetchNoteDocument, type NoteOpenTarget } from './notes/sourceLink';
 
 const loadNotesApp = () => import('./notes/NotesApp');
@@ -208,7 +209,7 @@ export function App() {
     [media],
   );
 
-  const [hash, setHash] = useState(location.hash || '#/');
+  const [hash, setHash] = useState(() => canonicalHashNow());
   // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
   const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
@@ -557,7 +558,7 @@ export function App() {
     };
 
     const onHashChange = () => {
-      const nextHash = location.hash || '#/';
+      const nextHash = canonicalHashNow();
       if (nextHash === hash) return;
       // When warm data is already in memory and the StudySession chunk is still resolving,
       // keep the current screen (e.g. lecture list) painted instead of flashing a skeleton,
@@ -591,6 +592,8 @@ export function App() {
 
   const inOnboardingFlow = onboardingOpen || (!storageReady && likelyOnboarding);
   const parts = hash.replace(/^#\//, '').split('/');
+  const route = useMemo(() => resolveRoute(hash), [hash]);
+  const back = route.parent(prevHash);
 
   // Preload StudySession + StudyOptionsSheet as soon as user enters Today/Subjects/Study.
   useEffect(() => {
@@ -757,9 +760,7 @@ export function App() {
     : undefined;
   const washColor = washSubject ? subjectColor(washSubject.id, washSubject.name) : notesWashColor;
   const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !noteOverlay;
-  const isTopTabRoute =
-    !parts[1] &&
-    (parts[0] === '' || parts[0] === 'subjects' || parts[0] === 'notes' || parts[0] === 'calendar' || parts[0] === 'settings');
+  const isTopTabRoute = route.isTabRoot;
   const routeScreenKey =
     parts[0] === 'notes'
       ? `notes:${notesRoute.courseSlug ?? ''}:${notesRoute.noteSlug ?? ''}`
@@ -845,29 +846,27 @@ export function App() {
             <a
               className="nav-link"
               href="#/"
-              aria-current={parts[0] === '' ? 'page' : undefined}>
+              aria-current={route.tab === 'today' ? 'page' : undefined}>
                 Today
             </a>
             <a
               className="nav-link"
               href="#/subjects"
-              aria-current={parts[0] === 'subjects' ? 'page' : undefined}
+              aria-current={route.tab === 'subjects' ? 'page' : undefined}
             >
               Subjects
             </a>
             <a
               className="nav-link"
               href="#/notes"
-              aria-current={parts[0] === 'notes' ? 'page' : undefined}
+              aria-current={route.tab === 'notes' ? 'page' : undefined}
             >
               Notes
             </a>
             <a
               className="nav-link"
               href="#/calendar"
-              aria-current={
-                  parts[0] === 'calendar' || parts[0] === 'insights' ? 'page' : undefined
-                }
+              aria-current={route.tab === 'progress' ? 'page' : undefined}
               >
               Calendar
             </a>
@@ -875,7 +874,7 @@ export function App() {
               className="icon-btn nav-settings-btn"
               href="#/settings"
               aria-label="Settings"
-              aria-current={parts[0] === 'settings' ? 'page' : undefined}
+              aria-current={route.tab === 'settings' ? 'page' : undefined}
             >
               <SettingsTabIcon size={20} />
             </a>
@@ -1157,7 +1156,7 @@ export function App() {
               onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
             />
           </Suspense>
-        ) : parts[0] === 'how-it-works' || parts[0] === 'intro' ? (
+        ) : parts[0] === 'intro' ? (
           <div className="section-stack">
             <PageHeader
               backHref="#/settings"
@@ -1170,7 +1169,7 @@ export function App() {
           </div>
         ) : parts[0] === 'ai-guide' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
-            <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />
+            <AiGuidePage back={back ?? undefined} />
           </Suspense>
         ) : parts[0] === 'import' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Add cards" /></div>}>
@@ -1179,7 +1178,7 @@ export function App() {
               events={log}
               onCommit={commitImport}
               onOpenAiImport={openAiSheet}
-              back={backTo(prevHash, ['#/subjects', '#/settings'], '#/subjects')}
+              back={back ?? undefined}
             />
           </Suspense>
         ) : parts[0] === 'settings' ? (
@@ -1236,7 +1235,7 @@ export function App() {
             <a
               className="tab-item"
               href="#/"
-              aria-current={parts[0] === '' ? 'page' : undefined}>
+              aria-current={route.tab === 'today' ? 'page' : undefined}>
                 <span className="tab-icon">
                 <TodayTabIcon />
               </span>
@@ -1245,7 +1244,7 @@ export function App() {
             <a
               className="tab-item"
               href="#/subjects"
-              aria-current={parts[0] === 'subjects' ? 'page' : undefined}
+              aria-current={route.tab === 'subjects' ? 'page' : undefined}
             >
               <span className="tab-icon">
                 <SubjectsTabIcon />
@@ -1255,7 +1254,7 @@ export function App() {
             <a
               className="tab-item"
               href="#/notes"
-              aria-current={parts[0] === 'notes' ? 'page' : undefined}
+              aria-current={route.tab === 'notes' ? 'page' : undefined}
             >
               <span className="tab-icon">
                 <NotesTabIcon />
@@ -1265,9 +1264,7 @@ export function App() {
             <a
               className="tab-item"
               href="#/calendar"
-              aria-current={
-                  parts[0] === 'calendar' || parts[0] === 'insights' ? 'page' : undefined
-                }
+              aria-current={route.tab === 'progress' ? 'page' : undefined}
               >
               <span className="tab-icon">
                   <CalendarTabIcon />
@@ -1277,7 +1274,7 @@ export function App() {
             <a
               className="tab-item"
               href="#/settings"
-              aria-current={parts[0] === 'settings' ? 'page' : undefined}
+              aria-current={route.tab === 'settings' ? 'page' : undefined}
             >
               <span className="tab-icon">
                 <SettingsTabIcon />
@@ -1371,11 +1368,12 @@ export function App() {
   );
 }
 
-/** Back target for a page with several parents: the screen we came from if it is one of them. */
-function backTo(prev: string | null, parents: readonly string[], fallback: string): { href: string; label: string } {
-  const href = prev && parents.includes(prev) ? prev : fallback;
-  const labels: Record<string, string> = { '#/subjects': 'Subjects', '#/settings': 'Settings', '#/import': 'Import' };
-  return { href, label: labels[href] ?? 'Back' };
+/** The current hash in canonical form; an alias is rewritten in place (no history entry, no hashchange). */
+function canonicalHashNow(): string {
+  const raw = location.hash;
+  const canonical = canonicalize(raw || '#/');
+  if (raw && raw !== canonical) history.replaceState(history.state, '', canonical);
+  return canonical;
 }
 
 installPageVisibility();
