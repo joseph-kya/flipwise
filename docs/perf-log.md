@@ -112,3 +112,14 @@ Do not regress rating / notes first-hit p95 from bench-5 (`rating.frameMax` 50, 
   - `notes.readerMs` p95 159.8 → 153.3 (noise). Index flash not addressed yet.
 - **Verdict**: **KEEP**. Neon finished while this bench was running; verdict applied from `bench-6.json`.
 
+### Iteration 7 — Notes index flash + prefetch/defer so the reader shell is first (`bench-9.json` vs `bench-6.json`)
+- **Hypothesis**: Opening a note briefly showed the empty Notes index because (a) the `Suspense` fallback around `NotesApp` is a `PageHeader title="Notes"` while the chunk loads, and (b) `NotesApp` rendered the course-list skeleton in `if (!index)` even when `noteSlug` was set. `NoteReader` does not need the index. Prefetch lecture JSON when the course list mounts, and defer the hash commit until `peekNoteDocument` hits, so the first reader paint has content rather than a skeleton.
+- **Changes**: `src/main.tsx` (reader-state Suspense fallback when `noteSlug` is set; defer `#/notes/:course/:note` until the document is in memory), `src/notes/NotesApp.tsx` (render `NoteReader` immediately when `noteSlug && courseSlug`, before the index gate; prefetch all lectures in a course when `NotesLectureList` mounts; mount the article body in `useEffect` so chrome can paint first).
+- **Tried and reverted in this iteration** (not in the kept tree): idle prefetch of the first course's ~867 KB of JSON and course-grid hover prefetch (`bench-10.json`). Loop 1 `readerMs` stayed ~148 ms, and loop 2 timed out finding the lecture list — main-thread parse contention. Helpers removed.
+- **Results (N=5, 4× CPU, `bench-9.json`)**:
+  - **`notes.readerMs`**: median 68.5 → 70 (noise), **p95 153.3 → 145.4** (Δ -7.9, inside ±23 noise). Loop 1 still **145.4 ms**, loops 2–5 **66–79 ms**. Target p95 ≤ 80 ms **not hit**. First-open cost is not the index flash (fixed) and is only marginally the JSON fetch: even with list-mount prefetch and hash defer, the first `NoteReader` commit stays ~150 ms (loop-1 `notes.layoutMs` 66, `frameMax` 66.7). Subsequent opens stay ~70 ms.
+  - Visual: Suspense no longer paints the empty Notes index when a note is requested; `NoteReader` no longer waits for the index. Hash defer keeps the lecture list up until the document is ready, then paints the reader (no empty-index flash).
+  - Strict `--compare` **KEEP** vs bench-6 (one p95 improvement: `rating.frameMax` 49.9 → 33.3, first-loop wobble; no regressions). Medians unchanged.
+  - `deck.cardMs` p95 85.5 → 96.3 (inside ±12.8). `cold.lcpFirst` 324 ms this run — same as the comparable round-2 first-visit figure; no LCP work in this iteration.
+- **Verdict**: **KEEP** for the flash fix and the new first-paint path. Honest: **not a 2× on `notes.readerMs` p95**. Aggressively prefetching whole courses was reverted (`bench-10`).
+

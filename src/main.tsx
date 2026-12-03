@@ -70,7 +70,7 @@ import {
   SubjectsTabIcon,
   TodayTabIcon,
 } from './ui';
-import { fetchNotesIndex, NoteOpenContext, parseNotesHash, type NoteOpenTarget } from './notes/sourceLink';
+import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, peekNoteDocument, prefetchNoteDocument, type NoteOpenTarget } from './notes/sourceLink';
 
 const loadNotesApp = () => import('./notes/NotesApp');
 const loadStudySession = () => import('./study/StudySession');
@@ -603,6 +603,19 @@ function App() {
         });
         return;
       }
+      // Keep the notes list painted until the lecture document is in memory, then
+      // paint the reader with content on the first frame (no empty index or skeleton).
+      if (nextHash.startsWith('#/notes/')) {
+        const route = parseNotesHash(nextHash);
+        if (route.courseSlug && route.noteSlug && !peekNoteDocument(route.courseSlug, route.noteSlug)) {
+          void fetchNoteDocument(route.courseSlug, route.noteSlug).finally(() => {
+            if ((location.hash || '#/') === nextHash) {
+              commitHash(nextHash);
+            }
+          });
+          return;
+        }
+      }
       commitHash(nextHash);
     };
     window.addEventListener('hashchange', onHashChange);
@@ -840,7 +853,7 @@ function App() {
 
   return (
     <ContentContext.Provider value={subjects}>
-      <NoteOpenContext.Provider value={(target) => setNoteOverlay(target)}>
+      <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
       <div className="app" aria-hidden={Boolean(noteOverlay)}>
       <header className="topbar">
         <div className="topbar-inner">
@@ -1063,9 +1076,17 @@ function App() {
         ) : parts[0] === 'notes' ? (
           <Suspense
             fallback={
-              <div className="section-stack notes-fallback" aria-busy="true">
-                <PageHeader eyebrow="Semester 1" title="Notes" />
-              </div>
+              notesRoute.noteSlug ? (
+                <div className="notes-reader-state" role="status" aria-busy="true">
+                  <div className="notes-skeleton notes-skeleton-title" />
+                  <div className="notes-skeleton notes-skeleton-line" />
+                  <div className="notes-skeleton notes-skeleton-line short" />
+                </div>
+              ) : (
+                <div className="section-stack notes-fallback" aria-busy="true">
+                  <PageHeader eyebrow="Semester 1" title="Notes" />
+                </div>
+              )
             }
           >
             <NotesApp

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import type { EffectiveMotion } from '../settings';
@@ -192,6 +192,11 @@ function NotesCourseList({
 }
 
 function NotesLectureList({ course }: { course: NoteCourseMeta }) {
+  useEffect(() => {
+    for (const lec of course.lectures) {
+      prefetchNoteDocument(course.slug, lec.slug);
+    }
+  }, [course]);
   return (
     <div
       className="section-stack notes-shell"
@@ -735,8 +740,10 @@ export function NoteReader({
     }
   };
 
-  // Mount article blocks progressively off-document, position scroll, then hydrate KaTeX in budgeted frames.
-  useLayoutEffect(() => {
+  // Paint the reader chrome (title, meta) first, then mount article blocks and
+  // hydrate KaTeX after paint so tap-to-reader is not blocked by HTML parse.
+  // Heading deep-links still jump after this mount; a 1-frame top paint is preferable to a long blank.
+  useEffect(() => {
     if (status !== 'ready' || !doc) return;
 
     if (subtitleRef.current && subtitleRef.current.querySelector('span.m, div.mb')) {
@@ -1105,6 +1112,20 @@ export default function NotesApp({
           <p className="notes-empty">Could not load lecture notes. Check your connection and try again.</p>
         </Group>
       </div>
+    );
+  }
+
+  // The reader does not need the course index. Never flash the notes list when a note is requested.
+  if (noteSlug && courseSlug) {
+    return (
+      <NoteReader
+        courseSlug={courseSlug}
+        noteSlug={noteSlug}
+        headingId={headingId}
+        motion={motion}
+        backHref={`#/notes/${courseSlug}`}
+        backLabel="Notes"
+      />
     );
   }
 
