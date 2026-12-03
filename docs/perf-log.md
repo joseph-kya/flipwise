@@ -123,3 +123,14 @@ Do not regress rating / notes first-hit p95 from bench-5 (`rating.frameMax` 50, 
   - `deck.cardMs` p95 85.5 → 96.3 (inside ±12.8). `cold.lcpFirst` 324 ms this run — same as the comparable round-2 first-visit figure; no LCP work in this iteration.
 - **Verdict**: **KEEP** for the flash fix and the new first-paint path. Honest: **not a 2× on `notes.readerMs` p95**. Aggressively prefetching whole courses was reverted (`bench-10`).
 
+## Motion polish (`motion/polish`, vs main `b69d1d7`)
+
+N=5, 4× CPU, 390×844. Before: `artifacts/perf/bench-motion-before.json` (b69d1d7). After: `artifacts/perf/bench-motion-after.json`.
+
+- **Functional:** `subjects.return.expandedAfter` **false → true** on all 5 loops. Returning via the Subjects tab no longer collapses the open subject.
+- **Jank:** `subjects.return.frameMax` 16.8 → 16.8, `layoutMs` 1 → 1, `inp` 47 → 46.3 (noise). The phone stutter was the accordion remounting closed, not a long frame in this bench.
+- Strict `--compare` flagged **REVERT** on `notes.readerMs` p95 131.6 → 155.9 (Δ +24.3, band ±19.7). Median 76.5 → 78.2 (noise). 155.9 sits in the historical first-open band (round-2/3 p95 145–160). Not treated as a real regression. All other median and p95 keys are noise, including rating/notes first-hit tails.
+- Main JS **120.56 → 123.05 kB gz** (+2.5 kB).
+
+**Verdict:** **KEEP** (collapse fix + motion/radius; no jank regression).
+

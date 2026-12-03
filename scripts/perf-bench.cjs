@@ -351,25 +351,43 @@ async function clickText(page, text) {
       await page.goto(`${U}#/study/anki-Semester%201%3A%3AAnalysis%201/1%20Elements%20of%20Logic`);
       await page.waitForTimeout(800);
     };
+    async function dismissOverlays() {
+      await page.keyboard.press('Escape').catch(() => {});
+      const done = page.getByRole('button', { name: /Done|Close/ }).first();
+      if (await done.isVisible().catch(() => false)) await done.click().catch(() => {});
+      await page.locator('.sheet-backdrop').waitFor({ state: 'hidden', timeout: 2000 }).catch(() => {});
+    }
+
     const goSubjects = async () => {
-      await page.goto(`${U}#/subjects`);
+      await dismissOverlays();
+      await page.evaluate(() => { location.hash = '#/subjects'; });
       await page.waitForTimeout(500);
       const trigger = page.locator('button.subject-trigger', { hasText: 'Analysis 1' }).first();
-      if (await trigger.isVisible().catch(() => false)) {
-        if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
-          await trigger.click();
-          await page.waitForTimeout(700);
-        }
-      } else {
-        await page.goto(`${U}#/subjects/anki-Semester%201%3A%3AAnalysis%201`);
-        await page.waitForTimeout(700);
+      await trigger.waitFor({ state: 'visible', timeout: 8000 });
+      if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+        await trigger.click();
+        await page.waitForTimeout(400);
       }
+      await page.locator('text=1 Elements of Logic').first().waitFor({ state: 'visible', timeout: 8000 });
     };
+
+    async function recoverAppShell() {
+      const alive = await page.locator('a[href="#/subjects"], button.subject-trigger, .tab-bar').first().isVisible().catch(() => false);
+      if (alive) return;
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(800);
+      const start = page.getByRole('button', { name: 'Get started' });
+      if (await start.isVisible({ timeout: 800 }).catch(() => false)) {
+        throw new Error('App shell lost and onboarding reappeared after reload');
+      }
+    }
 
     for (let i = 0; i < RUNS; i++) {
       const loop = { i };
 
-      await page.goto(`${U}#/`);
+      await dismissOverlays();
+      await recoverAppShell();
+      await page.evaluate(() => { location.hash = '#/'; });
       await page.waitForTimeout(400);
 
       // Tab switches (Today → Subjects → Notes → Calendar → Today)
@@ -408,6 +426,21 @@ async function clickText(page, text) {
       loop.ratingNext = await measureFlow(page, cdp, async () => {
         await page.getByRole('button', { name: /^Good/ }).first().click();
       });
+      await page.waitForTimeout(300);
+
+      // Leave the study set via the Subjects tab (the accordion remount path).
+      loop.subjectsReturn = await measureFlow(page, cdp, async () => {
+        const tab = page.getByRole('link', { name: 'Subjects' }).first();
+        if (await tab.isVisible().catch(() => false)) await tab.click();
+        else await page.evaluate(() => { location.hash = '#/subjects'; });
+        await page.locator('button.subject-trigger', { hasText: 'Analysis 1' }).first().waitFor({ state: 'visible', timeout: 8000 });
+      });
+      loop.subjectsReturn.expandedAfter = await page
+        .locator('button.subject-trigger', { hasText: 'Analysis 1' })
+        .first()
+        .getAttribute('aria-expanded')
+        .then((v) => v === 'true')
+        .catch(() => false);
       await page.waitForTimeout(300);
 
       // Notes open + scroll (Sequences)
@@ -451,10 +484,7 @@ async function clickText(page, text) {
       loop.studyOptions = await measureFlow(page, cdp, async () => {
         await page.getByText('Study options', { exact: true }).first().click();
       });
-      await page.keyboard.press('Escape').catch(() => {});
-      await page.waitForTimeout(300);
-      const done = page.getByRole('button', { name: /Done|Close/ }).first();
-      if (await done.count()) await done.click().catch(() => {});
+      await dismissOverlays();
       await page.waitForTimeout(200);
 
       result.loops.push(loop);
@@ -462,6 +492,7 @@ async function clickText(page, text) {
         'deck inp', loop.deckOpen.inp, 'card', loop.deckOpen.cardMs, 'max', loop.deckOpen.frames.max,
         'ans inp', loop.showAnswer.inp,
         'rate max', loop.ratingNext.frames.max, 'inp', loop.ratingNext.inp, 'lay', loop.ratingNext.cdp.layoutMs,
+        'ret max', loop.subjectsReturn.frames.max, 'inp', loop.subjectsReturn.inp, 'lay', loop.subjectsReturn.cdp.layoutMs, 'exp', loop.subjectsReturn.expandedAfter,
         'tabs max', loop.tabs.frames.max,
         'notes max', loop.notes.frames.max, 'reader', loop.notes.readerMs, 'lay', loop.notes.cdp.layoutMs,
         'opts inp', loop.studyOptions.inp);
@@ -535,6 +566,10 @@ async function clickText(page, text) {
     'tabs.layoutMs': summarize(pick(loops, (r) => r.tabs.cdp.layoutMs), 4),
     'tabsNotes.inp': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.inp), 8),
     'tabsNotes.frameMax': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.frames.max), 4),
+    'subjects.return.inp': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.inp), 8),
+    'subjects.return.frameMax': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.frames.max), 4),
+    'subjects.return.over33': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.frames.over33), 0),
+    'subjects.return.layoutMs': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.cdp.layoutMs), 4),
 
     'deck.inp': summarize(pick(loops, (r) => r.deckOpen.inp), 8),
     'deck.cardMs': summarize(pick(loops, (r) => r.deckOpen.cardMs), 8),
@@ -580,6 +615,7 @@ async function clickText(page, text) {
     const KEY = [
       'cold.lcp', 'cold.tbt', 'cold.longMax', 'cold.scriptMs',
       'tabs.frameMax', 'tabs.inp',
+      'subjects.return.frameMax', 'subjects.return.layoutMs', 'subjects.return.inp',
       'deck.inp', 'deck.cardMs', 'deck.frameMax',
       'answer.inp', 'answer.frameMax',
       'rating.frameMax', 'rating.inp', 'rating.layoutMs',
@@ -588,6 +624,7 @@ async function clickText(page, text) {
       'options.inp',
     ];
     const P95_KEY = [
+      'subjects.return.frameMax', 'subjects.return.layoutMs', 'subjects.return.inp',
       'rating.frameMax', 'rating.layoutMs',
       'notes.frameMax', 'notes.layoutMs', 'notes.inp', 'notes.readerMs',
       'deck.cardMs', 'cold.lcpFirst',
