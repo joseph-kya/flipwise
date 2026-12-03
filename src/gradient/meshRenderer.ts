@@ -15,6 +15,7 @@ export interface MeshHandle {
 
 const SCALE = 0.5; // canvas px per CSS px
 const MAX_W = 480;
+const MAX_PIXELS = 42000; // caps tall/full-screen backing stores so 4x CPU drag stays 60fps
 const FRAME_MS_IDLE = 1000 / 30;
 const FRAME_MS_ACTIVE = 14.5; // ~60fps without skipping frames on 60Hz screens
 const SPEED = 1.1; // shader seconds per real second (~2x faster drift, full drift ~10s)
@@ -630,8 +631,13 @@ function tick(now: number) {
 
 function applySize(s: Surface, cssW: number, cssH: number) {
   if (!cssW || !cssH) return;
-  const w = Math.max(32, Math.min(MAX_W, Math.round(cssW * SCALE)));
-  const h = Math.max(16, Math.round((w * cssH) / cssW));
+  let w = Math.max(32, Math.min(MAX_W, Math.round(cssW * SCALE)));
+  let h = Math.max(16, Math.round((w * cssH) / cssW));
+  if (w * h > MAX_PIXELS) {
+    const k = Math.sqrt(MAX_PIXELS / (w * h));
+    w = Math.max(32, Math.round(w * k));
+    h = Math.max(16, Math.round(h * k));
+  }
   s.end = s.scrim > 0 ? Math.min(0.9, s.scrimPx / cssW) : 0;
   if (s.w !== w || s.h !== h) {
     s.w = w;

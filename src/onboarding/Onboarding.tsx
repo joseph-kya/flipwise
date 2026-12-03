@@ -338,6 +338,20 @@ export function Onboarding({
           <p className="ob-lead">
             Your cards, reviews and settings sync between your phone, tablet and computer. Flipwise still works offline; it catches up when you’re back.
           </p>
+          {!configured && !(snap?.phase === 'signedIn' && snap.user) ? (
+            <p className="ob-note">
+              Sign-in isn’t set up on this copy of Flipwise. Everything stays on this device.
+            </p>
+          ) : !online && !(snap?.phase === 'signedIn' && snap.user) ? (
+            <p className="ob-note" role="status">
+              You’re offline. Sign in later from Settings.
+            </p>
+          ) : null}
+          {snap?.error && (
+            <p className="ob-note ob-note-error" role="alert">
+              {snap.error}
+            </p>
+          )}
         </header>
         {snap?.phase === 'signedIn' && snap.user ? (
           <Group ariaLabel="Account">
@@ -347,20 +361,7 @@ export function Onboarding({
               value={<span role="status">Checking your decks…</span>}
             />
           </Group>
-        ) : !configured ? (
-          <p className="ob-note on-stage">
-            Sign-in isn’t set up on this copy of Flipwise. Everything stays on this device.
-          </p>
-        ) : !online ? (
-          <p className="ob-note on-stage" role="status">
-            You’re offline. Sign in later from Settings.
-          </p>
         ) : null}
-        {snap?.error && (
-          <p className="ob-note ob-note-error on-stage" role="alert">
-            {snap.error}
-          </p>
-        )}
       </>
     );
     actions = (
