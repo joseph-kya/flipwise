@@ -8,6 +8,9 @@ describe('routes', () => {
     expect(canonicalize('#/import/')).toBe('#/add');
     expect(canonicalize('#/ai-guide')).toBe('#/add/advanced');
     expect(canonicalize('#/settings/nope')).toBe('#/settings');
+    expect(canonicalize('#/calendar')).toBe('#/progress');
+    expect(canonicalize('#/insights')).toBe('#/progress/stats');
+    expect(canonicalize('#/insights/retention')).toBe('#/progress/stats/retention');
     expect(canonicalize('#/settings/study/extra')).toBe('#/settings');
     for (const area of ['account', 'appearance', 'study', 'data', 'about']) {
       expect(canonicalize(`#/settings/${area}`)).toBe(`#/settings/${area}`);
@@ -44,6 +47,11 @@ describe('routes', () => {
     expect(resolve('#/add/ai')).toMatchObject({ screen: 'add', tab: 'subjects', params: ['ai'] });
     expect(resolve('#/import')).toMatchObject({ screen: 'add', canonical: '#/add' });
     expect(resolve('#/ai-guide')).toMatchObject({ screen: 'addAdvanced', canonical: '#/add/advanced' });
+    expect(resolve('#/progress')).toMatchObject({ screen: 'progress', tab: 'progress', isTabRoot: true });
+    expect(resolve('#/progress/stats')).toMatchObject({ screen: 'stats', tab: 'progress', isTabRoot: false });
+    expect(resolve('#/progress/stats').parent(null)).toEqual({ href: '#/progress', label: 'Progress' });
+    expect(resolve('#/progress/stats/retention').parent(null)).toEqual({ href: '#/progress/stats', label: 'More stats' });
+    expect(resolve('#/progress/nope').screen).toBe('notFound');
     expect(resolve('#/foo').screen).toBe('notFound');
   });
 

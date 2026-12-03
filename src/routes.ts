@@ -15,8 +15,8 @@ export type Screen =
   | 'study'
   | 'catchup'
   | 'notes'
-  | 'calendar'
-  | 'insights'
+  | 'progress'
+  | 'stats'
   | 'intro'
   | 'add'
   | 'addAdvanced'
@@ -45,6 +45,9 @@ export const ALIASES: ReadonlyArray<readonly [RegExp, (m: RegExpMatchArray) => s
   [/^#\/import\/?$/, () => '#/add'],
   [/^#\/ai-guide\/?$/, () => '#/add/advanced'],
   [/^#\/how-it-works\/?$/, () => '#/intro'],
+  [/^#\/calendar\/?$/, () => '#/progress'],
+  [/^#\/insights\/?$/, () => '#/progress/stats'],
+  [/^#\/insights\/([\w-]+)\/?$/, (m) => `#/progress/stats/${m[1]}`],
   [/^#\/settings\/(?!(?:account|appearance|study|data|about)$).+$/, () => '#/settings'],
 ];
 
@@ -53,6 +56,8 @@ const LABELS: Record<string, string> = {
   '#/subjects': 'Subjects',
   '#/settings': 'Settings',
   '#/add': 'Add cards',
+  '#/progress': 'Progress',
+  '#/progress/stats': 'More stats',
   '#/settings/data': 'Data',
   '#/settings/about': 'About',
 };
@@ -106,10 +111,13 @@ export function resolve(hash: string): Route {
       return route('catchup', null);
     case 'notes':
       return route('notes', 'notes', none, root);
-    case 'calendar':
-      return route('calendar', 'progress', none, true);
-    case 'insights':
-      return route('insights', 'progress');
+    case 'progress':
+      if (root) return route('progress', 'progress', none, true);
+      // #/progress/stats (all charts) and #/progress/stats/<chart> (one chart).
+      if (params[0] === 'stats') {
+        return route('stats', 'progress', fixed(params[1] ? '#/progress/stats' : '#/progress'));
+      }
+      return route('notFound', null);
     case 'intro':
       return route('intro', 'settings', fromPrev(['#/settings/about', '#/add'], '#/settings/about'));
     case 'add':

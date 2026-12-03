@@ -81,7 +81,6 @@
 /* Allow vertical page scroll while letting horizontal/diagonal touches flow the gradient. */
 :root[data-gradient="on"] .hero-surface,
 :root[data-gradient="on"] .notes-hero,
-:root[data-gradient="on"] .cal-summary,
 :root[data-gradient="on"] .caught-up,
 :root[data-gradient="on"] .complete-sheet,
 :root[data-gradient="on"] .ui-sheet {
@@ -120,6 +119,12 @@
   background: #fff; color: var(--g0); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .45);
 }
 :root[data-gradient="on"] .subject-hero-surface .row-title { color: #fff; }
+/* Progress › On track? */
+:root[data-gradient="on"] .progress-hero { color: #fff; }
+:root[data-gradient="on"] .progress-hero .progress-track-sub,
+:root[data-gradient="on"] .progress-hero .progress-stat-label,
+:root[data-gradient="on"] .progress-hero .progress-stat-sub { color: rgba(255, 255, 255, .82); }
+:root[data-gradient="on"] .progress-hero .progress-behind { color: #fff; font-weight: 600; }
 :root[data-gradient="on"] .subject-hero-surface .row-sub { color: rgba(255, 255, 255, .82); }
 :root[data-gradient="on"] .subject-hero-surface .btn-secondary {
   background: color-mix(in srgb, var(--g0) 68%, transparent);
@@ -339,24 +344,9 @@
 :root[data-gradient="on"] .notes-hero .page-eyebrow,
 :root[data-gradient="on"] .notes-hero .page-sub { color: rgba(255, 255, 255, .82); }
 
-/* 3 · Sheet headers, 4 · session complete, 5 · Calendar stats hero & caught-up empty state: bands. */
+/* 3 · Sheet headers, 4 · session complete, 5 · caught-up empty state: bands. */
 .ui-sheet { position: relative; isolation: isolate; }
 .complete-sheet { isolation: isolate; --ambient-h: 230px; }
-.cal-summary { position: relative; isolation: isolate; --ambient-h: 72px; }
-.cal-summary .ambient[data-variant="band"] {
-  -webkit-mask-image: linear-gradient(#000 0%, rgba(0, 0, 0, .42) 22%, rgba(0, 0, 0, .14) 56%, transparent 100%);
-  mask-image: linear-gradient(#000 0%, rgba(0, 0, 0, .42) 22%, rgba(0, 0, 0, .14) 56%, transparent 100%);
-  opacity: calc(var(--g-band) * .6);
-}
-:root[data-theme="dark"] .cal-summary .ambient[data-variant="band"],
-:root[data-theme="black"] .cal-summary .ambient[data-variant="band"] {
-  opacity: calc(var(--g-band-dark) * .72);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] .cal-summary .ambient[data-variant="band"] {
-    opacity: calc(var(--g-band-dark) * .72);
-  }
-}
 .caught-up { position: relative; isolation: isolate; --ambient-h: 120px; }
 :root[data-gradient="on"] .complete-head::before { display: none; }
 :root[data-gradient="on"] .complete-sheet .sheet-handle,

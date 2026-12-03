@@ -62,7 +62,6 @@ import {
   PageHeader,
   PlusIcon,
   SectionHeader,
-  Segmented,
   SettingsTabIcon,
   SlidersIcon,
   SubjectTile,
@@ -87,7 +86,7 @@ import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, pe
 const loadNotesApp = () => import('./notes/NotesApp');
 const loadStudySession = () => import('./study/StudySession');
 const loadStudyOptionsSheet = () => import('./study/StudyOptionsSheet');
-const loadCalendarPage = () => import('./calendar/CalendarPage');
+const loadProgressPage = () => import('./progress/ProgressPage');
 const loadInsightsRoute = () => import('./insights/InsightsRoute');
 const loadCatchupPage = () => import('./CatchupPage');
 const loadSettingsScreen = () => import('./settingsPages');
@@ -130,7 +129,7 @@ const NotesApp = preloadableLazy(loadNotesApp);
 const NotesOverlay = preloadableLazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
 const StudySession = preloadableLazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
 const StudyOptionsSheet = preloadableLazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
-const CalendarPage = preloadableLazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
+const ProgressPage = preloadableLazy(() => loadProgressPage().then((m) => ({ default: m.ProgressPage })));
 const InsightsRoute = preloadableLazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
 const CatchupPage = preloadableLazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
 const SettingsScreen = preloadableLazy(() => loadSettingsScreen().then((m) => ({ default: m.SettingsScreen })));
@@ -459,7 +458,7 @@ export function App() {
       void fetchNotesIndex();
       void NotesApp.preload();
       void StudySession.preload();
-      void CalendarPage.preload();
+      void ProgressPage.preload();
       void InsightsRoute.preload();
       void SettingsScreen.preload();
       void StudyOptionsSheet.preload();
@@ -705,25 +704,6 @@ export function App() {
     }
   };
 
-  const calendarModeControl = (
-    <div className="cal-mode-switch">
-      <Segmented
-        ariaLabel="Calendar or Insights"
-        options={[
-          { value: 'calendar', label: 'Calendar' },
-          { value: 'insights', label: 'Insights' },
-        ]}
-        value={parts[0] === 'insights' ? 'insights' : 'calendar'}
-        onChange={(next) => {
-          const target = next === 'insights' ? '#/insights' : '#/calendar';
-          if (location.hash !== target) {
-            location.hash = target;
-          }
-        }}
-      />
-    </div>
-  );
-
   const accountSnapshot = useSyncExternalStore(
     accountRef.current?.subscribe ?? noSubscribe,
     accountRef.current?.getSnapshot ?? noSnapshot,
@@ -853,10 +833,10 @@ export function App() {
             </a>
             <a
               className="nav-link"
-              href="#/calendar"
+              href="#/progress"
               aria-current={route.tab === 'progress' ? 'page' : undefined}
               >
-              Calendar
+              Progress
             </a>
             <a
               className="icon-btn nav-settings-btn"
@@ -1095,25 +1075,29 @@ export function App() {
               motion={effectiveMotion}
             />
           </Suspense>
-        ) : parts[0] === 'calendar' ? (
-          <Suspense fallback={<div className="section-stack"><PageHeader title="Calendar" trailing={calendarModeControl} /></div>}>
-            <CalendarPage
-              events={log}
+        ) : route.screen === 'progress' ? (
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Progress" /></div>}>
+            <ProgressPage
+              log={log}
+              subjects={subjects}
+              settings={settings}
+              states={states}
+              unseenBySubject={unseenBySubject}
+              today={previewAt}
               motion={effectiveMotion}
-              headerAccessory={calendarModeControl}
+              onOpenStudySheet={(subjectId) => openStudySheet({ subjectId })}
             />
           </Suspense>
-        ) : parts[0] === 'insights' ? (
-          <Suspense fallback={<div className="section-stack"><PageHeader title="Insights" trailing={calendarModeControl} /></div>}>
+        ) : route.screen === 'stats' ? (
+          <Suspense fallback={<div className="section-stack"><PageHeader backHref="#/progress" backLabel="Progress" title="More stats" /></div>}>
             <InsightsRoute
-              chartId={parts[1]}
+              chartId={route.params[1]}
               log={log}
               subjects={subjects}
               retention={settings.retention}
               range={insightsRange}
               subjectId={insightsSubject}
               motion={effectiveMotion}
-              headerAccessory={calendarModeControl}
               onRangeChange={setInsightsRange}
               onSubjectChange={setInsightsSubject}
             />
@@ -1234,13 +1218,13 @@ export function App() {
             </a>
             <a
               className="tab-item"
-              href="#/calendar"
+              href="#/progress"
               aria-current={route.tab === 'progress' ? 'page' : undefined}
               >
               <span className="tab-icon">
                   <CalendarTabIcon />
               </span>
-              <span>Calendar</span>
+              <span>Progress</span>
             </a>
             <a
               className="tab-item"

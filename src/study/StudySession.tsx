@@ -895,8 +895,8 @@ export function StudySession({
                   </span>
                 </>
               )}
-              <Button variant="plain" href="#/calendar">
-                View calendar
+              <Button variant="plain" href="#/progress">
+                View progress
               </Button>
             </div>
           </div>

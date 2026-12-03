@@ -157,7 +157,7 @@ export function InsightsView({
 
       <div className="insights-grid">
         {/* 1. Full-year review heatmap (full width) */}
-        <a className="group insight-card insight-card-wide" href="#/insights/heatmap">
+        <a className="group insight-card insight-card-wide" href="#/progress/stats/heatmap">
           <div className="insight-card-head">
             <span className="insight-card-title">Activity</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -191,7 +191,7 @@ export function InsightsView({
         </a>
 
         {/* 2. True retention */}
-        <a className="group insight-card" href="#/insights/retention">
+        <a className="group insight-card" href="#/progress/stats/retention">
           <div className="insight-card-head">
             <span className="insight-card-title">True retention</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -227,7 +227,7 @@ export function InsightsView({
 
         {/* 3. Daily reviews stacked by rating (and remaining below-the-fold cards) */}
         {showBelowFold && (<>
-        <a className="group insight-card" href="#/insights/reviews">
+        <a className="group insight-card" href="#/progress/stats/reviews">
           <div className="insight-card-head">
             <span className="insight-card-title">Daily reviews</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -254,7 +254,7 @@ export function InsightsView({
         </a>
 
         {/* 4. 30-day due forecast */}
-        <a className="group insight-card" href="#/insights/forecast">
+        <a className="group insight-card" href="#/progress/stats/forecast">
           <div className="insight-card-head">
             <span className="insight-card-title">30-day forecast</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -278,7 +278,7 @@ export function InsightsView({
         </a>
 
         {/* 5. Time studied */}
-        <a className="group insight-card" href="#/insights/time">
+        <a className="group insight-card" href="#/progress/stats/time">
           <div className="insight-card-head">
             <span className="insight-card-title">Time studied</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -303,7 +303,7 @@ export function InsightsView({
         </a>
 
         {/* 6. Card states donut */}
-        <a className="group insight-card" href="#/insights/states">
+        <a className="group insight-card" href="#/progress/stats/states">
           <div className="insight-card-head">
             <span className="insight-card-title">Card states</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -324,7 +324,7 @@ export function InsightsView({
         </a>
 
         {/* 7. Streaks */}
-        <a className="group insight-card" href="#/insights/streaks">
+        <a className="group insight-card" href="#/progress/stats/streaks">
           <div className="insight-card-head">
             <span className="insight-card-title">Streaks</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -365,7 +365,7 @@ export function InsightsView({
         </a>
 
         {/* 8. Hourly breakdown */}
-        <a className="group insight-card" href="#/insights/hourly">
+        <a className="group insight-card" href="#/progress/stats/hourly">
           <div className="insight-card-head">
             <span className="insight-card-title">Best study hour</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -394,7 +394,7 @@ export function InsightsView({
         </a>
 
         {/* 9. Answer time */}
-        <a className="group insight-card" href="#/insights/answer-time">
+        <a className="group insight-card" href="#/progress/stats/answer-time">
           <div className="insight-card-head">
             <span className="insight-card-title">Answer time</span>
             <ChevronRight size={15} className="row-chevron" />
@@ -419,7 +419,7 @@ export function InsightsView({
         {/* 10. Distributions (Interval / Difficulty / Stability, full width for balanced grid) */}
         <article className="group insight-card insight-card-wide">
           <div className="insight-dist-top">
-            <a className="insight-card-link" href="#/insights/distributions">
+            <a className="insight-card-link" href="#/progress/stats/distributions">
               <div className="insight-card-head">
                 <span className="insight-card-title">Distributions</span>
                 <ChevronRight size={15} className="row-chevron" />
@@ -435,7 +435,7 @@ export function InsightsView({
               />
             </div>
           </div>
-          <a className="insight-card-link insight-chart-body" href="#/insights/distributions">
+          <a className="insight-card-link insight-chart-body" href="#/progress/stats/distributions">
             <Histogram
               bins={distBins}
               height={148}
@@ -448,7 +448,7 @@ export function InsightsView({
 
         {/* 11. Per-subject & per-lesson accuracy (wide) */}
         <article className="group insight-card insight-card-wide">
-          <a className="insight-card-link" href="#/insights/subjects">
+          <a className="insight-card-link" href="#/progress/stats/subjects">
             <div className="insight-card-head">
               <span className="insight-card-title">Subjects & lessons</span>
               <ChevronRight size={15} className="row-chevron" />
@@ -499,7 +499,7 @@ export function InsightsView({
 
         {/* 12. Leeches & hardest cards (wide) */}
         <article className="group insight-card insight-card-wide">
-          <a className="insight-card-link" href="#/insights/leeches">
+          <a className="insight-card-link" href="#/progress/stats/leeches">
             <div className="insight-card-head">
               <span className="insight-card-title">Leeches & hardest cards</span>
               <ChevronRight size={15} className="row-chevron" />

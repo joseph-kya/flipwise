@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo } from 'react';
 import type { Subject } from '../demoSubjects';
 import type { ReviewEvent } from '../reviewLog';
 import type { EffectiveMotion } from '../settings';
@@ -15,7 +15,6 @@ export function InsightsRoute({
   range,
   subjectId,
   motion,
-  headerAccessory,
   onRangeChange,
   onSubjectChange,
 }: {
@@ -26,7 +25,6 @@ export function InsightsRoute({
   range: RangeKey;
   subjectId: SubjectFilter;
   motion: EffectiveMotion;
-  headerAccessory: ReactNode;
   onRangeChange: (next: RangeKey) => void;
   onSubjectChange: (next: SubjectFilter) => void;
 }) {
@@ -50,7 +48,7 @@ export function InsightsRoute({
   if (!chartId) {
     return (
       <div className="section-stack">
-        <PageHeader title="Insights" trailing={headerAccessory} />
+        <PageHeader backHref="#/progress" backLabel="Progress" title="More stats" />
         <InsightsView
           data={insightsData}
           range={range}
