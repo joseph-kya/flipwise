@@ -2515,6 +2515,17 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 
 /* ---------- Study pace, options sheet & live forecast ---------- */
 .study-head-actions { display: flex; align-items: center; gap: var(--spacing-2); flex-shrink: 0; }
+.catchup-offer {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2);
+  margin-bottom: var(--spacing-3); padding: 4px 4px 4px var(--spacing-4);
+  border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--separator);
+  font-size: var(--text-sm); color: var(--label-secondary);
+}
+.catchup-offer-link { color: var(--accent); font-weight: 600; }
+.catchup-offer-dismiss {
+  width: 36px; height: 36px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-circle); color: var(--label-tertiary);
+}
 .caught-up-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-3); margin-top: var(--spacing-2); }
 
 /* Lesson row with sibling per-lecture options button */

@@ -1025,9 +1025,6 @@ export function App() {
                   </div>
                 </div>
                 <div className="due-row-actions">
-                  <Button variant="secondary" href={`#/catchup/${routeSubject.id}/all`}>
-                    Catch up
-                  </Button>
                   <Button
                     variant="primary"
                     href={`#/study/${routeSubject.id}/all`}

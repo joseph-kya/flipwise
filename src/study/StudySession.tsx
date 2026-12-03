@@ -1,4 +1,5 @@
 import { Ambient } from '../gradient/Ambient';
+import { CATCHUP_BACKLOG, dueCount } from '../catchup';
 import {
   useEffect,
   useLayoutEffect,
@@ -30,6 +31,11 @@ import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 
 export type StudyCard = DemoCard & QueueCard;
+
+const OFFER_DISMISSED_KEY = 'flipwise.catchupOffer.dismissed';
+function readOfferDismissed(): boolean {
+  try { return sessionStorage.getItem(OFFER_DISMISSED_KEY) === '1'; } catch { return false; }
+}
 
 const RATINGS: ReadonlyArray<{ key: Rating; label: string }> = [
   { key: 'again', label: 'Again' },
@@ -204,6 +210,18 @@ export function StudySession({
   const revealed = Boolean(card && revealedCardId === card.cardId);
 
   const activeStudy = studying && Boolean(card);
+
+  // A large backlog gets one quiet offer of the fast pass, measured once when the session starts.
+  const behindRef = useRef<number | null>(null);
+  if (behindRef.current === null && storageReady) {
+    const scopeCards = catalog.filter(
+      (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
+    );
+    behindRef.current = dueCount(scopeCards, studyLog, previewAt, states);
+  }
+  const [offerDismissed, setOfferDismissed] = useState(() => readOfferDismissed());
+  const catchupHref = globalStudy ? '#/catchup/global/all' : `#/catchup/${subjectId}/${lectureId || 'all'}`;
+  const showCatchupOffer = !offerDismissed && (behindRef.current ?? 0) > CATCHUP_BACKLOG;
   const outcome = sessionOutcome(studying, cards.length, session.length);
   const sessionComplete = outcome === 'complete';
   const caughtUp = outcome === 'caught-up';
@@ -592,9 +610,6 @@ export function StudySession({
               >
                 Study options
               </Button>
-              <Button variant="plain" href={`#/catchup/${subject.id}/${lectureId || 'all'}`}>
-                Catch up
-              </Button>
             </div>
           }
           className="study-page-head"
@@ -633,6 +648,28 @@ export function StudySession({
                 />
               </div>
             </div>
+
+            {showCatchupOffer && (
+              <div className="catchup-offer" role="note">
+                <span className="catchup-offer-text">
+                  You’re {behindRef.current} behind.{' '}
+                  <a className="catchup-offer-link" href={catchupHref}>Fast pass</a>
+                </span>
+                <button
+                  type="button"
+                  className="catchup-offer-dismiss"
+                  aria-label="Dismiss catch-up offer"
+                  onClick={() => {
+                    setOfferDismissed(true);
+                    try { sessionStorage.setItem(OFFER_DISMISSED_KEY, '1'); } catch { /* dismissal stays in memory */ }
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              </div>
+            )}
 
             <div className="card-deck">
               <div
