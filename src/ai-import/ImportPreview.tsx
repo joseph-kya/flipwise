@@ -1,3 +1,4 @@
+import { DuplicateWarning } from '../ai/DuplicateWarning';
 import { useMemo } from 'react';
 import { CardContent } from '../anki/content';
 import { allCards, type ImportReport, type ImportedCard, type ImportedData } from '../anki/types';
@@ -6,6 +7,7 @@ import { Button, ChevronDown, Group, SectionFooter, SectionHeader, SubjectTile }
 
 export function ImportPreview({
   preview,
+  existing,
   report,
   busy = false,
   onConfirm,
@@ -14,6 +16,7 @@ export function ImportPreview({
   extra,
 }: {
   preview: ImportedData;
+  existing?: ImportedData | null;
   report: ImportReport;
   busy?: boolean;
   onConfirm: () => void;
@@ -72,6 +75,8 @@ export function ImportPreview({
           </SectionFooter>
         )}
       </section>
+
+      {existing && <DuplicateWarning incoming={preview.subjects} existing={existing.subjects} />}
 
       <section aria-label="Courses in import">
         <SectionHeader title="Decks" />

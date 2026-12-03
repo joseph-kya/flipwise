@@ -35,6 +35,7 @@ export function SettingsRoot({
           title="Study"
           subtitle={`${Math.round(settings.retention * 100)}% retention · ${settings.newPerDay} new/day`}
         />
+        <NavRow href="#/settings/ai" title="AI power-up" subtitle="Optional quizzes, feedback and chat" />
         <NavRow href="#/settings/data" title="Data" subtitle="Add cards · Export .apkg" />
         <NavRow href="#/settings/about" title="About" subtitle={`Version ${APP_VERSION}`} />
       </Group>

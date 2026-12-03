@@ -26,6 +26,14 @@ const SCRIM_PX = 300;
 const SURFACES = [
   ['Today hero 390', 358, 148, 0.05, 0.62, 0.15, 0.85],
   ['Today hero 1280', 712, 116, 0.02, 0.21, 0.15, 0.85],
+  // Practice / chat / power-up heroes (src/quiz/practice.css): text kept in the left 82%; their
+  // extra 24% shade is left out here, so this checks the stricter, brighter case.
+  ['Practice headers 390', 358, 136, 0.045, 0.82, 0.12, 0.9, 900, 0.9],
+  ['Practice headers 1280', 760, 124, 0.025, 0.82, 0.12, 0.9, 900, 0.9],
+  // Full-page practice gradient (src/quiz/PracticeBackdrop.tsx): white page text anywhere top to
+  // bottom in the left 82% at 390, in the centred 760px column at 1280; scrim 0.75 over the page.
+  ['Practice backdrop 390', 390, 844, 0.04, 0.82, 0.0, 1.0, 4000, 0.75],
+  ['Practice backdrop 1280', 1280, 800, 0.2, 0.8, 0.0, 1.0, 4000, 0.75],
   ['Notes hero 390', 358, 168, 0.05, 0.55, 0.4, 0.95],
   ['Notes hero 1280', 712, 130, 0.02, 0.2, 0.4, 0.95],
   ['Subject hero 390', 358, 148, 0.2, 0.76, 0.12, 0.52, 360],

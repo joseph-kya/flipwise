@@ -1,3 +1,4 @@
+import { RatingButtons } from './RatingButtons';
 import { Ambient } from '../gradient/Ambient';
 import { CATCHUP_BACKLOG, dueCount } from '../catchup';
 import {
@@ -36,13 +37,6 @@ const OFFER_DISMISSED_KEY = 'flipwise.catchupOffer.dismissed';
 function readOfferDismissed(): boolean {
   try { return sessionStorage.getItem(OFFER_DISMISSED_KEY) === '1'; } catch { return false; }
 }
-
-const RATINGS: ReadonlyArray<{ key: Rating; label: string }> = [
-  { key: 'again', label: 'Again' },
-  { key: 'hard', label: 'Hard' },
-  { key: 'good', label: 'Good' },
-  { key: 'easy', label: 'Easy' },
-];
 
 type SwipeHint = { label: string; rating: Rating } | null;
 
@@ -746,28 +740,7 @@ export function StudySession({
 
             <div className="ratings-slot">
               {revealed && (
-                <div
-                  className="ratings-bar"
-                  role="group"
-                  aria-label="Rate your recall"
-                >
-                  <div className="ratings-grid">
-                    {RATINGS.map(({ key, label }) => (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`rating-btn rating-${key}`}
-                        disabled={saving}
-                        onClick={() => void rate(key)}
-                      >
-                        {label}
-                        <small className="rating-interval">
-                          {ratingIntervals?.[key]}
-                        </small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <RatingButtons rate={rate} saving={saving} ratingIntervals={ratingIntervals} />
               )}
             </div>
 

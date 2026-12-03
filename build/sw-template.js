@@ -6,7 +6,7 @@ const RUNTIME = __RUNTIME_CACHE__;
 const PRECACHE = __PRECACHE__;
 const scope = self.registration.scope;
 const INDEX = new URL('./', scope).href;
-const RUNTIME_RE = /(\/starter\/[^/]+\.json|\/notes\/[^/]+\/[^/]+\.json|\.wasm)$/;
+const RUNTIME_RE = /(\/starter\/[^/]+\.json|\.wasm)$/;
 
 self.addEventListener('install', (event) => {
   // Wait for the page to ask (update prompt) before taking over: no skipWaiting here.
@@ -52,7 +52,9 @@ async function networkFirst(request) {
 
 /** Hashed assets never change under the same URL: cache first. */
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  const shell = await caches.open(SHELL);
+  // Match static precache entries when a module request adds an Origin header.
+  const cached = await shell.match(request, { ignoreVary: true }) || await caches.match(request);
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok && new URL(request.url).pathname.includes('/assets/')) (await caches.open(RUNTIME)).put(request, response.clone());

@@ -1,3 +1,9 @@
+import { ChatPage } from './ai/ChatPage';
+import { PracticeEntries } from './ai/AskEntry';
+import { parseChatRoute } from './ai/chatScope';
+import { PowerUpPage } from './ai/PowerUpPage';
+import { PracticePage } from './quiz/PracticePage';
+import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
 import { plural } from './plural';
@@ -175,6 +181,7 @@ export function App() {
     setStudySheet(target);
     setRetainedStudySheet(target);
   }, []);
+  const [chatDraft, setChatDraft] = useState<string>();
   const [aiSheetOpen, setAiSheetOpen] = useState(false);
   const [retainedAiSheet, setRetainedAiSheet] = useState(false);
   const openAiSheet = useCallback(() => {
@@ -208,7 +215,7 @@ export function App() {
     [media],
   );
 
-  const [hash, setHash] = useState(() => canonicalHashNow());
+  const [hash, setHash] = useState(() => new URLSearchParams(location.search).has('code') ? '#/settings/ai' : canonicalHashNow());
   // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
   const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
@@ -961,6 +968,7 @@ export function App() {
               title="Subjects"
               trailing={
                 <div className="subjects-head-actions">
+                  <Button variant="plain" className="btn-compact" href="#/practice/search">Search</Button>
                   <Button variant="secondary" className="btn-compact subjects-ai-btn" href="#/add">
                     <PlusIcon size={15} />
                     Add cards
@@ -1018,6 +1026,7 @@ export function App() {
               </div>
             </Group>
 
+            <PracticeEntries subjectId={routeSubject.id} />
             <section aria-label="Lessons">
               <SectionHeader title="Lessons" />
               <Group inset="lessons" divider={false}>
@@ -1030,6 +1039,13 @@ export function App() {
               </Group>
             </section>
           </div>
+        ) : parts[0] === 'practice' && parts[1] === 'chat' ? (
+          <ChatPage key={hash} subjects={subjects} scope={parseChatRoute(parts.slice(2))} onDraft={draft => {
+            setChatDraft(draft);
+            openAiSheet();
+          }} />
+        ) : parts[0] === 'practice' ? (
+          <PracticePage key={hash} subjects={subjects} mode={parts[1] || 'search'} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} lectureId={parts[3] ? decodeURIComponent(parts[3]) : undefined} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
         ) : isStudyRoute ? (
           <Suspense
             fallback={
@@ -1158,6 +1174,8 @@ export function App() {
               back={back ?? undefined}
             />
           </Suspense>
+        ) : route.screen === 'settings' && route.params[0] === 'ai' ? (
+          <PowerUpPage subjects={subjects} />
         ) : route.screen === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
             <SettingsScreen
@@ -1199,6 +1217,7 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
+      <PracticeBackdrop active={isImmersivePractice(parts)} />
 
       {showTabBar && (
         <nav className="tabbar" aria-label="Tab navigation">
@@ -1302,6 +1321,7 @@ export function App() {
         <Suspense fallback={null}>
           <AiImportSheet
             open={aiSheetOpen}
+            initialDraft={chatDraft}
             onClose={() => {
               setAiSheetOpen(false);
               // Arrived via #/add/ai: closing the sheet leaves plain #/add (no extra history entry).
@@ -1310,7 +1330,7 @@ export function App() {
                 setHash('#/add');
               }
             }}
-            onExited={() => setRetainedAiSheet(false)}
+            onExited={() => { setRetainedAiSheet(false); setChatDraft(undefined); }}
             existing={imported}
             events={log}
             onCommit={commitImport}
