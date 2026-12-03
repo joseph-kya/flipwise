@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Subject } from '../demoSubjects';
 import { fetchNotesIndex } from '../notes/sourceLink';
 import type { NotesIndex } from '../notes/types';
@@ -6,9 +6,13 @@ import { useAiReady } from '../quiz/useAiReady';
 import { noteDocuments } from '../search/documents';
 import type { SearchDocument } from '../search/keyword';
 import { Button, SparklesIcon } from '../ui';
+import { InlineCardText } from '../anki/content';
 import { PracticeHeader } from '../quiz/PracticeHeader';
 import { ChatIcon } from './AskEntry';
-import { askCards, chatCardDraft } from './chat';
+import { askCards, chatCardDraft, citedSources, scopeTopics } from './chat';
+import { aiErrorMessage } from './providers';
+import type { Provider } from './storage';
+import { RichInline, RichText } from './RichText';
 import {
   loadTurns,
   readPageContext,
@@ -19,9 +23,20 @@ import {
   type ChatScope,
 } from './chatScope';
 
-type Reply = NonNullable<Awaited<ReturnType<typeof askCards>>>;
-/** reply: undefined while waiting, null when nothing in scope matched. */
-type Turn = { question: string; reply?: Reply | null };
+/** One exchange. `text` grows while the answer streams; `error` is shown in the answer bubble. */
+type Turn = {
+  question: string;
+  text: string;
+  sources: SearchDocument[];
+  status: 'waiting' | 'streaming' | 'done' | 'error';
+  model?: string;
+  provider?: Provider;
+  error?: string;
+  /** The error needs a fix in Settings (no key, rejected key). */
+  setup?: boolean;
+};
+const restored = (turn: Partial<Turn> | null): turn is Turn =>
+  Boolean(turn && typeof turn.question === 'string' && typeof turn.text === 'string' && Array.isArray(turn.sources));
 
 const SendIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -29,22 +44,40 @@ const SendIcon = () => (
   </svg>
 );
 
-/** Reply text with [n] turned into links to the cited card or note. */
-function Cited({ reply }: { reply: Reply }) {
+/** The answer, with small superscript links for the sources it cites, and those sources as chips. */
+function Answer({ turn }: { turn: Turn }) {
+  const cite = useCallback(
+    (n: number) => {
+      const source = turn.sources[n - 1];
+      return source ? (
+        <a className="chat-cite" href={source.href} title={source.title} aria-label={`Source ${n}: ${source.title}`}>
+          {n}
+        </a>
+      ) : null;
+    },
+    [turn.sources],
+  );
+  const cited = turn.status === 'done' ? citedSources(turn.text, turn.sources) : [];
   return (
-    <p className="chat-reply">
-      {reply.text.split(/(\[\d+\])/g).map((part, i) => {
-        const match = /^\[(\d+)\]$/.exec(part);
-        const source = match && reply.sources[Number(match[1]) - 1];
-        return source ? (
-          <a key={i} className="chat-cite" href={source.href} title={source.title}>
-            {match[1]}
-          </a>
-        ) : (
-          part
-        );
-      })}
-    </p>
+    <>
+      <RichText className="chat-reply" text={turn.text} cite={cite} />
+      {cited.length > 0 && (
+        <ul className="chat-sources" aria-label="Sources">
+          {cited.map(({ n, source }) => (
+            <li key={source.href}>
+              <a className="chat-source" href={source.href} title={source.title}>
+                <span className="chat-source-n" aria-hidden="true">
+                  {n}
+                </span>
+                <span className="chat-source-title">
+                  <InlineCardText text={source.title} />
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -63,10 +96,10 @@ export function ChatPage({
   const [notes, setNotes] = useState<SearchDocument[]>([]);
   const [page, setPage] = useState(() => readPageContext(routeScope));
   const [question, setQuestion] = useState('');
-  const [turns, setTurns] = useState<Turn[]>(() => loadTurns<Turn>(routeScope));
+  const [turns, setTurns] = useState<Turn[]>(() => loadTurns<Partial<Turn>>(routeScope).filter(restored));
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
   const pending = useRef(false);
+  const controller = useRef<AbortController | null>(null);
   const pageEl = useRef<HTMLDivElement>(null);
   const lastTurn = useRef<HTMLElement>(null);
   const last = useRef<HTMLDivElement>(null);
@@ -83,10 +116,10 @@ export function ChatPage({
       active = false;
     };
   }, []);
-  useEffect(
-    () => saveTurns(routeScope, turns.filter((turn) => turn.reply !== undefined)),
-    [routeScope, turns],
-  );
+  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    if (!busy) saveTurns(routeScope, turns.filter((turn) => turn.status === 'done'));
+  }, [routeScope, turns, busy]);
 
   const documents = useMemo(
     () => scopeDocuments(scope, subjects, notes, index),
@@ -153,35 +186,52 @@ export function ChatPage({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [question]);
 
-  async function ask(event: FormEvent | null, text = question) {
+  const update = (patch: Partial<Turn>) =>
+    setTurns((previous) => [...previous.slice(0, -1), { ...previous[previous.length - 1], ...patch }]);
+
+  async function ask(event: FormEvent | null, text = question, retry = false) {
     event?.preventDefault();
     const asked = text.trim();
     if (!ready || !asked || pending.current) return;
     pending.current = true;
     setBusy(true);
-    setNotice('');
     setQuestion('');
-    setTurns((previous) => [...previous, { question: asked }]);
+    // Retrying replaces the failed turn instead of repeating the question.
+    const earlier = retry ? turns.slice(0, -1) : turns;
+    setTurns([...earlier, { question: asked, text: '', sources: [], status: 'waiting' }]);
     const pinned: SearchDocument | undefined =
       page && page.text
         ? { id: `page:${page.href}`, href: page.href, title: `${page.title} › ${page.heading}`, text: page.text, kind: 'note' }
         : undefined;
+    controller.current?.abort();
+    const abort = (controller.current = new AbortController());
     try {
       const reply = await askCards(
         asked,
         documents,
-        turns.flatMap((turn) => (turn.reply ? [{ question: turn.question, answer: turn.reply.text }] : [])),
-        { pinned, narrow: scope.kind !== 'all' },
+        earlier
+          .filter((turn) => turn.status === 'done')
+          .map((turn) => ({ question: turn.question, answer: turn.text, sources: turn.sources })),
+        {
+          pinned,
+          context: {
+            scope: label,
+            topics: scope.kind === 'all' ? undefined : scopeTopics(documents),
+            page: page ? { title: page.title, heading: page.heading } : undefined,
+          },
+          onText: (partial) => update({ text: partial, status: 'streaming' }),
+          signal: abort.signal,
+        },
       );
-      setTurns((previous) => [...previous.slice(0, -1), { question: asked, reply }]);
+      update({ text: reply.text, sources: reply.sources, model: reply.model, provider: reply.provider, status: 'done' });
     } catch (error) {
-      setTurns((previous) => previous.slice(0, -1));
-      setQuestion(asked);
-      setNotice(
-        error instanceof Error && error.name === 'AiUnavailable'
-          ? error.message
-          : 'AI could not answer just now. Try again, or search your cards and notes.',
-      );
+      if (abort.signal.aborted) return;
+      const kind = error instanceof Error && 'kind' in error ? (error as { kind: string }).kind : '';
+      update({
+        status: 'error',
+        error: aiErrorMessage(error, 'The AI could not answer just now. Try again in a moment.'),
+        setup: kind === 'setup' || kind === 'key' || kind === 'models',
+      });
     } finally {
       pending.current = false;
       setBusy(false);
@@ -212,7 +262,7 @@ export function ChatPage({
               ? 'Notes'
               : 'Search'
         }
-        subtitle={ready ? undefined : 'Answers come from your own material, with links back to it.'}
+        subtitle={ready ? undefined : 'A tutor that knows your cards and notes, and links back to them.'}
       >
         {ready && (
           <div className="chat-scope">
@@ -278,57 +328,69 @@ export function ChatPage({
                   onClick={() => void ask(null, prompt)}
                 >
                   <SparklesIcon size={15} />
-                  <span>{prompt}</span>
+                  <span>
+                    <InlineCardText text={prompt} />
+                  </span>
                 </button>
               ))}
             </section>
           )}
           <div className="chat-history" aria-label="Conversation" aria-live="polite">
-            {turns.map(({ question: asked, reply }, i) => (
+            {turns.map((turn, i) => (
               <article key={i} className="chat-turn" ref={i === turns.length - 1 ? lastTurn : undefined}>
-                <p className="chat-bubble chat-question">{asked}</p>
-                <div className="chat-bubble chat-answer" ref={i === turns.length - 1 ? last : undefined}>
-                  {reply ? (
-                    <>
-                      <Cited reply={reply} />
-                      {reply.sources.length > 0 && (
-                        <ol className="chat-sources" aria-label="Sources">
-                          {reply.sources.map((source, n) => (
-                            <li key={source.href}>
-                              <a href={source.href}>
-                                <span className="chat-cite" aria-hidden="true">
-                                  {n + 1}
-                                </span>
-                                <span className="chat-source-title">{source.title}</span>
-                              </a>
-                            </li>
-                          ))}
-                        </ol>
-                      )}
-                      <div className="chat-answer-foot">
-                        <span className="row-sub">
-                          {reply.provider === 'gemini' ? 'Gemini' : 'OpenRouter'} · {reply.model} ·{' '}
-                          {reply.remaining === undefined
-                            ? `${reply.used} today`
-                            : `about ${reply.remaining} left today`}
-                        </span>
-                        <Button
-                          variant="plain"
-                          className="btn-compact"
-                          onClick={() => onDraft(chatCardDraft(asked, reply.text, deck))}
-                        >
-                          Make a card
-                        </Button>
-                      </div>
-                    </>
-                  ) : reply === undefined ? (
-                    <p className="chat-typing" aria-label="Looking through your study material">
+                <div className="chat-bubble chat-question">
+                  <RichInline text={turn.question} />
+                </div>
+                <div
+                  className={`chat-bubble chat-answer${turn.status === 'error' ? ' is-error' : ''}`}
+                  ref={i === turns.length - 1 ? last : undefined}
+                  aria-busy={turn.status === 'waiting' || turn.status === 'streaming'}
+                >
+                  {turn.status === 'waiting' ? (
+                    <p className="chat-typing" aria-label="Thinking">
                       <span />
                       <span />
                       <span />
                     </p>
                   ) : (
-                    <p>Nothing in {label} matches that. Try a term from your cards, or ask about all cards.</p>
+                    turn.text && <Answer turn={turn} />
+                  )}
+                  {turn.status === 'error' && (
+                    <div className="chat-error" role="alert">
+                      <p>{turn.error}</p>
+                      <div className="chat-error-actions">
+                        {turn.setup ? (
+                          <Button variant="secondary" className="btn-compact" href="#/settings/ai">
+                            Open AI settings
+                          </Button>
+                        ) : (
+                          i === turns.length - 1 && (
+                            <Button
+                              variant="secondary"
+                              className="btn-compact"
+                              disabled={busy}
+                              onClick={() => void ask(null, turn.question, true)}
+                            >
+                              Try again
+                            </Button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {turn.status === 'done' && (
+                    <div className="chat-answer-foot">
+                      <span className="chat-model" title={turn.provider === 'openrouter' ? 'OpenRouter' : 'Gemini'}>
+                        {turn.model}
+                      </span>
+                      <Button
+                        variant="plain"
+                        className="btn-compact"
+                        onClick={() => onDraft(chatCardDraft(turn.question, turn.text, deck))}
+                      >
+                        Make a card
+                      </Button>
+                    </div>
                   )}
                 </div>
               </article>
@@ -336,11 +398,6 @@ export function ChatPage({
           </div>
           <div className="chat-dock" ref={dock}>
             <form className="chat-composer" onSubmit={(event) => void ask(event)}>
-              {notice && (
-                <p className="chat-notice" role="alert">
-                  {notice}
-                </p>
-              )}
               <div className="chat-input-row">
                 <textarea
                   ref={input}

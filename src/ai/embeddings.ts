@@ -71,7 +71,17 @@ function chunks(documents: readonly SearchDocument[]) {
   });
 }
 
+/** Hashing every card and note on each chat turn was measurable; text → digest is stable. */
+const hashCache = new Map<string, string>();
 async function hash(text: string) {
+  const cached = hashCache.get(text);
+  if (cached) return cached;
+  if (hashCache.size > 20000) hashCache.clear();
+  const digest = await sha256(text);
+  hashCache.set(text, digest);
+  return digest;
+}
+async function sha256(text: string) {
   return Array.from(
     new Uint8Array(
       await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),

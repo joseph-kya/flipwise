@@ -58,11 +58,16 @@ export function updateUsage(
   usageQueue = operation.catch(() => {});
   return operation;
 }
+/** Gemini lists every model that speaks generateContent, including speech, image and live ones. */
+const notText =
+  /embedding|aqa|tts|image|imagen|veo|lyria|live|native-audio|audio|robotics|computer-use|banana/i;
+export const isTextModel = (id: string) => !notText.test(id);
 export async function availableModels(
   provider: Provider,
   key: string,
 ): Promise<AiModel[]> {
-  if (provider === 'gemini') return geminiModels(key);
+  if (provider === 'gemini')
+    return (await geminiModels(key)).filter((m) => isTextModel(m.id));
   const response = await fetch('https://openrouter.ai/api/v1/models', {
     headers: { Authorization: `Bearer ${key}` },
   });
@@ -87,37 +92,106 @@ export async function availableModels(
         ) ?? false,
     }));
 }
+
+/** Model lists change rarely; listing them before every message cost a round trip per turn. */
+const modelListTtl = 6 * 3600_000;
+interface ModelCache {
+  at: number;
+  tail: string;
+  models: AiModel[];
+}
+export async function cachedModels(
+  provider: Provider,
+  key: string,
+): Promise<AiModel[]> {
+  const tail = key.slice(-6);
+  const cached = await readLocal<ModelCache | AiModel[]>(`models:${provider}`);
+  const fresh =
+    cached && !Array.isArray(cached) && cached.tail === tail
+      ? cached
+      : undefined;
+  if (fresh && Date.now() - fresh.at < modelListTtl && fresh.models.length)
+    return fresh.models.filter((m) => isTextModel(m.id));
+  try {
+    const models = await availableModels(provider, key);
+    await writeLocal(`models:${provider}`, { at: Date.now(), tail, models });
+    return models;
+  } catch (error) {
+    if (fresh?.models.length) return fresh.models;
+    throw error;
+  }
+}
+
+/**
+ * Preferred defaults, best first. Chat wants a fast, capable Flash model (not the Lite tier, which
+ * answered poorly, and not the slow reasoning tiers); grading one short answer is easy, so Test me
+ * leads with the Lite tier for its speed and larger free quota. Unknown ids fall back to
+ * `familyRank`, so a renamed or newer model still sorts sensibly.
+ */
 const preferences: Record<Provider, Record<Feature, string[]>> = {
   gemini: {
-    chat: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-    quiz: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
-    test: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+    chat: ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-4-hydrogen'],
+    quiz: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+    test: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'],
   },
   openrouter: {
     chat: [
-      'nvidia/nemotron-3-ultra-550b-a55b:free',
-      'nvidia/nemotron-3.5-super-vl:free',
       'google/gemma-4-31b-it:free',
+      'nvidia/nemotron-3.5-super-vl:free',
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
     ],
-    quiz: ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b-it:free'],
-    test: ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b-it:free'],
+    quiz: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
+    test: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free'],
   },
 };
+/** Lower is better: Flash, then Flash-Lite, then everything else; newer versions first; previews last. */
+export function familyRank(id: string, feature: Feature): number {
+  const match = /gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)?/.exec(id);
+  if (!match) return 900;
+  const version = Number(match[1]);
+  const tier =
+    match[2] === 'flash'
+      ? feature === 'test'
+        ? 1
+        : 0
+      : match[2] === 'flash-lite'
+        ? feature === 'test'
+          ? 0
+          : 1
+        : 2;
+  const unstable = /preview|exp|\d{2}-\d{2}/.test(id) ? 1 : 0;
+  return 100 + tier * 100 + unstable * 50 - Math.min(version, 40);
+}
 export function modelChain(
   provider: Provider,
   feature: Feature,
   models: AiModel[],
   selected?: string,
 ): AiModel[] {
-  const eligible = models.filter((m) => feature === 'chat' || m.structured);
   const ids = [selected, ...preferences[provider][feature]].filter(Boolean);
-  return [...eligible].sort((a, b) => {
-    const rank = (id: string) => {
-      const i = ids.indexOf(id);
-      return i < 0 ? 999 : i;
-    };
-    return rank(a.id) - rank(b.id);
-  });
+  const rank = (model: AiModel) => {
+    const i = ids.indexOf(model.id);
+    if (i >= 0) return i;
+    const base = provider === 'gemini' ? familyRank(model.id, feature) : 900;
+    // Structured output keeps quiz and grading JSON reliable; others still work via lenient parsing.
+    return base + (feature !== 'chat' && !model.structured ? 500 : 0);
+  };
+  return models
+    .filter((m) => isTextModel(m.id))
+    .map((model, order) => ({ model, order, rank: rank(model) }))
+    .sort((a, b) => a.rank - b.rank || a.order - b.order)
+    .map(({ model }) => model);
+}
+export type AiErrorKind = 'setup' | 'key' | 'network' | 'provider' | 'models';
+/** A failure the student can act on: what happened and what to do, in one sentence. */
+export class AiError extends Error {
+  constructor(
+    public kind: AiErrorKind,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AiError';
+  }
 }
 export class AiUnavailable extends Error {
   constructor(
@@ -187,27 +261,217 @@ export interface AiReply {
   used: number;
   remaining?: number;
 }
-export async function generate(
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+export interface AiRequest {
+  /** Instructions and reference material; sent as the provider's system message. */
+  system?: string;
+  /** Real multi-turn history, oldest first, ending with the user's message. */
+  messages: ChatMessage[];
+  schema?: Record<string, unknown>;
+  maxTokens?: number;
+}
+
+export const providerName = (provider: Provider) =>
+  provider === 'gemini' ? 'Gemini' : 'OpenRouter';
+
+/** Plain-language message for any AI failure, for the place it happened. */
+export function aiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof AiError || error instanceof AiUnavailable)
+    return error.message;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    return 'You are offline. Connect to the internet and try again.';
+  return fallback;
+}
+
+/** Gemini's responseSchema takes an OpenAPI subset and rejects JSON Schema-only keys. */
+export function geminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(geminiSchema);
+  if (!schema || typeof schema !== 'object') return schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([key]) => !['additionalProperties', '$schema', 'strict'].includes(key))
+      .map(([key, value]) => [key, geminiSchema(value)]),
+  );
+}
+
+/** JSON from a model reply, tolerating code fences or a sentence around it. */
+export function parseJson(text: string): unknown {
+  const trimmed = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.search(/[[{]/);
+    const end = Math.max(trimmed.lastIndexOf(']'), trimmed.lastIndexOf('}'));
+    if (start < 0 || end <= start) throw new Error('No JSON in reply');
+    return JSON.parse(trimmed.slice(start, end + 1));
+  }
+}
+
+/**
+ * Ask for the least reasoning the model allows: reasoning tokens arrive before the first visible
+ * token, which is what made answers feel slow. Gemini 3+ takes a level; 2.5 Flash takes a budget.
+ * Models that reject either are remembered and asked again without it.
+ */
+const noThinking = new Set<string>();
+function thinkingConfig(model: string) {
+  if (noThinking.has(model)) return undefined;
+  const version = Number(/gemini-(\d+(?:\.\d+)?)/.exec(model)?.[1] ?? NaN);
+  if (version >= 3) return { thinkingLevel: 'low' };
+  if (version >= 2.5 && /flash/.test(model)) return { thinkingBudget: 0 };
+  return undefined;
+}
+
+function requestBody(
+  provider: Provider,
+  model: AiModel,
+  request: AiRequest,
+  stream: boolean,
+) {
+  const maxTokens = request.maxTokens ?? 4096;
+  if (provider === 'gemini') {
+    const thinking = thinkingConfig(model.id);
+    return {
+      ...(request.system
+        ? { systemInstruction: { parts: [{ text: request.system }] } }
+        : {}),
+      contents: request.messages.map((message) => ({
+        role: message.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: message.text }],
+      })),
+      generationConfig: {
+        maxOutputTokens: maxTokens,
+        ...(thinking ? { thinkingConfig: thinking } : {}),
+        ...(request.schema
+          ? {
+              responseMimeType: 'application/json',
+              responseSchema: geminiSchema(request.schema),
+            }
+          : {}),
+      },
+    };
+  }
+  return {
+    model: model.id,
+    messages: [
+      ...(request.system ? [{ role: 'system', content: request.system }] : []),
+      ...request.messages.map((message) => ({
+        role: message.role,
+        content: message.text,
+      })),
+    ],
+    max_tokens: maxTokens,
+    ...(stream ? { stream: true } : {}),
+    ...(request.schema && model.structured
+      ? {
+          response_format: {
+            type: 'json_schema',
+            json_schema: { name: 'flipwise', strict: true, schema: request.schema },
+          },
+        }
+      : {}),
+  };
+}
+
+function endpoint(provider: Provider, model: string, stream: boolean) {
+  return provider === 'gemini'
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`
+    : 'https://openrouter.ai/api/v1/chat/completions';
+}
+
+/** Visible text of one response object (a whole reply or one streamed chunk). */
+function chunkText(provider: Provider, data: any, stream: boolean): string {
+  if (provider === 'gemini')
+    return (data?.candidates?.[0]?.content?.parts ?? [])
+      .filter((part: any) => !part.thought)
+      .map((part: any) => part.text ?? '')
+      .join('');
+  const choice = data?.choices?.[0];
+  return (stream ? choice?.delta?.content : choice?.message?.content) ?? '';
+}
+
+/** Reads a server-sent event stream, handing each `data:` payload to `onData`. */
+async function readEvents(
+  response: Response,
+  onData: (data: unknown) => void,
+) {
+  const handle = (line: string) => {
+    if (!line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') return;
+    let data: unknown;
+    try {
+      data = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    if (data && typeof data === 'object' && 'error' in data)
+      throw new Error('Stream error');
+    onData(data);
+  };
+  const reader = response.body?.getReader();
+  if (!reader) {
+    (await response.text()).split(/\r?\n/).forEach(handle);
+    return;
+  }
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const lines = buffer.split(/\r?\n/);
+    buffer = done ? '' : (lines.pop() ?? '');
+    lines.forEach(handle);
+    if (done) break;
+  }
+}
+
+/** Seconds a model may take to start answering before the next one is tried. */
+const firstByteTimeout = 25_000;
+
+async function run(
   feature: Feature,
-  prompt: string,
-  schema?: Record<string, unknown>,
+  request: AiRequest,
+  onText?: (text: string) => void,
+  signal?: AbortSignal,
 ): Promise<AiReply> {
   const settings = await getAiSettings();
   const key = await getKey(settings.provider);
   if (!settings.enabled || !key)
-    throw new Error('Turn on AI power-up and connect a provider in Settings.');
+    throw new AiError(
+      'setup',
+      'AI is not set up yet. Turn on the AI power-up and connect a provider in Settings.',
+    );
   const provider = settings.provider;
+  const name = providerName(provider);
   let models: AiModel[];
   try {
-    models = await availableModels(provider, key);
-    await writeLocal(`models:${provider}`, models);
-  } catch {
-    throw new Error('Could not load available models. Check your connection.');
+    models = await cachedModels(provider, key);
+  } catch (error) {
+    throw new AiError(
+      'network',
+      error instanceof Error && /key did not work/.test(error.message)
+        ? `${name} rejected your key. Reconnect it in Settings → AI.`
+        : `Can't reach ${name}. Check your connection and try again.`,
+    );
   }
   const chain = modelChain(provider, feature, models, settings.models[feature]);
+  if (!chain.length)
+    throw new AiError(
+      'models',
+      `Your ${name} key has no text models available. Check it in Settings → AI.`,
+    );
+  const stream = Boolean(onText);
   let earliest = nextReset(provider);
   let hadError = false;
-  for (const model of chain.slice(0, 3)) {
+  let offline = false;
+  // Up to three real attempts; models already out or cooling down are skipped without using one,
+  // so a spent top choice falls through to the next instead of ending in "Out for today".
+  let attempts = 0;
+  for (const model of chain) {
+    if (attempts >= 3) break;
     const current = await usage(provider, model.id);
     const shared =
       provider === 'openrouter' ? await usage(provider, 'all') : undefined;
@@ -217,70 +481,63 @@ export async function generate(
       earliest = new Date(Math.min(+earliest, current.blockedUntil));
       continue;
     }
+    attempts++;
     await updateUsage(provider, model.id, {}, true);
     if (provider === 'openrouter') await updateUsage(provider, 'all', {}, true);
+    let text = '';
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), firstByteTimeout);
+    const abort = () => timeout.abort();
+    signal?.addEventListener('abort', abort);
     try {
-      const response =
-        provider === 'gemini'
-          ? await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:generateContent`,
-              {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'x-goog-api-key': key,
-                },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                  generationConfig: {
-                    maxOutputTokens: 4096,
-                    ...(schema
-                      ? {
-                          responseMimeType: 'application/json',
-                          responseSchema: schema,
-                        }
-                      : {}),
-                  },
-                }),
-              },
-            )
-          : await fetch('https://openrouter.ai/api/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${key}`,
-              },
-              body: JSON.stringify({
-                model: model.id,
-                messages: [{ role: 'user', content: prompt }],
-                max_tokens: 4096,
-                ...(schema && model.structured
-                  ? {
-                      response_format: {
-                        type: 'json_schema',
-                        json_schema: { name: 'flipwise', strict: true, schema },
-                      },
-                    }
-                  : {}),
-              }),
-            });
+      let response: Response;
+      for (let attempt = 0; ; attempt++) {
+        response = await fetch(endpoint(provider, model.id, stream), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(provider === 'gemini'
+              ? { 'x-goog-api-key': key }
+              : { Authorization: `Bearer ${key}` }),
+          },
+          body: JSON.stringify(requestBody(provider, model, request, stream)),
+          signal: timeout.signal,
+        });
+        if (
+          response.status !== 400 ||
+          attempt > 0 ||
+          provider !== 'gemini' ||
+          !thinkingConfig(model.id)
+        )
+          break;
+        const detail = await response.clone().text().catch(() => '');
+        if (!/thinking/i.test(detail)) break;
+        noThinking.add(model.id);
+      }
+      clearTimeout(timer);
       if (response.status === 429) {
         const until = await recordRateLimit(provider, model.id, response);
         earliest = new Date(Math.min(+earliest, until));
         continue;
       }
+      if (response.status === 401 || response.status === 403)
+        throw new AiError(
+          'key',
+          `${name} rejected your key. Reconnect it in Settings → AI.`,
+        );
       if (!response.ok) {
         hadError = true;
         continue;
       }
-      const data = await response.json();
-      const text =
-        provider === 'gemini'
-          ? data.candidates?.[0]?.content?.parts
-              ?.map((p: any) => p.text ?? '')
-              .join('')
-          : data.choices?.[0]?.message?.content;
-      if (typeof text !== 'string' || !text.trim()) {
+      if (stream) {
+        await readEvents(response, (data) => {
+          const piece = chunkText(provider, data, true);
+          if (!piece) return;
+          text += piece;
+          onText!(text);
+        });
+      } else text = chunkText(provider, await response.json(), false);
+      if (!text.trim()) {
         hadError = true;
         continue;
       }
@@ -294,18 +551,60 @@ export async function generate(
         used,
         remaining: estimatedRemaining(provider, model.id, used),
       };
-    } catch {
-      hadError = true;
+    } catch (error) {
+      if (error instanceof AiError) throw error;
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      // Words already shown can't be taken back by switching models mid-answer.
+      if (text)
+        throw new AiError(
+          'provider',
+          'The answer was cut off. Ask again to get the rest.',
+        );
+      if (error instanceof TypeError) offline = true;
+      else hadError = true;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
     }
   }
-  if (hadError)
-    throw new Error('AI could not respond. Your offline study still works.');
-  if (!chain.length)
-    throw new Error('No compatible text models are available to this key.');
+  if (offline && !hadError)
+    throw new AiError(
+      'network',
+      `Can't reach ${name}. Check your connection and try again.`,
+    );
+  if (hadError || offline)
+    throw new AiError(
+      'provider',
+      `${name} couldn't answer just now. Try again in a moment.`,
+    );
   throw new AiUnavailable(
     earliest,
     +earliest < +nextReset(provider)
       ? 'Temporarily rate limited'
       : 'Out for today',
   );
+}
+
+/** One complete reply; pass a schema for JSON. */
+export function generate(
+  feature: Feature,
+  prompt: string | AiRequest,
+  schema?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<AiReply> {
+  const request =
+    typeof prompt === 'string'
+      ? { messages: [{ role: 'user' as const, text: prompt }], schema }
+      : { ...prompt, schema: prompt.schema ?? schema };
+  return run(feature, request, undefined, signal);
+}
+
+/** Streams a reply: `onText` receives the text so far after every chunk. */
+export function streamReply(
+  feature: Feature,
+  request: AiRequest,
+  onText: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<AiReply> {
+  return run(feature, request, onText, signal);
 }
