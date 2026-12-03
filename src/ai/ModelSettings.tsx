@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Group } from '../ui';
+import { SettingsSection } from '../settingsPages/settingsUi';
+import { Group, Row, Select, type SelectOption } from '../ui';
 import type { AiModel } from './connect';
 import {
   availableModels,
   modelChain,
   nextReset,
+  providerName,
   usage,
   type Usage,
 } from './providers';
@@ -29,6 +31,7 @@ export function ModelSettings({
   const [models, setModels] = useState<AiModel[]>([]);
   const [counts, setCounts] = useState<Record<string, Usage>>({});
   const [status, setStatus] = useState('Loading available models…');
+
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -52,72 +55,86 @@ export function ModelSettings({
     };
   }, [provider]);
 
+  const activeUsage = Object.entries(counts).filter(
+    ([id, count]) => id === 'all' || count.count || count.out,
+  );
+  const hasAnyUsage = Object.values(counts).some(
+    (count) => count.count || count.out,
+  );
+
   return (
     <>
-      <Group>
-        <div className="practice-content">
-          <h2>Models</h2>
-          {status && <p role="status">{status}</p>}
+      <SettingsSection
+        title="Models"
+        footer={`Using ${providerName(provider)}. Automatic picks the recommended default for each task.`}
+      >
+        <Group overflowVisible ariaLabel="Models">
+          {status && (
+            <Row title={<span role="status">{status}</span>} />
+          )}
           {(Object.keys(features) as Feature[]).map((feature) => {
             const choices = modelChain(provider, feature, models);
             if (!choices.length) return null;
+            const selected = choices.some(
+              (m) => m.id === settings.models[feature],
+            )
+              ? (settings.models[feature] ?? '')
+              : '';
+            const options: SelectOption<string>[] = [
+              { value: '', label: `Automatic (${choices[0].name})` },
+              ...choices.map((model) => ({
+                value: model.id,
+                label: model.name,
+              })),
+            ];
             return (
-              <label key={feature}>
-                {features[feature]}
-                <select
-                  value={
-                    choices.some((m) => m.id === settings.models[feature])
-                      ? settings.models[feature]
-                      : ''
-                  }
-                  onChange={(event) => {
-                    void save({
-                      models: {
-                        ...settings.models,
-                        [feature]: event.target.value,
-                      },
-                    });
-                  }}
-                >
-                  <option value="">Automatic ({choices[0].name})</option>
-                  {choices.map((model) => (
-                    <option value={model.id} key={model.id}>
-                      {model.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Row
+                key={feature}
+                title={features[feature]}
+                trailing={
+                  <Select
+                    ariaLabel={features[feature]}
+                    options={options}
+                    value={selected}
+                    onChange={(value) => {
+                      void save({
+                        models: {
+                          ...settings.models,
+                          [feature]: value,
+                        },
+                      });
+                    }}
+                  />
+                }
+              />
             );
           })}
-        </div>
-      </Group>
-      <Group>
-        <div className="practice-content">
-          <h2>Today's usage</h2>
-          <p className="row-sub">
-            Local estimates count requests from this device. Resets at{' '}
-            {nextReset(provider).toLocaleString()}.
-          </p>
-          {Object.entries(counts)
-            .filter(([id, count]) => id === 'all' || count.count || count.out)
-            .map(([id, count]) => (
-              <div key={id}>
-                <strong>
-                  {id === 'all'
+        </Group>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Today’s usage"
+        footer={`Local estimates count requests from this device. Resets at ${nextReset(provider).toLocaleString()}.`}
+      >
+        <Group ariaLabel="Today’s usage">
+          {hasAnyUsage ? (
+            activeUsage.map(([id, count]) => (
+              <Row
+                key={id}
+                title={
+                  id === 'all'
                     ? 'OpenRouter shared usage'
-                    : models.find((m) => m.id === id)?.name}
-                </strong>
-                <p>
-                  {count.count} requests here
-                  {count.out ? ' · Out for today' : ''}
-                </p>
-              </div>
-            ))}
-          {!Object.values(counts).some((count) => count.count || count.out) && (
-            <p>No requests here today.</p>
+                    : (models.find((m) => m.id === id)?.name ?? id)
+                }
+                subtitle={count.out ? 'Out for today' : undefined}
+                value={`${count.count} ${count.count === 1 ? 'request' : 'requests'}`}
+              />
+            ))
+          ) : (
+            <Row title="No requests here today" value="0" />
           )}
-        </div>
-      </Group>
+        </Group>
+      </SettingsSection>
     </>
   );
 }

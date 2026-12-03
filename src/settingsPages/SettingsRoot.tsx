@@ -6,7 +6,6 @@ import {
   InfoIcon,
   LayersIcon,
   NavRow,
-  PageHeader,
   PaletteIcon,
   ReplayIcon,
   SlidersIcon,
@@ -15,6 +14,7 @@ import {
 } from '../ui';
 import { APP_VERSION } from './AboutSettings';
 import { THEME_OPTIONS } from './AppearanceSettings';
+import { SettingsPage } from './settingsUi';
 
 function RowIcon({ children }: { children: ReactNode }) {
   return (
@@ -35,8 +35,7 @@ export function SettingsRoot({
 }) {
   const theme = THEME_OPTIONS.find((o) => o.value === settings.theme)?.label ?? 'Auto';
   return (
-    <div className="section-stack settings-root">
-      <PageHeader title="Settings" />
+    <SettingsPage title="Settings" className="settings-root">
       <Group ariaLabel="Settings" className="group-settings">
         {account && account.phase !== 'unavailable' && (
           <NavRow
@@ -86,6 +85,6 @@ export function SettingsRoot({
           subtitle="Pick a look and replay the intro"
         />
       </Group>
-    </div>
+    </SettingsPage>
   );
 }

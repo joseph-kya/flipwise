@@ -110,7 +110,12 @@ const geminiList = (ids: string[]) => () =>
   });
 async function useGemini() {
   await setKey('gemini', 'fake-key-' + Math.random());
-  await writeLocal('settings', { enabled: true, provider: 'gemini', models: {} });
+  await writeLocal('settings', {
+    ...defaultSettings,
+    enabled: true,
+    provider: 'gemini',
+    models: {},
+  });
 }
 
 it('streams Gemini chat with a system prompt and real multi-turn roles', async () => {
@@ -291,4 +296,63 @@ it('leads every OpenRouter feature with the fast default model', () => {
   const models = ['google/gemma-4-31b-it:free', OPENROUTER_DEFAULT_MODEL].map((id) => ({ id, name: id, structured: true }));
   for (const feature of ['chat', 'quiz', 'test'] as const)
     expect(modelChain('openrouter', feature, models)[0].id).toBe(OPENROUTER_DEFAULT_MODEL);
+});
+
+it('migrates an old implicit provider=gemini to auto once, then respects an explicit Gemini pick', async () => {
+  await setKey('gemini', 'g-key');
+  await setKey('openrouter', 'or-key');
+  // Pre-auto stored settings (only lite-to-automatic had run).
+  await writeLocal('settings', {
+    enabled: true,
+    provider: 'gemini',
+    models: {},
+    migrated: ['lite-to-automatic'],
+  });
+  const migrated = await getAiSettings();
+  expect(migrated.provider).toBe('auto');
+  expect(migrated.migrated).toContain('provider-to-auto');
+  expect(await resolveProvider(migrated.provider)).toBe('openrouter');
+
+  // An explicit Gemini pick made after migration is preserved across reloads.
+  await writeLocal('settings', { ...migrated, provider: 'gemini' });
+  const kept = await getAiSettings();
+  expect(kept.provider).toBe('gemini');
+  expect(await resolveProvider(kept.provider)).toBe('gemini');
+
+  await setKey('gemini');
+  await setKey('openrouter');
+});
+
+it('routes chat, quiz and test to OpenRouter Gemma default when both keys exist and provider was old gemini', async () => {
+  await writeLocal('usage:openrouter:all', undefined);
+  await setKey('gemini', 'g-key');
+  await setKey('openrouter', 'or-key');
+  await writeLocal('settings', {
+    enabled: true,
+    provider: 'gemini',
+    models: {},
+    migrated: ['lite-to-automatic'],
+  });
+  const openRouterList = () =>
+    Response.json({
+      data: [
+        { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B', supported_parameters: ['structured_outputs'] },
+        { id: OPENROUTER_DEFAULT_MODEL, name: 'Gemma 4 26B A4B', supported_parameters: ['structured_outputs'] },
+      ],
+    });
+  const okReply = () =>
+    Response.json({ choices: [{ message: { content: 'ok' } }] });
+  const mock = vi.fn((url: string) => {
+    if (String(url).includes('/api/v1/models')) return Promise.resolve(openRouterList());
+    return Promise.resolve(okReply());
+  });
+  vi.stubGlobal('fetch', mock);
+
+  for (const feature of ['chat', 'quiz', 'test'] as const) {
+    const reply = await generate(feature, 'hello');
+    expect(reply.provider).toBe('openrouter');
+    expect(reply.model).toBe(OPENROUTER_DEFAULT_MODEL);
+  }
+  await setKey('gemini');
+  await setKey('openrouter');
 });

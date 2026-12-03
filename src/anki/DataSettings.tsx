@@ -10,6 +10,7 @@ import {
   Switch,
   type SelectOption,
 } from '../ui';
+import { SettingsSection } from '../settingsPages/settingsUi';
 import type { ImportedData } from './types';
 
 export function DataSettings({
@@ -83,35 +84,39 @@ export function DataSettings({
 
   return (
     <section aria-label="Data" className="settings-section">
-      <div className="settings-group-stack">
-        <Group ariaLabel="Add cards">
-          <NavRow
-            href="#/add"
-            title="Add cards"
-            subtitle="Paste from your AI or import an Anki package"
-          />
-        </Group>
+      <div className="settings-group-stack settings-sections">
+        <SettingsSection title="Import">
+          <Group ariaLabel="Add cards">
+            <NavRow
+              href="#/add"
+              title="Add cards"
+              subtitle="Paste from your AI or import an Anki package"
+            />
+          </Group>
+        </SettingsSection>
 
-        <Group ariaLabel="Export" overflowVisible>
-          <Row
-            title="Subject"
-            trailing={
-              <Select
-                ariaLabel="Export subject"
-                options={subjectOptions}
-                value={activeSubject}
-                onChange={setSubject}
-                disabled={data.subjects.length === 0}
-              />
-            }
-          />
-          <Row
-            title="Export Anki package (.apkg)"
-            tone="accent"
-            disabled={!canExport}
-            onClick={() => void download()}
-          />
-        </Group>
+        <SettingsSection title="Export">
+          <Group ariaLabel="Export" overflowVisible>
+            <Row
+              title="Subject"
+              trailing={
+                <Select
+                  ariaLabel="Export subject"
+                  options={subjectOptions}
+                  value={activeSubject}
+                  onChange={setSubject}
+                  disabled={data.subjects.length === 0}
+                />
+              }
+            />
+            <Row
+              title="Export Anki package (.apkg)"
+              tone="accent"
+              disabled={!canExport}
+              onClick={() => void download()}
+            />
+          </Group>
+        </SettingsSection>
 
         <details className="disclosure">
           <summary className="disclosure-summary">

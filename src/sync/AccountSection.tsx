@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Button, Group, Row, SectionFooter } from '../ui';
+import { Button, Group, Row } from '../ui';
+import { SettingsSection, SettingsStatus, type SettingsStatusTone } from '../settingsPages/settingsUi';
 import { plural } from '../plural';
 import type { AccountController, AccountSnapshot } from './account';
 import type { SyncStatus } from './engine';
@@ -34,59 +35,73 @@ function Avatar({ name, photoURL }: { name: string; photoURL: string | null }) {
   );
 }
 
+function syncStatusTone(status: SyncStatus, pending: number): SettingsStatusTone {
+  switch (status.kind) {
+    case 'synced':
+      return pending > 0 ? 'warn' : 'ok';
+    case 'offline':
+      return 'warn';
+    case 'error':
+      return 'error';
+    default:
+      return 'muted';
+  }
+}
+
 export function AccountSection({ account, snapshot }: { account: AccountController; snapshot: AccountSnapshot }) {
   useEffect(() => { void account.preload?.(); }, [account]);
   const { phase, user, status, pending, error, confirmSignOut } = snapshot;
   if (phase === 'unavailable') return null;
 
-  return (
-    <section aria-label="Account" className="settings-section">
-      {phase === 'signedIn' && user ? (
-        <>
-          <Group ariaLabel="Account">
-            <Row leading={<Avatar name={user.name} photoURL={user.photoURL} />} title={user.name} subtitle={user.email || undefined} />
-            <Row
-              title="Status"
-              subtitle={status.kind === 'error' ? status.message : undefined}
-              value={<span role="status">{syncStatusLabel(status, pending)}</span>}
-              trailing={status.kind === 'error' ? <Button variant="plain" onClick={() => void account.syncNow()}>Retry</Button> : undefined}
-            />
-            <Row title="Sync now" tone="accent" disabled={status.kind === 'syncing'} onClick={() => void account.syncNow()} />
-            {confirmSignOut ? (
-              <Row
-                title={`${plural(confirmSignOut, 'change')} not synced yet`}
-                subtitle="They stay on this device and upload when you sign in again."
-                trailing={
-                  <div className="row-confirm-actions">
-                    <Button variant="plain" onClick={() => account.cancelSignOut()}>Cancel</Button>
-                    <Button variant="destructive" onClick={() => void account.signOut(true)}>Sign out</Button>
-                  </div>
-                }
-              />
-            ) : (
-              <Row title="Sign out" tone="destructive" onClick={() => void account.signOut()} />
-            )}
-          </Group>
-          <SectionFooter>Cards, review history and settings sync across your devices. Images stay on the device that imported them.</SectionFooter>
-        </>
-      ) : (
-        <>
-          <Group ariaLabel="Account">
-            <Row
-              title={phase === 'loading' ? 'Loading…' : phase === 'signingIn' ? 'Signing in…' : 'Sign in with Google'}
-              subtitle="Sync cards, history and settings across devices"
-              tone="accent"
-              disabled={phase === 'loading' || phase === 'signingIn'}
-              onClick={() => void account.signIn()}
-            />
-          </Group>
-          {error ? (
-            <SectionFooter className="section-footer-error"><span role="alert">{error}</span></SectionFooter>
-          ) : (
-            <SectionFooter>Optional. Flipwise works fully offline without an account.</SectionFooter>
-          )}
-        </>
-      )}
-    </section>
+  return phase === 'signedIn' && user ? (
+    <SettingsSection
+      ariaLabel="Account"
+      footer="Cards, review history and settings sync across your devices. Images stay on the device that imported them."
+    >
+      <Group ariaLabel="Account">
+        <Row leading={<Avatar name={user.name} photoURL={user.photoURL} />} title={user.name} subtitle={user.email || undefined} />
+        <Row
+          title="Status"
+          subtitle={status.kind === 'error' ? status.message : undefined}
+          value={
+            <SettingsStatus tone={syncStatusTone(status, pending)} role="status">
+              {syncStatusLabel(status, pending)}
+            </SettingsStatus>
+          }
+          trailing={status.kind === 'error' ? <Button variant="plain" onClick={() => void account.syncNow()}>Retry</Button> : undefined}
+        />
+        <Row title="Sync now" tone="accent" disabled={status.kind === 'syncing'} onClick={() => void account.syncNow()} />
+        {confirmSignOut ? (
+          <Row
+            title={`${plural(confirmSignOut, 'change')} not synced yet`}
+            subtitle="They stay on this device and upload when you sign in again."
+            trailing={
+              <div className="row-confirm-actions">
+                <Button variant="plain" onClick={() => account.cancelSignOut()}>Cancel</Button>
+                <Button variant="destructive" onClick={() => void account.signOut(true)}>Sign out</Button>
+              </div>
+            }
+          />
+        ) : (
+          <Row title="Sign out" tone="destructive" onClick={() => void account.signOut()} />
+        )}
+      </Group>
+    </SettingsSection>
+  ) : (
+    <SettingsSection
+      ariaLabel="Account"
+      footer="Optional. Flipwise works fully offline without an account."
+      error={error || undefined}
+    >
+      <Group ariaLabel="Account">
+        <Row
+          title={phase === 'loading' ? 'Loading…' : phase === 'signingIn' ? 'Signing in…' : 'Sign in with Google'}
+          subtitle="Sync cards, history and settings across devices"
+          tone="accent"
+          disabled={phase === 'loading' || phase === 'signingIn'}
+          onClick={() => void account.signIn()}
+        />
+      </Group>
+    </SettingsSection>
   );
 }

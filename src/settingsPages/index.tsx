@@ -10,10 +10,11 @@ import type { AppearanceSettings as Settings, EffectiveMotion } from '../setting
 import { StudySettingsSection } from '../study/StudySettingsSection';
 import { AccountSection } from '../sync/AccountSection';
 import type { AccountController, AccountSnapshot } from '../sync/account';
-import { Group, PageHeader, Row } from '../ui';
+import { Group, Row } from '../ui';
 import { AboutSettings } from './AboutSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SettingsRoot } from './SettingsRoot';
+import { SettingsPage } from './settingsUi';
 
 export const SETTINGS_AREAS = ['account', 'appearance', 'study', 'data', 'about'] as const;
 export type SettingsArea = (typeof SETTINGS_AREAS)[number];
@@ -46,10 +47,14 @@ export interface SettingsScreenProps {
 
 function SubPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="section-stack settings-subpage">
-      <PageHeader backHref="#/settings" backLabel="Settings" title={title} />
+    <SettingsPage
+      title={title}
+      backHref="#/settings"
+      backLabel="Settings"
+      className="settings-subpage"
+    >
       {children}
-    </div>
+    </SettingsPage>
   );
 }
 

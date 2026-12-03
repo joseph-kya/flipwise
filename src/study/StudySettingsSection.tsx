@@ -3,7 +3,8 @@ import type { Subject } from '../demoSubjects';
 import { plural } from '../plural';
 import type { AppearanceSettings } from '../settings';
 import { PRESET_LABEL, parseDay, resolveCourse } from '../studyOptions';
-import { ChevronRight, Group, Row, SectionFooter, Segmented, Slider, SubjectTile, Switch } from '../ui';
+import { ChevronRight, Group, Row, Segmented, Slider, SubjectTile, Switch } from '../ui';
+import { SettingsSection } from '../settingsPages/settingsUi';
 
 const RETENTION_OPTIONS = [
   { value: '0.85', label: '85%' },
@@ -77,8 +78,8 @@ export function StudySettingsSection({
   };
 
   return (
-    <section aria-label="Study" className="settings-section">
-      <div className="settings-group-stack">
+    <div aria-label="Study" className="settings-sections">
+      <SettingsSection title="Scheduling">
         <Group ariaLabel="Scheduling preferences">
           <Row
             title="Desired retention"
@@ -94,7 +95,9 @@ export function StudySettingsSection({
             }
           />
         </Group>
+      </SettingsSection>
 
+      <SettingsSection title="Daily limits">
         <Group ariaLabel="Global daily limits">
           <div className="pace-block">
             <div className="pace-block-head">
@@ -152,26 +155,26 @@ export function StudySettingsSection({
             )}
           </div>
         </Group>
+      </SettingsSection>
 
-        <div>
-          <Group ariaLabel="Course study limits" inset="icons">
-            {resolvedCourses.map((item) => (
-              <Row
-                key={item.subject.id}
-                leading={<SubjectTile subjectId={item.subject.id} name={item.subject.name} size="sm" />}
-                title={item.subject.name}
-                subtitle={courseSubtitle(item)}
-                value={`${item.resolved.newPerDay.value} / day`}
-                trailing={<ChevronRight size={15} className="row-chevron" />}
-                onClick={() => onOpenCourse(item.subject.id)}
-              />
-            ))}
-          </Group>
-          <SectionFooter>
-            Tap a course to set its pace, exam date and limits.
-          </SectionFooter>
-        </div>
-      </div>
-    </section>
+      <SettingsSection
+        title="Courses"
+        footer="Tap a course to set its pace, exam date and limits."
+      >
+        <Group ariaLabel="Course study limits" inset="icons">
+          {resolvedCourses.map((item) => (
+            <Row
+              key={item.subject.id}
+              leading={<SubjectTile subjectId={item.subject.id} name={item.subject.name} size="sm" />}
+              title={item.subject.name}
+              subtitle={courseSubtitle(item)}
+              value={`${item.resolved.newPerDay.value} / day`}
+              trailing={<ChevronRight size={15} className="row-chevron" />}
+              onClick={() => onOpenCourse(item.subject.id)}
+            />
+          ))}
+        </Group>
+      </SettingsSection>
+    </div>
   );
 }

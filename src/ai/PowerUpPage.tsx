@@ -1,44 +1,77 @@
-import { EmbeddingSettings } from './EmbeddingSettings';
-import type { Subject } from '../demoSubjects';
-import { ModelSettings } from './ModelSettings';
 import { useEffect, useState } from 'react';
-import { Button, Group, Switch } from '../ui';
-import { PracticeHeader } from '../quiz/PracticeHeader';
-import { beginOpenRouter, finishOpenRouter, geminiModels } from './connect';
+import type { Subject } from '../demoSubjects';
 import {
+  SettingsPage,
+  SettingsSection,
+  SettingsStatus,
+} from '../settingsPages/settingsUi';
+import {
+  Button,
+  Group,
+  Row,
+  SectionFooter,
+  Select,
+  Switch,
+  type SelectOption,
+} from '../ui';
+import { beginOpenRouter, finishOpenRouter, geminiModels } from './connect';
+import { EmbeddingSettings } from './EmbeddingSettings';
+import { ModelSettings } from './ModelSettings';
+import { providerName } from './providers';
+import {
+  defaultSettings,
   getAiSettings,
   getKey,
+  resolveProviderChoice,
   setKey,
   writeLocal,
   type AiSettings,
-  type Provider,
-  defaultSettings,
+  type ProviderChoice,
 } from './storage';
-import '../quiz/practice.css';
+
+const PROVIDER_OPTIONS: ReadonlyArray<SelectOption<ProviderChoice>> = [
+  {
+    value: 'auto',
+    label: 'Automatic',
+    subtitle: 'OpenRouter when connected, else Gemini',
+  },
+  { value: 'openrouter', label: 'OpenRouter' },
+  { value: 'gemini', label: 'Gemini' },
+];
+
 export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
-  const [settings, setSettings] = useState<AiSettings>(defaultSettings),
-    [gemini, setGemini] = useState(false),
-    [router, setRouter] = useState(false),
-    [key, setInput] = useState(''),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+  const [settings, setSettings] = useState<AiSettings>(defaultSettings);
+  const [gemini, setGemini] = useState(false);
+  const [router, setRouter] = useState(false);
+  const [key, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
   const refresh = async () => {
-    setSettings(await getAiSettings());
-    setGemini(Boolean(await getKey('gemini')));
-    setRouter(Boolean(await getKey('openrouter')));
+    const [nextSettings, hasGemini, hasRouter] = await Promise.all([
+      getAiSettings(),
+      getKey('gemini').then(Boolean),
+      getKey('openrouter').then(Boolean),
+    ]);
+    setSettings(nextSettings);
+    setGemini(hasGemini);
+    setRouter(hasRouter);
   };
+
   useEffect(() => {
     void finishOpenRouter()
-      .then(refresh)
       .catch(() =>
         setError('Could not connect OpenRouter. Try connecting again.'),
-      );
+      )
+      .then(refresh);
   }, []);
-  // The provider requests go to (mirrors resolveProvider): the pick if connected, else the other.
-  const order: Provider[] =
-    settings.provider === 'gemini' ? ['gemini', 'openrouter'] : ['openrouter', 'gemini'];
-  const active =
-    order.find((p) => (p === 'gemini' ? gemini : router)) ?? null;
+
+  // The provider requests go to (mirrors resolveProvider): Automatic prefers OpenRouter, else Gemini.
+  const active = resolveProviderChoice(settings.provider, {
+    openrouter: router,
+    gemini,
+  });
+
   const save = async (patch: Partial<AiSettings>) => {
     const next = { ...settings, ...patch };
     try {
@@ -48,6 +81,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
       setError('Could not save on this device.');
     }
   };
+
   const validate = async (value = key) => {
     if (busy) return;
     setBusy(true);
@@ -71,80 +105,105 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
       setBusy(false);
     }
   };
+
   return (
-    <div className="section-stack practice power-up-page">
-      <PracticeHeader
-        title="AI power-up"
-        backHref="#/settings"
-        backLabel="Settings"
-        subtitle="Connect OpenRouter (or Gemini) for quizzes, feedback and chat."
-      />
-      <Group>
-        <div className="group-row power-up-toggle">
-          <span>AI power-up</span>
-          <Switch
-            checked={settings.enabled}
-            onChange={(enabled) => void save({ enabled })}
-            ariaLabel="AI power-up"
+    <SettingsPage
+      title="AI power-up"
+      backHref="#/settings"
+      backLabel="Settings"
+      className="settings-subpage power-up-page"
+    >
+      <SettingsSection
+        ariaLabel="AI power-up"
+        footer="18+ only. Keys stay on this device. Requests send selected cards, notes and your answers to the provider. Free-tier Gemini content may be used by Google to improve products."
+      >
+        <Group ariaLabel="AI power-up">
+          <Row
+            title="AI power-up"
+            subtitle="Optional quizzes, feedback and chat"
+            trailing={
+              <Switch
+                checked={settings.enabled}
+                onChange={(enabled) => void save({ enabled })}
+                ariaLabel="AI power-up"
+              />
+            }
           />
-        </div>
-      </Group>
-      <p className="row-sub">
-        18+ only. Keys stay on this device. Requests send selected cards, notes
-        and your answers to the provider. Free-tier Gemini content may be used
-        by Google to improve products.
-      </p>
-      <section className="power-up-provider">
-        <h2>OpenRouter</h2>
-        <Group>
-          <div className="practice-content">
-            <p>
-              Recommended. Sign in to use free models; the default is fast and
-              rarely fails. Data policies vary by model.
-            </p>
-            {router ? (
-              <>
-                <strong className="power-up-status">OpenRouter connected</strong>
+        </Group>
+      </SettingsSection>
+
+      <SettingsSection
+        title="OpenRouter"
+        footer={
+          router
+            ? 'Recommended. The default model is fast and rarely fails. Data policies vary by model.'
+            : 'Recommended. Sign in to use free models; the default is fast and rarely fails. Data policies vary by model.'
+        }
+      >
+        <Group ariaLabel="OpenRouter">
+          {router ? (
+            <>
+              <Row
+                title="OpenRouter"
+                subtitle="Free models via OpenRouter"
+                value={<SettingsStatus tone="ok">Connected</SettingsStatus>}
+              />
+              <Row
+                title="Disconnect OpenRouter"
+                tone="destructive"
+                onClick={() =>
+                  void setKey('openrouter')
+                    .then(() => setRouter(false))
+                    .catch(() =>
+                      setError('Could not remove the key from this device.'),
+                    )
+                }
+              />
+            </>
+          ) : (
+            <Row
+              title="OpenRouter"
+              subtitle="Not connected"
+              trailing={
                 <Button
-                  variant="secondary"
+                  variant="primary"
                   onClick={() =>
-                    void setKey('openrouter')
-                      .then(() => setRouter(false))
+                    void beginOpenRouter()
+                      .then((url) => location.assign(url))
                       .catch(() =>
-                        setError('Could not remove the key from this device.'),
+                        setError(
+                          'Could not start connection. Please try again.',
+                        ),
                       )
                   }
                 >
-                  Disconnect OpenRouter
+                  Connect OpenRouter
                 </Button>
-              </>
-            ) : (
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  void beginOpenRouter()
-                    .then((url) => location.assign(url))
-                    .catch(() =>
-                      setError('Could not start connection. Please try again.'),
-                    )
-                }
-              >
-                Connect OpenRouter
-              </Button>
-            )}
-          </div>
+              }
+            />
+          )}
         </Group>
-      </section>
-      <section className="power-up-provider">
-        <h2>Gemini</h2>
-        <p className="row-sub">Used when OpenRouter isn't connected.</p>
-        {gemini ? (
-          <Group>
-            <div className="practice-content">
-              <strong className="power-up-status">Gemini connected</strong>
-              <p>Key saved on this device.</p>
-              <Button
-                variant="secondary"
+      </SettingsSection>
+
+      <SettingsSection
+        title="Gemini"
+        footer={
+          gemini
+            ? 'Used when OpenRouter isn’t connected, and for Search by meaning.'
+            : 'Used when OpenRouter isn’t connected. School and Workspace accounts may be blocked; try a personal account.'
+        }
+      >
+        <Group ariaLabel="Gemini">
+          {gemini ? (
+            <>
+              <Row
+                title="Gemini"
+                subtitle="Key saved on this device"
+                value={<SettingsStatus tone="ok">Connected</SettingsStatus>}
+              />
+              <Row
+                title="Remove Gemini key"
+                tone="destructive"
                 onClick={() =>
                   void setKey('gemini')
                     .then(() => setGemini(false))
@@ -152,18 +211,15 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
                       setError('Could not remove the key from this device.'),
                     )
                 }
-              >
-                Remove Gemini key
-              </Button>
-            </div>
-          </Group>
-        ) : (
-          <Group>
-            <div className="practice-content">
-              <ol>
+              />
+            </>
+          ) : (
+            <div className="settings-card-body">
+              <ol className="settings-steps">
                 <li>
                   Open{' '}
                   <a
+                    className="settings-link"
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
                     rel="noreferrer"
@@ -175,9 +231,10 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
                 <li>Copy your key, or choose Create API key.</li>
                 <li>Come back and paste it here.</li>
               </ol>
-              <label>
-                Gemini API key
+              <label className="settings-field">
+                <span className="settings-field-label">Gemini API key</span>
                 <input
+                  className="settings-input"
                   type="password"
                   autoComplete="off"
                   value={key}
@@ -190,38 +247,43 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
                   }}
                 />
               </label>
-              <Button
-                variant="primary"
-                disabled={busy || !key.trim()}
-                onClick={() => void validate()}
-              >
-                {busy ? 'Checking…' : 'Validate key'}
-              </Button>
-              <p className="row-sub">
-                School and Workspace accounts may be blocked. Try a personal
-                account.
-              </p>
+              <div className="settings-inline-actions">
+                <Button
+                  variant="primary"
+                  disabled={busy || !key.trim()}
+                  onClick={() => void validate()}
+                >
+                  {busy ? 'Checking…' : 'Validate key'}
+                </Button>
+              </div>
             </div>
-          </Group>
-        )}
-      </section>
-      <label>
-        Provider
-        <select
-          aria-label="Provider"
-          value={settings.provider}
-          onChange={(e) =>
-            void save({
-              provider: e.target.value as AiSettings['provider'],
-              models: {},
-            })
-          }
-        >
-          <option value="auto">Automatic (OpenRouter, else Gemini)</option>
-          <option value="openrouter">OpenRouter</option>
-          <option value="gemini">Gemini</option>
-        </select>
-      </label>
+          )}
+        </Group>
+      </SettingsSection>
+
+      <SettingsSection title="Provider">
+        <Group overflowVisible ariaLabel="Provider">
+          <Row
+            title="Provider"
+            subtitle={
+              settings.provider === 'auto'
+                ? active
+                  ? `Using ${providerName(active)}`
+                  : 'OpenRouter when connected, else Gemini'
+                : undefined
+            }
+            trailing={
+              <Select
+                ariaLabel="Provider"
+                options={PROVIDER_OPTIONS}
+                value={settings.provider}
+                onChange={(provider) => void save({ provider, models: {} })}
+              />
+            }
+          />
+        </Group>
+      </SettingsSection>
+
       {active && (
         <ModelSettings
           key={active}
@@ -230,17 +292,27 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
           save={save}
         />
       )}
+
       <EmbeddingSettings
         subjects={subjects}
         enabled={Boolean(settings.embeddings)}
         available={settings.enabled && gemini}
         onChange={(embeddings) => save({ embeddings })}
       />
-      {error && <p role="alert">{error}</p>}
-      <p className="row-sub">
+
+      {error && (
+        <SectionFooter className="section-footer-error">
+          <span role="alert">{error}</span>
+        </SectionFooter>
+      )}
+
+      <SectionFooter>
         Deck generation stays with the{' '}
-        <a href="#/import">Import with your AI</a> prompt.
-      </p>
-    </div>
+        <a href="#/import" className="settings-link">
+          Import with your AI
+        </a>{' '}
+        prompt.
+      </SectionFooter>
+    </SettingsPage>
   );
 }

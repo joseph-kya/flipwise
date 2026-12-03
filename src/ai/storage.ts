@@ -11,12 +11,14 @@ export interface AiSettings {
   /** One-time fixes already applied to these settings. */
   migrated?: string[];
 }
+const liteReset = 'lite-to-automatic';
+const providerAuto = 'provider-to-auto';
 export const defaultSettings: AiSettings = {
   enabled: false,
   provider: 'auto',
   models: {},
-  // New settings start migrated, so a Lite pick made on a fresh install is never reset.
-  migrated: ['lite-to-automatic'],
+  // New settings start migrated, so explicit picks made on a fresh install are never reset.
+  migrated: [liteReset, providerAuto],
 };
 /** Separate device-only database. Never enters deck, settings-sync or review payloads. */
 export async function database(): Promise<IDBDatabase> {
@@ -63,29 +65,74 @@ export const getKey = (provider: Provider) =>
 export const setKey = (provider: Provider, key?: string) =>
   writeLocal(`key:${provider}`, key);
 /**
+ * Pure provider resolution given which providers have keys saved on this device.
+ * Automatic prefers OpenRouter, then Gemini. An explicit pick is kept whenever its key is there;
+ * only a pick with no key falls through to the one that is connected.
+ */
+export function resolveProviderChoice(
+  choice: ProviderChoice,
+  connected: Record<Provider, boolean>,
+): Provider | null {
+  const order: Provider[] =
+    choice === 'gemini' ? ['gemini', 'openrouter'] : ['openrouter', 'gemini'];
+  return order.find((provider) => connected[provider]) ?? null;
+}
+
+/**
  * The provider requests go to. Automatic prefers OpenRouter, then Gemini. An explicit pick is kept
  * whenever its key is there; only a pick with no key falls through to the one that is connected.
  */
 export async function resolveProvider(choice: ProviderChoice): Promise<Provider> {
   const order: Provider[] =
     choice === 'gemini' ? ['gemini', 'openrouter'] : ['openrouter', 'gemini'];
-  for (const provider of order) if (await getKey(provider)) return provider;
-  return order[0];
+  const [hasOpenRouter, hasGemini] = await Promise.all([
+    getKey('openrouter').then(Boolean),
+    getKey('gemini').then(Boolean),
+  ]);
+  return (
+    resolveProviderChoice(choice, {
+      openrouter: hasOpenRouter,
+      gemini: hasGemini,
+    }) ?? order[0]
+  );
 }
 /**
- * Lite used to be the automatic pick, and a Lite id could end up saved without the student ever
- * choosing it. Once, reset a saved Flash-Lite choice to Automatic; a Lite pick made after this
- * migration is respected.
+ * One-time migrations on stored AI settings:
+ * 1. `lite-to-automatic`: Lite used to be the automatic pick, and a Lite id could end up saved
+ *    without the student ever choosing it. Reset once; a later explicit Lite pick is respected.
+ * 2. `provider-to-auto`: Before 'auto' existed, defaultSettings had `provider: 'gemini'`, so
+ *    toggling AI on or changing any setting persisted `provider: 'gemini'` implicitly. Reset once
+ *    to 'auto' so connecting OpenRouter actually uses OpenRouter; a later explicit Gemini pick is
+ *    respected.
  */
-const liteReset = 'lite-to-automatic';
 export async function getAiSettings(): Promise<AiSettings> {
   const stored = await readLocal<AiSettings>('settings');
-  const settings: AiSettings = { ...defaultSettings, ...stored };
-  if (!stored || stored.migrated?.includes(liteReset)) return settings;
-  const models = Object.fromEntries(
-    Object.entries(settings.models ?? {}).filter(([, id]) => !/flash-lite/.test(id ?? '')),
-  ) as AiSettings['models'];
-  const migrated = { ...settings, models, migrated: [...(stored.migrated ?? []), liteReset] };
+  if (!stored) return { ...defaultSettings };
+  let settings: AiSettings = { ...defaultSettings, ...stored };
+  const applied = new Set(stored.migrated ?? []);
+  let changed = false;
+
+  if (!applied.has(liteReset)) {
+    const models = Object.fromEntries(
+      Object.entries(settings.models ?? {}).filter(
+        ([, id]) => !/flash-lite/.test(id ?? ''),
+      ),
+    ) as AiSettings['models'];
+    settings = { ...settings, models };
+    applied.add(liteReset);
+    changed = true;
+  }
+
+  if (!applied.has(providerAuto)) {
+    if (settings.provider === 'gemini') {
+      settings = { ...settings, provider: 'auto' };
+    }
+    applied.add(providerAuto);
+    changed = true;
+  }
+
+  if (!changed) return settings;
+  const migrated: AiSettings = { ...settings, migrated: [...applied] };
   await writeLocal('settings', migrated);
   return migrated;
 }

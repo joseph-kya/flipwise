@@ -3830,4 +3830,223 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
   }
 }
 
+/* ---------- Unified Settings design system (root + all subpages) ---------- */
+.settings-page {
+  --radius-md: 24px;
+  --settings-title-size: var(--text-sm);
+  --settings-secondary-size: 0.75rem;
+  width: 100%;
+  gap: var(--spacing-5);
+}
+:root[data-text-size="sm"] .settings-page {
+  --settings-secondary-size: 0.6875rem;
+}
+:root[data-text-size="lg"] .settings-page {
+  --settings-secondary-size: 0.8125rem;
+}
+.settings-page .page-header-wrap {
+  padding-inline: var(--spacing-4);
+}
+.settings-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-5);
+}
+.settings-section-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+.settings-section-title {
+  margin: 0;
+  padding: 0 var(--spacing-4) 7px;
+  font-size: var(--settings-secondary-size);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--label-secondary);
+}
+.settings-page .section-footer {
+  padding: 7px var(--spacing-4) 0;
+  font-size: var(--settings-secondary-size);
+  line-height: 1.45;
+  color: var(--label-secondary);
+}
+.settings-page .section-footer-error {
+  color: var(--sem-red);
+}
+.settings-page .group-row {
+  min-height: 52px;
+  padding: var(--spacing-3) var(--spacing-4);
+}
+.settings-page .row-title {
+  font-size: var(--settings-title-size);
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.settings-page .row-tone-accent .row-title,
+.settings-page .row-tone-destructive .row-title {
+  font-weight: 500;
+}
+.settings-page .row-sub {
+  font-size: var(--settings-secondary-size);
+  line-height: 1.4;
+}
+.settings-page .row-value {
+  font-size: var(--settings-title-size);
+}
+.settings-page .pace-value {
+  font-size: var(--settings-title-size);
+  font-weight: 500;
+}
+.settings-page .preview-group {
+  --outer-radius: var(--radius-md);
+}
+.settings-page .disclosure-summary {
+  padding: 0 var(--spacing-4);
+  font-size: var(--settings-secondary-size);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--label-secondary);
+}
+
+/* Select rows inside Settings: keep title visible, ellipsize long model names, lift open menu */
+.settings-page .group:has(.ui-select.is-open) {
+  position: relative;
+  z-index: 25;
+}
+.settings-page .group-row:has(.ui-select) .row-main {
+  flex: 1 0 auto;
+}
+.settings-page .group-row:has(.ui-select) .row-trailing {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 68%;
+}
+.settings-page .group-row .ui-select {
+  min-width: 0;
+  max-width: 100%;
+}
+.settings-page .group-row .ui-select-trigger-row {
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--settings-title-size);
+  font-weight: 400;
+}
+
+/* Aligned status indicator (dot + label) */
+.settings-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--settings-title-size);
+  color: var(--label-secondary);
+  white-space: nowrap;
+}
+.settings-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-circle);
+  flex-shrink: 0;
+}
+.settings-status-ok .settings-status-dot { background: var(--sem-green-dot); }
+.settings-status-warn .settings-status-dot { background: var(--sem-orange-dot); }
+.settings-status-error .settings-status-dot { background: var(--sem-red-dot); }
+.settings-status-muted .settings-status-dot { background: var(--label-tertiary); }
+
+/* Structured card body inside a Settings <Group> (API key setup, search index progress) */
+.settings-card-body {
+  padding: 14px var(--spacing-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+.settings-steps {
+  margin: 0;
+  padding-inline-start: 1.25em;
+  list-style: decimal;
+  font-size: var(--settings-secondary-size);
+  line-height: 1.5;
+  color: var(--label-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-field-label {
+  font-size: var(--settings-secondary-size);
+  font-weight: 500;
+  color: var(--label-secondary);
+}
+.settings-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--separator);
+  background: var(--surface-subtle);
+  color: var(--label);
+  font: inherit;
+  font-size: var(--settings-title-size);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.settings-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.settings-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.settings-page .btn-primary {
+  padding: 0 var(--spacing-4);
+}
+.settings-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.settings-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+.settings-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--fill);
+  overflow: hidden;
+}
+.settings-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-base) var(--ease-out);
+}
+.settings-status-note {
+  margin: 0;
+}
+:root[data-motion="reduced"] .settings-progress-fill {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-progress-fill {
+    transition: none;
+  }
+}
+
+
 
