@@ -3,7 +3,7 @@ import type { Subject } from '../demoSubjects';
 import { plural } from '../plural';
 import type { AppearanceSettings } from '../settings';
 import { PRESET_LABEL, parseDay, resolveCourse } from '../studyOptions';
-import { ChevronRight, Group, Row, SectionFooter, SectionHeader, Segmented, Slider, SubjectTile, Switch } from '../ui';
+import { ChevronRight, Group, Row, SectionFooter, Segmented, Slider, SubjectTile, Switch } from '../ui';
 
 const RETENTION_OPTIONS = [
   { value: '0.85', label: '85%' },
@@ -78,7 +78,6 @@ export function StudySettingsSection({
 
   return (
     <section aria-label="Study" className="settings-section">
-      <SectionHeader title="Study" />
       <div className="settings-group-stack">
         <Group ariaLabel="Scheduling preferences">
           <Row

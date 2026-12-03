@@ -45,6 +45,7 @@ export const ALIASES: ReadonlyArray<readonly [RegExp, (m: RegExpMatchArray) => s
   [/^#\/import\/?$/, () => '#/add'],
   [/^#\/ai-guide\/?$/, () => '#/add/advanced'],
   [/^#\/how-it-works\/?$/, () => '#/intro'],
+  [/^#\/settings\/(?!(?:account|appearance|study|data|about)$).+$/, () => '#/settings'],
 ];
 
 const LABELS: Record<string, string> = {
@@ -52,6 +53,8 @@ const LABELS: Record<string, string> = {
   '#/subjects': 'Subjects',
   '#/settings': 'Settings',
   '#/add': 'Add cards',
+  '#/settings/data': 'Data',
+  '#/settings/about': 'About',
 };
 
 const label = (href: string) => LABELS[href] ?? 'Back';
@@ -108,13 +111,13 @@ export function resolve(hash: string): Route {
     case 'insights':
       return route('insights', 'progress');
     case 'intro':
-      return route('intro', null, fixed('#/settings'));
+      return route('intro', 'settings', fromPrev(['#/settings/about', '#/add'], '#/settings/about'));
     case 'add':
       // #/add/ai is #/add with the "Import with your AI" sheet opened on arrival.
       if (params[0] === 'advanced') return route('addAdvanced', 'subjects', fixed('#/add'));
-      return route('add', 'subjects', fromPrev(['#/subjects', '#/settings'], '#/subjects'));
+      return route('add', 'subjects', fromPrev(['#/subjects', '#/settings/data'], '#/subjects'));
     case 'settings':
-      return route('settings', 'settings', none, root);
+      return root ? route('settings', 'settings', none, true) : route('settings', 'settings', fixed('#/settings'));
     default:
       return route('notFound', null);
   }

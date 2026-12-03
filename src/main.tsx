@@ -90,7 +90,7 @@ const loadStudyOptionsSheet = () => import('./study/StudyOptionsSheet');
 const loadCalendarPage = () => import('./calendar/CalendarPage');
 const loadInsightsRoute = () => import('./insights/InsightsRoute');
 const loadCatchupPage = () => import('./CatchupPage');
-const loadAppearancePage = () => import('./AppearancePage');
+const loadSettingsScreen = () => import('./settingsPages');
 const loadImportPage = () => import('./anki/ImportPage');
 const loadAiGuidePage = () => import('./AiGuidePage');
 const loadAiImportSheet = () => import('./ai-import/AiImportSheet');
@@ -133,7 +133,7 @@ const StudyOptionsSheet = preloadableLazy(() => loadStudyOptionsSheet().then((m)
 const CalendarPage = preloadableLazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
 const InsightsRoute = preloadableLazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
 const CatchupPage = preloadableLazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
-const AppearancePage = preloadableLazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
+const SettingsScreen = preloadableLazy(() => loadSettingsScreen().then((m) => ({ default: m.SettingsScreen })));
 const ImportPage = preloadableLazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
 const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
 const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ default: m.AiImportSheet })));
@@ -461,7 +461,7 @@ export function App() {
       void StudySession.preload();
       void CalendarPage.preload();
       void InsightsRoute.preload();
-      void AppearancePage.preload();
+      void SettingsScreen.preload();
       void StudyOptionsSheet.preload();
     };
     if (typeof window.requestIdleCallback === 'function') {
@@ -688,8 +688,8 @@ export function App() {
   );
 
   const demoReviewCount = useMemo(
-    () => (parts[0] === 'settings' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
-    [parts[0], log],
+    () => (route.screen === 'settings' && route.params[0] === 'data' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
+    [route, log],
   );
 
   const clearDemoHistory = async () => {
@@ -1136,8 +1136,8 @@ export function App() {
         ) : parts[0] === 'intro' ? (
           <div className="section-stack">
             <PageHeader
-              backHref="#/settings"
-              backLabel="Settings"
+              backHref={back?.href}
+              backLabel={back?.label}
               title="Intro walkthrough"
             />
             <Suspense fallback={<div className="section-stack" />}>
@@ -1158,9 +1158,10 @@ export function App() {
               back={back ?? undefined}
             />
           </Suspense>
-        ) : parts[0] === 'settings' ? (
+        ) : route.screen === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
-            <AppearancePage
+            <SettingsScreen
+              area={route.params[0]}
               settings={settings}
               effectiveMotion={effectiveMotion}
               osReducedMotion={osReducedMotion}
@@ -1177,9 +1178,6 @@ export function App() {
               }
               showDemo={showDemo}
               onShowDemo={setShowDemo}
-              onShowWelcome={() => {
-                if (location.hash !== '#/intro') location.hash = '#/intro';
-              }}
               demoReviewCount={demoReviewCount}
               onClearDemoHistory={() => void clearDemoHistory()}
               account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}

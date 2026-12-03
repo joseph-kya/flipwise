@@ -6,7 +6,6 @@ import {
   NavRow,
   Row,
   SectionFooter,
-  SectionHeader,
   Select,
   Switch,
   type SelectOption,
@@ -84,8 +83,6 @@ export function DataSettings({
 
   return (
     <section aria-label="Data" className="settings-section">
-      <SectionHeader title="Data" />
-
       <div className="settings-group-stack">
         <Group ariaLabel="Add cards">
           <NavRow

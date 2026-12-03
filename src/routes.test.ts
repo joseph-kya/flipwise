@@ -7,6 +7,11 @@ describe('routes', () => {
     expect(canonicalize('#/import')).toBe('#/add');
     expect(canonicalize('#/import/')).toBe('#/add');
     expect(canonicalize('#/ai-guide')).toBe('#/add/advanced');
+    expect(canonicalize('#/settings/nope')).toBe('#/settings');
+    expect(canonicalize('#/settings/study/extra')).toBe('#/settings');
+    for (const area of ['account', 'appearance', 'study', 'data', 'about']) {
+      expect(canonicalize(`#/settings/${area}`)).toBe(`#/settings/${area}`);
+    }
     for (const hash of ['#/', '#/subjects', '#/intro', '#/settings', '#/study/global/all', '#/notes/a/b#h']) {
       expect(canonicalize(hash)).toBe(hash);
       expect(canonicalize(canonicalize(hash))).toBe(canonicalize(hash));
@@ -33,6 +38,8 @@ describe('routes', () => {
     expect(resolve('#/notes')).toMatchObject({ screen: 'notes', tab: 'notes', isTabRoot: true });
     expect(resolve('#/notes/analysis-1/l01')).toMatchObject({ screen: 'notes', isTabRoot: false });
     expect(resolve('#/settings')).toMatchObject({ screen: 'settings', tab: 'settings', isTabRoot: true });
+    expect(resolve('#/settings/appearance')).toMatchObject({ screen: 'settings', tab: 'settings', isTabRoot: false, params: ['appearance'] });
+    expect(resolve('#/intro')).toMatchObject({ screen: 'intro', tab: 'settings' });
     expect(resolve('#/add')).toMatchObject({ screen: 'add', tab: 'subjects' });
     expect(resolve('#/add/ai')).toMatchObject({ screen: 'add', tab: 'subjects', params: ['ai'] });
     expect(resolve('#/import')).toMatchObject({ screen: 'add', canonical: '#/add' });
@@ -43,7 +50,12 @@ describe('routes', () => {
   it('gives each screen its back link, including the ones that depend on where we came from', () => {
     expect(resolve('#/').parent(null)).toBeNull();
     expect(resolve('#/subjects/x').parent(null)).toEqual({ href: '#/subjects', label: 'Subjects' });
-    expect(resolve('#/add').parent('#/settings')).toEqual({ href: '#/settings', label: 'Settings' });
+    expect(resolve('#/add').parent('#/settings/data')).toEqual({ href: '#/settings/data', label: 'Data' });
+    expect(resolve('#/add').parent('#/settings')).toEqual({ href: '#/subjects', label: 'Subjects' });
+    expect(resolve('#/settings/study').parent(null)).toEqual({ href: '#/settings', label: 'Settings' });
+    expect(resolve('#/settings').parent(null)).toBeNull();
+    expect(resolve('#/intro').parent('#/add')).toEqual({ href: '#/add', label: 'Add cards' });
+    expect(resolve('#/intro').parent(null)).toEqual({ href: '#/settings/about', label: 'About' });
     expect(resolve('#/add').parent('#/subjects')).toEqual({ href: '#/subjects', label: 'Subjects' });
     expect(resolve('#/add').parent('#/notes')).toEqual({ href: '#/subjects', label: 'Subjects' });
     expect(resolve('#/add').parent(null)).toEqual({ href: '#/subjects', label: 'Subjects' });
