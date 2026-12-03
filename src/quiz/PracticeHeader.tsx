@@ -12,6 +12,7 @@ export function PracticeHeader({
   subtitle,
   backHref,
   backLabel,
+  topTrailing,
   children,
   plain = false,
 }: {
@@ -19,17 +20,27 @@ export function PracticeHeader({
   subtitle?: ReactNode;
   backHref?: string;
   backLabel?: string;
+  topTrailing?: ReactNode;
   children?: ReactNode;
   /** On screens with the full-page gradient (PracticeBackdrop) the hero draws no gradient of its own. */
   plain?: boolean;
 }) {
+  const backLink =
+    backHref && backLabel ? (
+      <a className="back-link" href={backHref}>
+        <ChevronLeft />
+        {backLabel}
+      </a>
+    ) : null;
   return (
     <header className={`practice-header${plain ? ' is-plain' : ''}`}>
-      {backHref && backLabel && (
-        <a className="back-link" href={backHref}>
-          <ChevronLeft />
-          {backLabel}
-        </a>
+      {topTrailing ? (
+        <div className="practice-header-bar">
+          {backLink}
+          {topTrailing}
+        </div>
+      ) : (
+        backLink
       )}
       <div className="practice-hero">
         {!plain && <Ambient scrim={0.9} scrimPx={900} />}
