@@ -1,3 +1,4 @@
+import { ModelSettings } from './ModelSettings';
 import { useEffect, useState } from 'react';
 import { Button, Group, PageHeader, Switch } from '../ui';
 import { Ambient } from '../gradient/Ambient';
@@ -222,6 +223,13 @@ export function PowerUpPage() {
           <option value="openrouter">OpenRouter</option>
         </select>
       </label>
+      {(settings.provider === 'gemini' ? gemini : router) && (
+        <ModelSettings
+          key={settings.provider}
+          settings={settings}
+          save={save}
+        />
+      )}
       {error && <p role="alert">{error}</p>}
       <p className="row-sub">
         Deck generation stays with the{' '}
