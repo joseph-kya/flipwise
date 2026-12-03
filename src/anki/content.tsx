@@ -180,6 +180,10 @@ export function CardContent({
     card.source && side === "back" && !parsedVault?.isSemesterVault
       ? sourceUrl(card.source)
       : undefined;
+  const plainSource =
+    card.source && side === "back" && !parsedVault?.isSemesterVault && !url
+      ? card.source.trim()
+      : "";
   return (
     <>
       {card.format === "anki" ? (
@@ -211,18 +215,18 @@ export function CardContent({
         </a>
       ) : noteSource?.kind === "plain" ? (
         <span className="source-plain">{noteSource.text}</span>
-      ) : (
-        url && (
-          <a
-            className="source-link"
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open source
-          </a>
-        )
-      )}
+      ) : url ? (
+        <a
+          className="source-link"
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open source
+        </a>
+      ) : plainSource ? (
+        <span className="source-plain">{plainSource}</span>
+      ) : null}
     </>
   );
 }
