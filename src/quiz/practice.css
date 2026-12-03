@@ -343,13 +343,6 @@
   scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-radius: var(--radius-tile-lg, 20px);
-  border-top: 3px solid var(--separator);
-}
-.practice-reveal.is-correct {
-  border-top-color: var(--sem-green-dot);
-}
-.practice-reveal.is-wrong {
-  border-top-color: var(--sem-red-dot);
 }
 .reveal-title {
   margin: 0;
@@ -372,9 +365,6 @@
 .reveal-answer {
   font-size: var(--text-base);
   line-height: 1.45;
-}
-.reveal-compare {
-  border-top-color: var(--accent);
 }
 .practice-field > span {
   font-size: var(--text-xs);
