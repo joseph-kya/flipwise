@@ -76,6 +76,8 @@
 }
 .ambient-canvas.is-ready { opacity: 1; }
 :root[data-gradient="off"] .ambient { display: none; }
+/* Allow vertical page scroll while letting horizontal/diagonal touches flow the gradient. */
+:root[data-gradient="on"] :has(> .ambient) { touch-action: pan-y; }
 
 /* Band: colour at the top of a sheet that melts into the sheet. */
 .ambient[data-variant="band"] {

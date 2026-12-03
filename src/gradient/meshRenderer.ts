@@ -3,8 +3,10 @@
  *
  * Each <Ambient> gets a small 2D canvas. A single offscreen WebGL canvas runs the shader once
  * per visible surface (at that surface's size and settings) and copies the result into its 2D
- * canvas, all from one rAF loop capped at 30 fps. Surfaces render at half CSS resolution: the
- * field is soft, so the upscale is invisible. Grain and streaks are static CSS on top.
+ * canvas, all from one rAF loop capped at 30 fps while drifting and raised to 60 fps only on
+ * surfaces actively responding to touch/pointer input (and during their ~1.2s ease-out).
+ * Surfaces render at half CSS resolution: the field is soft, so the upscale is invisible.
+ * Grain and streaks are static CSS on top.
  */
 export interface MeshHandle {
   setAnimate(animate: boolean): void;
@@ -13,8 +15,17 @@ export interface MeshHandle {
 
 const SCALE = 0.5; // canvas px per CSS px
 const MAX_W = 480;
-const FRAME_MS = 1000 / 30;
+const FRAME_MS_IDLE = 1000 / 30;
+const FRAME_MS_ACTIVE = 14.5; // ~60fps without skipping frames on 60Hz screens
 const SPEED = 1.1; // shader seconds per real second (~2x faster drift, full drift ~10s)
+const MAX_FLOW = 1.4;
+const MAX_HOVER_FLOW = 0.55;
+const RIPPLE_DURATION_SEC = 1.05;
+const SPRING_K = 14.0;
+const SPRING_C = 6.58; // damping ratio ~0.88 -> ~1.25s organic settle
+
+const INTERACTIVE_SEL =
+  'a, button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="switch"], [role="radio"], [role="tab"], [role="slider"], [contenteditable="true"]';
 
 const VERT = `attribute vec2 a;varying vec2 vUv;void main(){vUv=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
 
@@ -26,6 +37,12 @@ uniform float uTime;
 uniform float uScrim;
 uniform float uEnd;       // fraction of the width that carries text
 uniform float uIntensity; // 1 bold, < 1 subtle
+uniform vec2 uPtr;        // pointer position in UV [0..1]
+uniform vec2 uFlow;       // directional drag/swirl vector
+uniform float uTouch;     // interaction presence [0..1]
+uniform float uSwirl;     // 1 animated, 0 still (static subtle highlight only)
+uniform vec2 uRipplePos;  // tap ripple center in UV [0..1]
+uniform float uRipple;    // tap ripple progress 0 (off) .. 1 (done)
 uniform vec3 uC0, uC1, uC2, uC3, uC4;
 
 vec3 ramp(float v) {
@@ -40,8 +57,39 @@ void main() {
   vec2 p = vec2(uv.x * asp, uv.y);
   float t = uTime;
 
+  // Interactive fluid field: finger pushes and swirls domain coordinates like liquid.
+  vec2 d = vec2((uv.x - uPtr.x) * asp, uv.y - uPtr.y);
+  float r2 = dot(d, d);
+  float influence = exp(-r2 * 4.2) * uTouch;
+  float core = exp(-r2 * 13.0) * uTouch;
+
+  vec2 ptrWarp = vec2(0.0);
+  float bloom = 0.0;
+  if (uSwirl > 0.5) {
+    float spd = length(uFlow);
+    float ang = 0.42 * core + 1.05 * influence * clamp(spd * 1.15, 0.0, 1.8);
+    float cs = cos(ang);
+    float sn = sin(ang);
+    vec2 rotD = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) - d;
+    ptrWarp = -uFlow * (0.90 * influence + 0.35 * core) + rotD * 0.90;
+    bloom = core * 0.14;
+
+    if (uRipple > 0.001) {
+      vec2 rd = vec2((uv.x - uRipplePos.x) * asp, uv.y - uRipplePos.y);
+      float rDist = length(rd);
+      float ringR = uRipple * 1.1;
+      float fade = (1.0 - uRipple) * (1.0 - uRipple);
+      float wave = exp(-pow((rDist - ringR) * 7.0, 2.0)) * fade;
+      ptrWarp -= (rd / (rDist + 0.001)) * (wave * 0.26);
+      bloom += wave * 0.26;
+    }
+  } else {
+    // Still / reduced motion: no swirl, at most a faint static highlight on press.
+    bloom = core * 0.08;
+  }
+
   // Domain warp: three octaves of sines give the liquid S-curves.
-  vec2 q = p;
+  vec2 q = p + ptrWarp;
   q += 0.30 * vec2(sin(q.y * 2.1 + t * 0.31), cos(q.x * 1.7 - t * 0.23));
   q += 0.20 * vec2(sin(q.y * 3.3 - t * 0.27 + 1.7), cos(q.x * 2.9 + t * 0.19 + 0.4));
   q += 0.10 * vec2(sin(q.y * 5.1 + t * 0.37), cos(q.x * 4.3 - t * 0.29));
@@ -49,7 +97,8 @@ void main() {
   // Dark on the left, flowing to the light colour on the right, with wavy band edges.
   // On narrow surfaces the colour starts after the text zone.
   float shift = max(0.0, uEnd - 0.42);
-  float v = (uv.x - shift) / (1.0 - shift) * 1.02 - 0.06
+  float ux = uv.x + ptrWarp.x * (0.55 / max(asp, 1.0));
+  float v = (ux - shift) / (1.0 - shift) * 1.02 - 0.06
     + 0.20 * sin(q.y * 2.6 + q.x * 0.8 + t * 0.25)
     + 0.10 * sin((q.x + q.y) * 3.1 - t * 0.20);
   vec3 col = ramp(v);
@@ -61,6 +110,9 @@ void main() {
   // Deep pockets drifting through the field.
   float pocket = smoothstep(0.35, 0.95, (0.5 + 0.5 * sin(q.x * 3.3 + t * 0.17)) * (0.5 + 0.5 * sin(q.y * 2.7 - t * 0.13 + 2.0)));
   col = mix(col, uC4, pocket * 0.55);
+
+  // Soft luminous touch / tap bloom.
+  col = mix(col, uC3, clamp(bloom, 0.0, 0.35));
 
   // Subtle: the same field, pulled back towards the palette's deep tone.
   vec3 deep = mix(uC0, uC1, 0.35);
@@ -74,14 +126,303 @@ void main() {
 
 type Vec3 = [number, number, number];
 
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
 function parseColor(raw: string): Vec3 {
   const s = raw.trim().replace('#', '');
   if (/^[0-9a-f]{6}$/i.test(s)) return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16) / 255) as Vec3;
   return [0, 0, 0];
 }
 
+export interface InteractionState {
+  px: number;
+  py: number;
+  flowX: number;
+  flowY: number;
+  flowVx: number;
+  flowVy: number;
+  releaseVx: number;
+  releaseVy: number;
+  touch: number;
+  touchTarget: number;
+  rippleX: number;
+  rippleY: number;
+  ripple: number;
+  active: boolean;
+  hovering: boolean;
+  pointerId: number | null;
+  lastMoveAt: number;
+  stillHighlight: number;
+}
+
+export function createInteractionState(): InteractionState {
+  return {
+    px: 0.5,
+    py: 0.5,
+    flowX: 0,
+    flowY: 0,
+    flowVx: 0,
+    flowVy: 0,
+    releaseVx: 0,
+    releaseVy: 0,
+    touch: 0,
+    touchTarget: 0,
+    rippleX: 0.5,
+    rippleY: 0.5,
+    ripple: 0,
+    active: false,
+    hovering: false,
+    pointerId: null,
+    lastMoveAt: 0,
+    stillHighlight: 0,
+  };
+}
+
+export function resetInteractionState(st: InteractionState): void {
+  st.flowX = 0;
+  st.flowY = 0;
+  st.flowVx = 0;
+  st.flowVy = 0;
+  st.releaseVx = 0;
+  st.releaseVy = 0;
+  st.touch = 0;
+  st.touchTarget = 0;
+  st.ripple = 0;
+  st.active = false;
+  st.hovering = false;
+  st.pointerId = null;
+  st.stillHighlight = 0;
+}
+
+export function isInteractionActive(st: InteractionState): boolean {
+  return (
+    st.active ||
+    st.hovering ||
+    st.touch > 0.008 ||
+    Math.hypot(st.flowX, st.flowY) > 0.006 ||
+    Math.hypot(st.flowVx, st.flowVy) > 0.01 ||
+    st.ripple > 0
+  );
+}
+
+/** True only while pointer is active or easing out — keeps idle/parked hover at 30fps. */
+export function needsFastFrame(st: InteractionState): boolean {
+  if (st.active || st.ripple > 0) return true;
+  if (Math.abs(st.touch - st.touchTarget) > 0.008) return true;
+  if (Math.hypot(st.flowX, st.flowY) > 0.006 || Math.hypot(st.flowVx, st.flowVy) > 0.01) return true;
+  return false;
+}
+
+export function applyPointerDown(
+  st: InteractionState,
+  u: number,
+  v: number,
+  pointerId: number,
+  now: number,
+  animate: boolean,
+): boolean {
+  if (st.pointerId !== null && st.pointerId !== pointerId) return false;
+  st.px = u;
+  st.py = v;
+  st.pointerId = pointerId;
+  st.active = true;
+  st.hovering = false;
+  st.lastMoveAt = now;
+  if (!animate) {
+    st.stillHighlight = 1;
+    st.touch = 0;
+    st.touchTarget = 0;
+    st.flowX = 0;
+    st.flowY = 0;
+    st.flowVx = 0;
+    st.flowVy = 0;
+    st.ripple = 0;
+    return true;
+  }
+  st.stillHighlight = 0;
+  st.touchTarget = 1;
+  st.touch = Math.max(st.touch, 0.65);
+  st.flowVx = 0;
+  st.flowVy = 0;
+  st.releaseVx = 0;
+  st.releaseVy = 0;
+  st.rippleX = u;
+  st.rippleY = v;
+  st.ripple = 0.001;
+  return true;
+}
+
+export function applyPointerMove(
+  st: InteractionState,
+  u: number,
+  v: number,
+  asp: number,
+  pointerId: number,
+  pointerType: string,
+  buttons: number,
+  now: number,
+  animate: boolean,
+): boolean {
+  if (!animate) return false;
+  if (st.active && st.pointerId === pointerId) {
+    const dt = clamp((now - st.lastMoveAt) / 1000, 0.004, 0.1);
+    const du = (u - st.px) * asp;
+    const dv = v - st.py;
+    st.px = u;
+    st.py = v;
+    st.lastMoveAt = now;
+    st.touchTarget = 1;
+    st.touch = Math.max(st.touch, 0.85);
+    const nx = st.flowX + du * 1.45;
+    const ny = st.flowY + dv * 1.45;
+    const mag = Math.hypot(nx, ny);
+    if (mag > MAX_FLOW) {
+      const k = MAX_FLOW / mag;
+      st.flowX = nx * k;
+      st.flowY = ny * k;
+    } else {
+      st.flowX = nx;
+      st.flowY = ny;
+    }
+    const instVx = clamp(du / dt, -5, 5);
+    const instVy = clamp(dv / dt, -5, 5);
+    st.releaseVx = st.releaseVx * 0.45 + instVx * 0.55;
+    st.releaseVy = st.releaseVy * 0.45 + instVy * 0.55;
+    return true;
+  }
+  if (!st.active && st.pointerId === null && pointerType === 'mouse' && buttons === 0) {
+    if (!st.hovering) {
+      st.px = u;
+      st.py = v;
+      st.hovering = true;
+      st.lastMoveAt = now;
+      st.touchTarget = 0.34;
+      st.touch = Math.max(st.touch, 0.12);
+      return true;
+    }
+    const du = (u - st.px) * asp;
+    const dv = v - st.py;
+    st.px = u;
+    st.py = v;
+    st.lastMoveAt = now;
+    st.touchTarget = 0.34;
+    const nx = st.flowX + du * 0.55;
+    const ny = st.flowY + dv * 0.55;
+    const mag = Math.hypot(nx, ny);
+    if (mag > MAX_HOVER_FLOW) {
+      const k = MAX_HOVER_FLOW / mag;
+      st.flowX = nx * k;
+      st.flowY = ny * k;
+    } else {
+      st.flowX = nx;
+      st.flowY = ny;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function applyPointerUp(
+  st: InteractionState,
+  pointerId: number,
+  animate: boolean,
+  isCancel = false,
+): boolean {
+  if (st.pointerId !== pointerId) return false;
+  st.pointerId = null;
+  st.active = false;
+  if (!animate) {
+    st.stillHighlight = 0;
+    return true;
+  }
+  st.touchTarget = 0;
+  if (!isCancel) {
+    st.flowVx = clamp(st.releaseVx * 0.22, -1.6, 1.6);
+    st.flowVy = clamp(st.releaseVy * 0.22, -1.6, 1.6);
+  }
+  st.releaseVx = 0;
+  st.releaseVy = 0;
+  return true;
+}
+
+export function applyPointerLeave(st: InteractionState, animate: boolean): boolean {
+  if (st.active) return false;
+  if (!animate) {
+    if (!st.stillHighlight) return false;
+    st.stillHighlight = 0;
+    return true;
+  }
+  if (!st.hovering) return false;
+  st.hovering = false;
+  st.touchTarget = 0;
+  return true;
+}
+
+export function stepInteraction(st: InteractionState, dtSec: number): boolean {
+  const dt = clamp(dtSec, 0, 0.05);
+  if (st.touchTarget > st.touch) {
+    st.touch += (st.touchTarget - st.touch) * (1 - Math.exp(-dt * 24));
+  } else {
+    st.touch += (st.touchTarget - st.touch) * (1 - Math.exp(-dt * 3.35));
+  }
+
+  if (st.active) {
+    const damp = Math.exp(-dt * 1.9);
+    st.flowX *= damp;
+    st.flowY *= damp;
+    const velDamp = Math.exp(-dt * 12);
+    st.releaseVx *= velDamp;
+    st.releaseVy *= velDamp;
+  } else if (st.hovering) {
+    const damp = Math.exp(-dt * 3.8);
+    st.flowX *= damp;
+    st.flowY *= damp;
+  } else {
+    const steps = dt > 0.02 ? 2 : 1;
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      const ax = -SPRING_K * st.flowX - SPRING_C * st.flowVx;
+      const ay = -SPRING_K * st.flowY - SPRING_C * st.flowVy;
+      st.flowVx += ax * h;
+      st.flowVy += ay * h;
+      st.flowX += st.flowVx * h;
+      st.flowY += st.flowVy * h;
+    }
+  }
+
+  if (st.ripple > 0) {
+    st.ripple += dt / RIPPLE_DURATION_SEC;
+    if (st.ripple >= 1) st.ripple = 0;
+  }
+
+  if (
+    !st.active &&
+    !st.hovering &&
+    st.touch <= 0.008 &&
+    Math.hypot(st.flowX, st.flowY) <= 0.006 &&
+    Math.hypot(st.flowVx, st.flowVy) <= 0.01 &&
+    st.ripple === 0
+  ) {
+    st.touch = 0;
+    st.flowX = 0;
+    st.flowY = 0;
+    st.flowVx = 0;
+    st.flowVy = 0;
+  }
+  return isInteractionActive(st);
+}
+
+export function isInteractiveTarget(target: EventTarget | null, root: HTMLElement): boolean {
+  if (!target || !(target instanceof Element)) return false;
+  const hit = target.closest(INTERACTIVE_SEL);
+  return hit !== null && hit !== root && root.contains(hit);
+}
+
 interface Surface {
   host: HTMLElement;
+  target: HTMLElement;
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   scrim: number;
@@ -95,6 +436,10 @@ interface Surface {
   animate: boolean;
   onscreen: boolean;
   dirty: boolean; // needs one still frame
+  lastRender: number;
+  rect: DOMRect | null;
+  ptr: InteractionState;
+  unbindPointer: (() => void) | null;
 }
 
 interface Renderer {
@@ -107,10 +452,28 @@ let renderer: Renderer | null = null;
 let rendererState: 'idle' | 'linking' | 'ready' | 'failed' = 'idle';
 const surfaces = new Set<Surface>();
 let raf = 0;
-let last = 0;
 let io: IntersectionObserver | null = null;
 let ro: ResizeObserver | null = null;
 const byHost = new Map<Element, Surface>();
+
+const UNIFORM_NAMES = [
+  'uRes',
+  'uTime',
+  'uScrim',
+  'uEnd',
+  'uIntensity',
+  'uPtr',
+  'uFlow',
+  'uTouch',
+  'uSwirl',
+  'uRipplePos',
+  'uRipple',
+  'uC0',
+  'uC1',
+  'uC2',
+  'uC3',
+  'uC4',
+] as const;
 
 function initRenderer() {
   if (rendererState !== 'idle') return;
@@ -162,7 +525,7 @@ function initRenderer() {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const u: Renderer['u'] = {};
-    for (const name of ['uRes', 'uTime', 'uScrim', 'uEnd', 'uIntensity', 'uC0', 'uC1', 'uC2', 'uC3', 'uC4']) {
+    for (const name of UNIFORM_NAMES) {
       u[name] = gl.getUniformLocation(prog, name);
     }
     renderer = { gl, canvas, u };
@@ -177,11 +540,15 @@ function initRenderer() {
   requestAnimationFrame(finish);
 }
 
-/** No WebGL (or a lost context): drop every 2D canvas so the CSS mesh underneath shows. */
+/** No WebGL (or a lost context): drop every 2D canvas & pointer listener so CSS fallback shows cleanly. */
 function fail() {
   rendererState = 'failed';
   renderer = null;
-  for (const s of surfaces) s.canvas.remove();
+  for (const s of surfaces) {
+    s.unbindPointer?.();
+    s.unbindPointer = null;
+    s.canvas.remove();
+  }
 }
 
 function render(s: Surface) {
@@ -197,6 +564,13 @@ function render(s: Surface) {
   gl.uniform1f(u.uScrim, s.scrim);
   gl.uniform1f(u.uEnd, s.end);
   gl.uniform1f(u.uIntensity, s.intensity);
+  const touch = s.animate ? s.ptr.touch : s.ptr.stillHighlight;
+  gl.uniform2f(u.uPtr, s.ptr.px, s.ptr.py);
+  gl.uniform2f(u.uFlow, s.animate ? s.ptr.flowX : 0, s.animate ? s.ptr.flowY : 0);
+  gl.uniform1f(u.uTouch, touch);
+  gl.uniform1f(u.uSwirl, s.animate ? 1 : 0);
+  gl.uniform2f(u.uRipplePos, s.ptr.rippleX, s.ptr.rippleY);
+  gl.uniform1f(u.uRipple, s.animate ? s.ptr.ripple : 0);
   s.colors.forEach((c, i) => gl.uniform3fv(u[`uC${i}`], c));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   // Same task as the draw, so the drawing buffer is still intact.
@@ -211,27 +585,36 @@ const moving = (s: Surface) => s.animate && s.onscreen && pageVisible();
 function schedule() {
   if (raf || rendererState !== 'ready') return;
   let needed = false;
-  for (const s of surfaces) if (s.dirty || moving(s)) needed = true;
+  const visible = pageVisible();
+  for (const s of surfaces) {
+    if ((s.dirty && s.onscreen && visible) || moving(s)) {
+      needed = true;
+      break;
+    }
+  }
   if (!needed) return;
-  last = 0;
   raf = requestAnimationFrame(tick);
 }
 
 function tick(now: number) {
   raf = 0;
   if (!renderer) return;
-  const dt = last ? now - last : FRAME_MS;
-  const step = dt >= FRAME_MS;
-  if (step) last = now;
+  const visible = pageVisible();
   let again = false;
   for (const s of surfaces) {
-    if (moving(s)) {
+    if (!s.w) continue;
+    if (s.animate && s.onscreen && visible) {
       again = true;
-      if (step) {
-        s.time += (Math.min(dt, 100) / 1000) * SPEED;
+      const cap = needsFastFrame(s.ptr) ? FRAME_MS_ACTIVE : FRAME_MS_IDLE;
+      const dt = s.lastRender ? now - s.lastRender : cap;
+      if (s.dirty || dt >= cap) {
+        const dtSec = Math.min(dt, 100) / 1000;
+        s.lastRender = now;
+        s.time += dtSec * SPEED;
+        if (isInteractionActive(s.ptr)) stepInteraction(s.ptr, dtSec);
         render(s);
       }
-    } else if (s.dirty && s.w) {
+    } else if (s.dirty && s.onscreen && visible) {
       render(s);
     }
   }
@@ -240,6 +623,7 @@ function tick(now: number) {
 
 function measure(s: Surface) {
   const r = s.host.getBoundingClientRect();
+  s.rect = r.width && r.height ? r : null;
   if (!r.width || !r.height) return;
   const w = Math.max(32, Math.min(MAX_W, Math.round(r.width * SCALE)));
   const h = Math.max(16, Math.round((w * r.height) / r.width));
@@ -253,16 +637,37 @@ function measure(s: Surface) {
   s.dirty = true;
 }
 
+function onVisibilityChange() {
+  if (!pageVisible()) {
+    for (const s of surfaces) {
+      if (s.ptr.active || s.ptr.hovering || s.ptr.stillHighlight) {
+        resetInteractionState(s.ptr);
+        s.dirty = true;
+      }
+    }
+  } else {
+    for (const s of surfaces) s.lastRender = 0;
+  }
+  schedule();
+}
+
 function observers() {
   if (!io && typeof IntersectionObserver !== 'undefined') {
     io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const s = byHost.get(e.target);
-        if (s) s.onscreen = e.isIntersecting;
+        if (s) {
+          s.onscreen = e.isIntersecting;
+          if (!e.isIntersecting) {
+            resetInteractionState(s.ptr);
+          } else {
+            s.lastRender = 0;
+          }
+        }
       }
       schedule();
     });
-    document.addEventListener('visibilitychange', schedule);
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
   if (!ro && typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver((entries) => {
@@ -273,6 +678,123 @@ function observers() {
       schedule();
     });
   }
+}
+
+function bindSurfacePointer(s: Surface): () => void {
+  const target = s.target;
+  let winBound = false;
+
+  const getRect = (refresh: boolean): DOMRect | null => {
+    if (refresh || !s.rect || !s.rect.width || !s.rect.height) {
+      const r = s.host.getBoundingClientRect();
+      s.rect = r.width && r.height ? r : null;
+    }
+    return s.rect;
+  };
+
+  const toUv = (e: PointerEvent, r: DOMRect) => ({
+    u: clamp((e.clientX - r.left) / r.width, -0.15, 1.15),
+    v: clamp(1 - (e.clientY - r.top) / r.height, -0.15, 1.15),
+    asp: Math.min(r.width / Math.max(1, r.height), 2.4),
+  });
+
+  const withinHost = (e: PointerEvent, r: DOMRect) =>
+    e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+
+  const onWinMove = (e: PointerEvent) => {
+    if (!s.ptr.active || e.pointerId !== s.ptr.pointerId) return;
+    const r = getRect(false);
+    if (!r) return;
+    const { u, v, asp } = toUv(e, r);
+    if (applyPointerMove(s.ptr, u, v, asp, e.pointerId, e.pointerType, e.buttons, performance.now(), s.animate)) {
+      s.dirty = true;
+      schedule();
+    }
+  };
+
+  const finishActive = (e: PointerEvent, isCancel: boolean) => {
+    if (applyPointerUp(s.ptr, e.pointerId, s.animate, isCancel)) {
+      unbindWin();
+      s.dirty = true;
+      schedule();
+    }
+  };
+
+  const onWinUp = (e: PointerEvent) => finishActive(e, false);
+  const onWinCancel = (e: PointerEvent) => finishActive(e, true);
+
+  const bindWin = () => {
+    if (winBound) return;
+    winBound = true;
+    window.addEventListener('pointermove', onWinMove, { passive: true });
+    window.addEventListener('pointerup', onWinUp, { passive: true });
+    window.addEventListener('pointercancel', onWinCancel, { passive: true });
+  };
+
+  const unbindWin = () => {
+    if (!winBound) return;
+    winBound = false;
+    window.removeEventListener('pointermove', onWinMove);
+    window.removeEventListener('pointerup', onWinUp);
+    window.removeEventListener('pointercancel', onWinCancel);
+  };
+
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (isInteractiveTarget(e.target, target)) return;
+    const r = getRect(true);
+    if (!r || !withinHost(e, r)) return;
+    const { u, v } = toUv(e, r);
+    if (applyPointerDown(s.ptr, u, v, e.pointerId, performance.now(), s.animate)) {
+      bindWin();
+      s.dirty = true;
+      schedule();
+    }
+  };
+
+  const onEnter = () => {
+    getRect(true);
+  };
+
+  const onMove = (e: PointerEvent) => {
+    // Active drag is handled on window so dragging past edges stays seamless.
+    if (s.ptr.active) return;
+    if (e.pointerType !== 'mouse' || e.buttons !== 0) return;
+    const r = getRect(false);
+    if (!r) return;
+    if (!withinHost(e, r)) {
+      if (applyPointerLeave(s.ptr, s.animate)) {
+        s.dirty = true;
+        schedule();
+      }
+      return;
+    }
+    const { u, v, asp } = toUv(e, r);
+    if (applyPointerMove(s.ptr, u, v, asp, e.pointerId, e.pointerType, e.buttons, performance.now(), s.animate)) {
+      s.dirty = true;
+      schedule();
+    }
+  };
+
+  const onLeave = () => {
+    if (applyPointerLeave(s.ptr, s.animate)) {
+      s.dirty = true;
+      schedule();
+    }
+  };
+
+  target.addEventListener('pointerdown', onDown, { passive: true });
+  target.addEventListener('pointerenter', onEnter, { passive: true });
+  target.addEventListener('pointermove', onMove, { passive: true });
+  target.addEventListener('pointerleave', onLeave, { passive: true });
+
+  return () => {
+    unbindWin();
+    target.removeEventListener('pointerdown', onDown);
+    target.removeEventListener('pointerenter', onEnter);
+    target.removeEventListener('pointermove', onMove);
+    target.removeEventListener('pointerleave', onLeave);
+  };
 }
 
 export function mountMesh(
@@ -289,6 +811,7 @@ export function mountMesh(
   const css = getComputedStyle(host);
   const s: Surface = {
     host,
+    target: host.parentElement ?? host,
     canvas,
     ctx,
     scrim: opts.scrim,
@@ -302,7 +825,12 @@ export function mountMesh(
     animate: opts.animate,
     onscreen: true,
     dirty: true,
+    lastRender: 0,
+    rect: null,
+    ptr: createInteractionState(),
+    unbindPointer: null,
   };
+  s.unbindPointer = bindSurfacePointer(s);
   host.prepend(canvas);
   surfaces.add(s);
   byHost.set(host, s);
@@ -316,12 +844,15 @@ export function mountMesh(
   return {
     setAnimate(next) {
       s.animate = next;
+      if (!next) resetInteractionState(s.ptr);
       s.dirty = true;
       schedule();
     },
     destroy() {
       if (dead) return;
       dead = true;
+      s.unbindPointer?.();
+      s.unbindPointer = null;
       surfaces.delete(s);
       byHost.delete(host);
       io?.unobserve(host);

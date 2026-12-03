@@ -76,7 +76,13 @@ export function Ambient({
     const el = ref.current;
     if (!on || !el) return;
     let cancelled = false;
-    const mount = () =>
+    let started = false;
+    const target = el.parentElement;
+    const mount = () => {
+      if (started || cancelled) return;
+      started = true;
+      target?.removeEventListener('pointerdown', mount);
+      target?.removeEventListener('pointerenter', mount);
       void loadMesh()
         .then((m) => {
           if (cancelled) return;
@@ -85,11 +91,17 @@ export function Ambient({
         .catch(() => {
           /* CSS fallback stays */
         });
-    // Let the page's own first paint and data work go first; the CSS mesh covers the wait.
+    };
+    // Let the page's own first paint and data work go first; the CSS mesh covers the wait,
+    // unless the user touches or hovers the surface first.
+    target?.addEventListener('pointerdown', mount, { passive: true, once: true });
+    target?.addEventListener('pointerenter', mount, { passive: true, once: true });
     const ric = 'requestIdleCallback' in window ? window.requestIdleCallback.bind(window) : null;
     const idle = ric ? ric(mount, { timeout: 900 }) : window.setTimeout(mount, 250);
     return () => {
       cancelled = true;
+      target?.removeEventListener('pointerdown', mount);
+      target?.removeEventListener('pointerenter', mount);
       if (ric) window.cancelIdleCallback(idle);
       else window.clearTimeout(idle);
       handle.current?.destroy();
