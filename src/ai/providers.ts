@@ -133,6 +133,8 @@ const geminiEstimates: Record<string, number> = {
   'gemini-3.8-flash': 20,
   'gemini-3.5-flash-lite': 500,
   'gemini-3.1-flash-lite': 500,
+  // Unofficial single-source figure (docs/ai-research.md §2.3).
+  'gemini-embedding-2': 1000,
 };
 export function estimatedRemaining(
   provider: Provider,

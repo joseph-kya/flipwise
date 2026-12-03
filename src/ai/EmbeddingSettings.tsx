@@ -8,7 +8,7 @@ import {
   embeddingModel,
   searchIndexProgress,
 } from './embeddings';
-import { usage } from './providers';
+import { estimatedRemaining, usage } from './providers';
 
 export function EmbeddingSettings({
   subjects,
@@ -93,9 +93,12 @@ export function EmbeddingSettings({
             />
           </div>
           <p className="row-sub">
-            Flipwise sends card and note text to Google to build the search
-            index. Search queries and duplicate checks also go to Google.
-            Vectors are stored on this device.
+            Finds cards by what they mean, not only their words, warns about
+            duplicate cards when you add or import, and helps chat find the
+            right cards. To build the index, Flipwise sends the text of your
+            cards and notes to Google once (and again when they change); each
+            search sends your query. On free keys Google may use this text to
+            improve its products. The index itself stays on this device.
           </p>
           {enabled && (
             <>
@@ -107,7 +110,9 @@ export function EmbeddingSettings({
                 <progress value={progress.done} max={progress.total || 1} />
               </label>
               <p className="row-sub">
-                {count} embedding requests here today (local estimate).
+                {count} embedding requests today · about{' '}
+                {estimatedRemaining('gemini', embeddingModel, count)} left
+                (local estimate; Google's real limit may differ).
               </p>
               <div className="practice-actions">
                 {busy ? (
@@ -134,13 +139,15 @@ export function EmbeddingSettings({
                     void clearSearchIndex().then(
                       () => {
                         setProgress((current) => ({ ...current, done: 0 }));
-                        setNotice('Local search index cleared.');
+                        setNotice(
+                          'Search index deleted from this device. Text already sent to Google is outside Flipwise’s control.',
+                        );
                       },
                       () => setNotice('Could not clear the search index.'),
                     )
                   }
                 >
-                  Clear index
+                  Delete index
                 </Button>
               </div>
               {notice && <p role="status">{notice}</p>}

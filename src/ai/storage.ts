@@ -18,7 +18,8 @@ export async function database(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains('local'))
         request.result.createObjectStore('local');
-      request.result.createObjectStore('vectors', { keyPath: 'id' });
+      if (!request.result.objectStoreNames.contains('vectors'))
+        request.result.createObjectStore('vectors', { keyPath: 'id' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(new Error('Device storage unavailable'));
