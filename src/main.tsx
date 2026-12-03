@@ -1,4 +1,5 @@
 import { State } from 'ts-fsrs';
+import { ErrorBoundary } from './ErrorBoundary';
 import { plural } from './plural';
 import { mediaType } from './anki/mediaType';
 import { ContentContext } from './contentCatalog';
@@ -149,7 +150,7 @@ const preloadStudy = () => {
 const noSubscribe = () => () => undefined;
 const noSnapshot = () => null;
 
-function App() {
+export function App() {
   const [imported, setImported] = useState<ImportedData | null>(null);
   // Demo decks: an explicit choice wins; otherwise they show only until real decks exist.
   const [showDemoPref, setShowDemoPref] = useState<boolean | null>(() => {
@@ -530,8 +531,9 @@ function App() {
         }
         setSubjectsReturning(isSubjectsReturn);
         if (prevRoute !== nextRoute) setPrevHash(hash);
-        // A note opened from a card is a modal over that screen; it never outlives a route change.
+        // Modals/sheets live in React state; never let them outlive a route change.
         setNoteOverlay(null);
+        setStudySheet(null);
         setHash(nextHash);
       });
       if (!isNoteAnchorJump && !isSubjectsReturn) {
@@ -877,6 +879,14 @@ function App() {
                     : ''
           }`}
         >
+          <ErrorBoundary
+            scope={`route:${routeScreenKey}`}
+            resetKey={routeScreenKey}
+            variant="route"
+            onGoHome={() => {
+              if (location.hash !== '#/') location.hash = '#/';
+            }}
+          >
           {parts[0] === '' ? (
           <div className="section-stack">
             <PageHeader eyebrow={formatTodayLabel()} title="Today" />
@@ -1172,6 +1182,7 @@ function App() {
             </div>
           </div>
         )}
+          </ErrorBoundary>
         </div>
       </main>
 
@@ -1240,33 +1251,54 @@ function App() {
       )}
       </div>
     {sheetSubject && (
-      <Suspense fallback={null}>
-        <StudyOptionsSheet
-          open={Boolean(studySheet)}
-          onClose={() => setStudySheet(null)}
-          onExited={() => setRetainedStudySheet(null)}
-          subject={sheetSubject}
-          lecture={sheetLecture}
-          global={settings}
-          retention={settings.retention}
-          states={states}
-          logSignature={logSignature}
-          secPerAnswer={secPerAnswer}
-          today={previewAt}
-          onSaveCourse={saveCourseStudy}
-          onSaveLecture={saveLectureStudy}
-        />
-      </Suspense>
+      <ErrorBoundary
+        scope="sheet:study-options"
+        resetKey={`${sheetSubject.id}:${sheetLecture?.id ?? 'course'}:${Boolean(studySheet)}`}
+        variant="sheet"
+        onGoHome={() => {
+          setStudySheet(null);
+          setRetainedStudySheet(null);
+          if (location.hash !== '#/') location.hash = '#/';
+        }}
+      >
+        <Suspense fallback={null}>
+          <StudyOptionsSheet
+            open={Boolean(studySheet)}
+            onClose={() => setStudySheet(null)}
+            onExited={() => setRetainedStudySheet(null)}
+            subject={sheetSubject}
+            lecture={sheetLecture}
+            global={settings}
+            retention={settings.retention}
+            states={states}
+            logSignature={logSignature}
+            secPerAnswer={secPerAnswer}
+            today={previewAt}
+            onSaveCourse={saveCourseStudy}
+            onSaveLecture={saveLectureStudy}
+          />
+        </Suspense>
+      </ErrorBoundary>
     )}
     {noteOverlay && (
-      <Suspense fallback={null}>
-        <NotesOverlay
-          target={noteOverlay}
-          motion={effectiveMotion}
-          onClose={() => setNoteOverlay(null)}
-          onNavigate={(next) => setNoteOverlay(next)}
-        />
-      </Suspense>
+      <ErrorBoundary
+        scope="overlay:notes"
+        resetKey={`${noteOverlay.courseSlug}:${noteOverlay.noteSlug}`}
+        variant="sheet"
+        onGoHome={() => {
+          setNoteOverlay(null);
+          if (location.hash !== '#/') location.hash = '#/';
+        }}
+      >
+        <Suspense fallback={null}>
+          <NotesOverlay
+            target={noteOverlay}
+            motion={effectiveMotion}
+            onClose={() => setNoteOverlay(null)}
+            onNavigate={(next) => setNoteOverlay(next)}
+          />
+        </Suspense>
+      </ErrorBoundary>
     )}
     <UpdatePrompt />
     </NoteOpenContext.Provider>
@@ -1282,4 +1314,11 @@ function backTo(prev: string | null, parents: readonly string[], fallback: strin
 }
 
 installPageVisibility();
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = typeof document !== 'undefined' ? document.getElementById('root') : null;
+if (rootEl) {
+  createRoot(rootEl).render(
+    <ErrorBoundary scope="app" variant="page">
+      <App />
+    </ErrorBoundary>,
+  );
+}

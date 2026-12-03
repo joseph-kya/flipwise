@@ -205,16 +205,75 @@
 
 /* Base */
 *, *::before, *::after { box-sizing: border-box; }
-html { margin: 0; background: var(--bg); }
+html { margin: 0; background: var(--bg, #0e0e11); }
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--bg, #0e0e11);
   color: var(--label);
   font-family: var(--font-active);
   font-size: var(--text-base);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
+}
+/* Never show pure black if #root is ever empty (e.g. before mount or on catastrophic failure). */
+#root:empty {
+  min-height: 100dvh;
+  background: light-dark(#f2f2f7, #0e0e11);
+}
+
+/* Error boundary recovery UI */
+.error-boundary-page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: light-dark(#f2f2f7, #0e0e11);
+  color: var(--label, #f5f5f7);
+}
+.error-boundary-route {
+  padding: 24px 0;
+}
+.error-boundary-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--scrim, rgba(0, 0, 0, 0.56));
+}
+.error-boundary-card {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 24px 20px;
+  border-radius: var(--radius-md, 24px);
+  background: var(--surface, #1c1c1e);
+  border: 1px solid var(--separator, rgba(84, 84, 88, 0.48));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.error-boundary-title {
+  margin: 0;
+  font-size: var(--text-lg, 1.375rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--label, #f5f5f7);
+}
+.error-boundary-body {
+  margin: 0;
+  font-size: var(--text-sm, 0.9375rem);
+  color: var(--label-secondary, #98989d);
+}
+.error-boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
 }
 button, a, summary { -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
