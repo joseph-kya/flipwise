@@ -279,11 +279,10 @@ describe('onboarding screens', () => {
     expect(o.el.querySelector('.ob-scrim')).toBeNull();
     expect(o.el.querySelectorAll('.onboarding .ambient').length).toBe(0);
     expect(o.el.querySelectorAll('.onboarding .hero-surface').length).toBe(0);
+    act(() => roots.splice(0).forEach((r) => r.unmount()));
 
     // Replay intro (#/intro) mounts the same full-screen stage when gradients are on
-    act(() => {
-      document.documentElement.dataset.gradient = 'on';
-    });
+    document.documentElement.dataset.gradient = 'on';
     const el = document.createElement('div');
     document.body.append(el);
     const root = createRoot(el);

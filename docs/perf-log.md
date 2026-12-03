@@ -275,6 +275,41 @@ N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview` (`~/.t
   - `memory.heapMB`: `16.3 → 9.5 MB`.
 - **Verdict**: No notable regression across tabs, study ratings, forecast options, notes, or memory (17 metrics improved; only cold-start scriptMs/TBT shifted modestly from adding the live `<Ambient>` stage directly on Screen 1, while `cold.lcp` and `cold.longMax` improved).
 
+## Full-screen onboarding stage & choreographed springs (`feat/simplify-onboarding`, commits 17–19, vs `bench-simplify.json`)
+
+N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview` (`~/.t3/scratch/flipwise-shots/simplify2/bench-simplify2.json`), plus uncontended cold-start & onboarding transition checks (`4× CPU`, 390×844) because another local worktree ran a concurrent bench during the N=5 cold/loop-1 window.
+
+- **Changes**:
+  - `src/gradient/meshRenderer.ts` & `src/gradient/Ambient.tsx`: explicit `pointerTarget` option (passive listeners on `.onboarding`, ignoring interactive controls), `paused` prop for `work`-mode views, and `MAX_PIXELS = 42000` cap (`139×301` on 390×844) so full-screen WebGL + `drawImage` stays vsync-locked at 4× CPU.
+  - `src/onboarding/OnboardingStage.tsx`, `Onboarding.tsx`, `Explainer.tsx`, `HowItWorksPage.tsx`, `src/style.css`, `src/gradient/gradient.css`: ONE persistent full-screen fixed `<Ambient scrim={0} />` stage behind all onboarding steps and Replay intro (`#/intro`), plain gradient-less elevated `.ob-card` surfaces (no `backdrop-filter`), multi-stop top/bottom + radial `.on-stage` scrims, shared-element spring progress pill (`.ob-progress-pill`), and transform/opacity-only choreographed step transitions & springy card entrances (`--ease-spring` / `--ease-spring-pop`).
+  - Extended `scripts/gradient-contrast.cjs` with 6 full-screen onboarding stage rows (390 & 1280 × top bar, title, actions across all 3 palettes and both intensities): **132/132 PASS**, min **4.66:1** (`ocean/bold` 390 top bar / title), **5.27:1** actions.
+- **Bundle size**:
+  - Main JS: `126.67 → 126.98 kB gz` (+0.31 kB gz).
+  - Main CSS: `24.15 → 25.49 kB gz` (+1.34 kB gz); lazy `meshRenderer`: `5.73 → 5.76 kB gz`.
+- **Onboarding stage transitions & finger-drag swirl (390×844, 4× CPU)**:
+  - Full-screen finger-drag swirl (24-step touch arc + 600 ms spring ease-out, n=68 frames): **p50 `16.7 ms`**, **p95 `16.8 ms`**, **max `16.8 ms`**, **`over33: 0`** (vsync-locked 60 fps).
+  - `Step 1 → 2` (`Next`, Explainer panel 1 → 2): `inp 67.4 ms`, `frameMax 50.0 ms`, `over33: 1`, `layoutMs 3.6 ms`.
+  - `Step 2 → 3` (`Next`, Explainer panel 2 → 3): `inp 25.2 ms`, **`frameMax 16.8 ms`**, **`over33: 0`**, `layoutMs 1.9 ms`.
+  - `Step 3 → 4` (`Continue` → choreographed title/lead + springy cards): `inp 34.3 ms`, **`frameMax 16.8 ms`**, **`over33: 0`**, `layoutMs 11.6 ms`.
+  - `Step 4 → Done` (`Skip for now` → hero spring card + check draw): `inp 25.5 ms`, **`frameMax 16.8 ms`**, **`over33: 0`**, `layoutMs 2.0 ms`.
+- **Cold-start script cost (390×844, 4× CPU, uncontended 3-run check)**:
+  - `cold.lcp`: `296 ms` median (`296–304 ms`), `cold.tbt`: `64 ms` (`48–72 ms`), `cold.longMax`: `114 ms` (`98–122 ms`), `cold.scriptMs`: `401 ms` (`394–415 ms`).
+  - Explanation: `cold.longMax` (`98–122 ms` at `t ≈ 328 ms`, right after `fcp = 296 ms`) and `cold.scriptMs` (`~401 ms` vs `296 ms` prior) are the one-time WebGL context + shader compile/link + first `139×301` full-screen frame triggered by `requestIdleCallback` inside the 1.8 s cold window, plus 30 fps drift during the remaining ~1.4 s. The CSS mesh paints immediately at FCP, and every subsequent interaction stays at 60 fps. (During the N=5 run, a concurrent bench in another worktree elevated cold `scriptMs` to `970 ms` and `lcp` to `404 ms`, while loops 2–5 settled once contention ended.)
+- **App-wide N=5 regression check (`bench-simplify2.json` vs `bench-simplify.json`, 4× CPU)**:
+  - `tabs.inp / contentMs / frameMax`: `33.8 / 33.8 / 16.8 → 35.7 / 35.7 / 16.8 ms` (noise).
+  - `tabsNotes.inp / contentMs / frameMax`: `28.7 / 28.7 / 16.8 → 26.8 / 26.9 / 16.8 ms` (noise).
+  - `tabsCal.inp / contentMs / longMax / frameMax`: `30.3 / 30.3 / 0 / 16.8 → 32.4 / 33.1 / 0 / 16.8 ms` (noise).
+  - `tabsIns.inp / contentMs / longMax`: `50.9 / 51.0 / 0 → 58.9 / 59.0 / 0 ms` (noise; loop 1 contended).
+  - `tabsSet.inp / contentMs / longMax`: `58.6 / 84.3 / 0 → 35.1 / 96.5 / 0 ms` (med `longMax 0`).
+  - `tabsToday.inp / contentMs / frameMax`: `27.3 / 27.4 / 16.8 → 29.4 / 29.5 / 16.8 ms` (noise).
+  - `list.expand.inp / contentMs / frameMax`: `28.0 / 11.9 / 16.8 → 26.5 / 12.3 / 16.8 ms` (vsync-locked).
+  - `options.inp / contentMs / frameMax`: `28.8 / 22.1 / 16.8 → 28.1 / 21.8 / 16.8 ms` (vsync-locked).
+  - `deck.inp / cardMs / frameMax`: `28.1 / 72.9 / 16.8 → 29.2 / 80.9 / 16.8 ms` (vsync-locked).
+  - `rating.inp / frameMax`: `34.3 / 16.8 → 36.9 / 16.8 ms` (vsync-locked); `rating20.frameMax / inp`: `16.8 / 41.6 → 16.8 / 41.4 ms` (vsync-locked, max-of-max `16.8 ms`).
+  - `memory.heapMB`: `9.5 → 9.5 MB`.
+- **Verdict**: No notable regression. Full-screen finger-drag swirl and choreographed onboarding transitions (`2→3`, `3→4`, `4→Done`) run vsync-locked at 60 fps (`16.7–16.8 ms`, `over33: 0`) under 4× CPU throttle; cold-start script time is the expected one-time WebGL shader mount on Screen 1.
+
+
 
 
 
