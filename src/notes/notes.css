@@ -39,10 +39,17 @@
 }
 
 .notes-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  margin-right: -8px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--accent);
-  padding: 4px 6px;
+  padding: 0 8px;
 }
 
 /* Course cards grid */
@@ -107,7 +114,8 @@
   transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .notes-lecture-row:active {
-  transform: scale(var(--press-scale));
+  background: var(--surface-active);
+  transform: scale(0.99);
   transition-duration: var(--dur-press);
 }
 

@@ -12,6 +12,7 @@ export type Screen =
   | 'today'
   | 'subjects'
   | 'subject'
+  | 'practice'
   | 'study'
   | 'catchup'
   | 'notes'
@@ -45,10 +46,12 @@ export const ALIASES: ReadonlyArray<readonly [RegExp, (m: RegExpMatchArray) => s
   [/^#\/import\/?$/, () => '#/add'],
   [/^#\/ai-guide\/?$/, () => '#/add/advanced'],
   [/^#\/how-it-works\/?$/, () => '#/intro'],
+  [/^#\/welcome\/?$/, () => '#/'],
+  [/^#\/study\/?$/, () => '#/study/global/all'],
   [/^#\/calendar\/?$/, () => '#/progress'],
   [/^#\/insights\/?$/, () => '#/progress/stats'],
   [/^#\/insights\/([\w-]+)\/?$/, (m) => `#/progress/stats/${m[1]}`],
-  [/^#\/settings\/(?!(?:account|appearance|study|data|about|ai)$).+$/, () => '#/settings'],
+  [/^#\/settings\/(?!(?:account|appearance|study|data|about|ai)\/?$).+$/, () => '#/settings'],
 ];
 
 const LABELS: Record<string, string> = {
@@ -77,7 +80,19 @@ const fixed = (href: string, text = label(href)) => (): BackLink => ({ href, lab
 const none = () => null;
 
 export function canonicalize(hash: string): string {
-  const h = hash && hash !== '#' ? hash : '#/';
+  let h = hash && hash !== '#' ? hash.trim() : '#/';
+  if (!h || h === '#') return '#/';
+  if (!h.startsWith('#')) h = `#/${h.replace(/^\/+/, '')}`;
+  else if (!h.startsWith('#/')) h = `#/${h.slice(1)}`;
+  // Preserve sub-fragment (#heading) for lecture notes, strip stray trailing slash elsewhere.
+  if (!h.startsWith('#/notes/')) {
+    const qIdx = h.indexOf('?');
+    if (qIdx >= 0) h = h.slice(0, qIdx);
+    const subHash = h.indexOf('#', 1);
+    if (subHash >= 0) h = h.slice(0, subHash);
+    if (h.length > 2 && h.endsWith('/')) h = h.replace(/\/+$/, '');
+  }
+  if (!h || h === '#') return '#/';
   for (const [re, to] of ALIASES) {
     const m = h.match(re);
     if (m) return to(m);
@@ -85,9 +100,17 @@ export function canonicalize(hash: string): string {
   return h;
 }
 
+/** Split a canonicalized hash into path segments (stripping any sub-fragment on notes). */
+export function splitRouteHash(hash: string): string[] {
+  const canonical = canonicalize(hash);
+  const withoutPrefix = canonical.replace(/^#\/?/, '');
+  const pathOnly = withoutPrefix.split('#')[0].split('?')[0];
+  return pathOnly.split('/');
+}
+
 export function resolve(hash: string): Route {
   const canonical = canonicalize(hash);
-  const parts = canonical.replace(/^#\/?/, '').split('/');
+  const parts = splitRouteHash(canonical);
   const [head, ...params] = parts;
   const root = params.length === 0 || (params.length === 1 && params[0] === '');
   const route = (screen: Screen, tab: Tab, parent: Route['parent'] = none, isTabRoot = false): Route => ({
@@ -106,6 +129,8 @@ export function resolve(hash: string): Route {
       return root
         ? route('subjects', 'subjects', none, true)
         : route('subject', 'subjects', fixed('#/subjects'));
+    case 'practice':
+      return route('practice', null);
     case 'study':
       return route('study', null);
     case 'catchup':
@@ -120,7 +145,7 @@ export function resolve(hash: string): Route {
       }
       return route('notFound', null);
     case 'intro':
-      return route('intro', 'settings', fromPrev(['#/settings/about', '#/add'], '#/settings/about'));
+      return route('intro', 'settings', fromPrev(['#/settings', '#/settings/about', '#/add'], '#/settings/about'));
     case 'add':
       // #/add/ai is #/add with the "Import with your AI" sheet opened on arrival.
       if (params[0] === 'advanced') return route('addAdvanced', 'subjects', fixed('#/add'));
@@ -130,4 +155,35 @@ export function resolve(hash: string): Route {
     default:
       return route('notFound', null);
   }
+}
+
+/** Decode a single hash segment without throwing on malformed percent-sequences. */
+export function safeDecodeParam(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Match a subject or lecture by a hash segment.
+ * Imported Anki and starter-pack IDs already contain percent-encoding (e.g.
+ * `anki-Semester%201%3A%3AAnalysis%201`). Callers that pass `encodeURIComponent(id)` into
+ * `#/subjects/<id>` produce a double-encoded segment (`anki-Semester%25201...`), while browsers
+ * or manual links may decode once. Check raw first, then single-decoded, then decoded-id equality.
+ */
+export function findByRouteParam<T extends { id: string }>(
+  items: readonly T[] | undefined,
+  rawParam: string | undefined,
+): T | undefined {
+  if (!items || !rawParam) return undefined;
+  const exact = items.find((item) => item.id === rawParam);
+  if (exact) return exact;
+  const decoded = safeDecodeParam(rawParam);
+  if (decoded !== rawParam) {
+    const byDecoded = items.find((item) => item.id === decoded);
+    if (byDecoded) return byDecoded;
+  }
+  return items.find((item) => safeDecodeParam(item.id) === decoded);
 }

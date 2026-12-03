@@ -77,10 +77,18 @@ export function InsightsRoute({
 
   return (
     <div className="section-stack">
-      <PageHeader title="Page not found" />
-      <div>
-        <Button variant="secondary" href="#/subjects">
-          Browse subjects
+      <PageHeader
+        backHref="#/progress"
+        backLabel="Progress"
+        title="Page not found"
+        subtitle="This chart isn’t available."
+      />
+      <div className="not-found-actions">
+        <Button variant="primary" href="#/progress">
+          Back to Progress
+        </Button>
+        <Button variant="secondary" href="#/">
+          Go to Today
         </Button>
       </div>
     </div>

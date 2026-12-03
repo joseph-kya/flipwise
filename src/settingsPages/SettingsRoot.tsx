@@ -1,10 +1,30 @@
+import type { ReactNode } from 'react';
 import type { AppearanceSettings } from '../settings';
 import type { AccountSnapshot } from '../sync/account';
-import { Group, NavRow, PageHeader } from '../ui';
+import {
+  Group,
+  InfoIcon,
+  LayersIcon,
+  NavRow,
+  PageHeader,
+  PaletteIcon,
+  ReplayIcon,
+  SlidersIcon,
+  SparklesIcon,
+  UserIcon,
+} from '../ui';
 import { APP_VERSION } from './AboutSettings';
 import { THEME_OPTIONS } from './AppearanceSettings';
 
-/** Settings home: one row per area, each with a one-line summary of where it stands. */
+function RowIcon({ children }: { children: ReactNode }) {
+  return (
+    <span className="settings-row-icon" aria-hidden="true">
+      {children}
+    </span>
+  );
+}
+
+/** Settings home: one row per area with a minimal leading icon and one-line summary, plus Redo onboarding. */
 export function SettingsRoot({
   settings,
   account,
@@ -17,27 +37,54 @@ export function SettingsRoot({
   return (
     <div className="section-stack settings-root">
       <PageHeader title="Settings" />
-      <Group ariaLabel="Settings">
+      <Group ariaLabel="Settings" className="group-settings">
         {account && account.phase !== 'unavailable' && (
           <NavRow
             href="#/settings/account"
+            leading={<RowIcon><UserIcon size={18} /></RowIcon>}
             title="Account"
             subtitle={account.phase === 'signedIn' && account.user ? `Signed in as ${account.user.name}` : 'Not signed in'}
           />
         )}
         <NavRow
           href="#/settings/appearance"
+          leading={<RowIcon><PaletteIcon size={18} /></RowIcon>}
           title="Appearance"
           subtitle={`${theme} · Gradients ${settings.gradientSurfaces ? 'on' : 'off'}`}
         />
         <NavRow
           href="#/settings/study"
+          leading={<RowIcon><SlidersIcon size={18} /></RowIcon>}
           title="Study"
           subtitle={`${Math.round(settings.retention * 100)}% retention · ${settings.newPerDay} new/day`}
         />
-        <NavRow href="#/settings/ai" title="AI power-up" subtitle="Optional quizzes, feedback and chat" />
-        <NavRow href="#/settings/data" title="Data" subtitle="Add cards · Export .apkg" />
-        <NavRow href="#/settings/about" title="About" subtitle={`Version ${APP_VERSION}`} />
+        <NavRow
+          href="#/settings/ai"
+          leading={<RowIcon><SparklesIcon size={18} /></RowIcon>}
+          title="AI power-up"
+          subtitle="Optional quizzes, feedback and chat"
+        />
+        <NavRow
+          href="#/settings/data"
+          leading={<RowIcon><LayersIcon size={18} /></RowIcon>}
+          title="Data"
+          subtitle="Add cards · Export .apkg"
+        />
+        <NavRow
+          href="#/settings/about"
+          leading={<RowIcon><InfoIcon size={18} /></RowIcon>}
+          title="About"
+          subtitle={`Version ${APP_VERSION}`}
+        />
+      </Group>
+
+      <Group ariaLabel="Onboarding" className="group-settings">
+        <NavRow
+          href="#/intro"
+          leading={<RowIcon><ReplayIcon size={18} /></RowIcon>}
+          title="Redo onboarding"
+          subtitle="Pick a look and replay the intro"
+        />
       </Group>
     </div>
   );
