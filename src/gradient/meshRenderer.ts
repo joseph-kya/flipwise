@@ -60,28 +60,33 @@ void main() {
   // Interactive fluid field: finger pushes and swirls domain coordinates like liquid.
   vec2 d = vec2((uv.x - uPtr.x) * asp, uv.y - uPtr.y);
   float r2 = dot(d, d);
-  float influence = exp(-r2 * 4.2) * uTouch;
-  float core = exp(-r2 * 13.0) * uTouch;
+  float basin = exp(-r2 * 2.2) * uTouch;
+  float influence = exp(-r2 * 4.5) * uTouch;
+  float core = exp(-r2 * 12.0) * uTouch;
 
   vec2 ptrWarp = vec2(0.0);
+  float lift = 0.0;
   float bloom = 0.0;
   if (uSwirl > 0.5) {
     float spd = length(uFlow);
-    float ang = 0.42 * core + 1.05 * influence * clamp(spd * 1.15, 0.0, 1.8);
+    float spin = (uFlow.x - uFlow.y) >= 0.0 ? 1.0 : -1.0;
+    float ang = spin * (0.65 * core + 1.45 * influence * clamp(spd * 0.9 + 0.35, 0.0, 2.0));
     float cs = cos(ang);
     float sn = sin(ang);
     vec2 rotD = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) - d;
-    ptrWarp = -uFlow * (0.90 * influence + 0.35 * core) + rotD * 0.90;
-    bloom = core * 0.14;
+    ptrWarp = -uFlow * (1.15 * basin + 0.45 * core) + rotD * 1.15;
+    lift = 0.34 * influence + 0.24 * basin * clamp(spd, 0.0, 1.4);
+    bloom = core * 0.22 + influence * clamp(spd * 0.14, 0.0, 0.18);
 
     if (uRipple > 0.001) {
       vec2 rd = vec2((uv.x - uRipplePos.x) * asp, uv.y - uRipplePos.y);
       float rDist = length(rd);
-      float ringR = uRipple * 1.1;
+      float ringR = uRipple * 1.15;
       float fade = (1.0 - uRipple) * (1.0 - uRipple);
-      float wave = exp(-pow((rDist - ringR) * 7.0, 2.0)) * fade;
-      ptrWarp -= (rd / (rDist + 0.001)) * (wave * 0.26);
-      bloom += wave * 0.26;
+      float wave = exp(-pow((rDist - ringR) * 6.5, 2.0)) * fade;
+      ptrWarp -= (rd / (rDist + 0.001)) * (wave * 0.32);
+      lift += wave * 0.36;
+      bloom += wave * 0.32;
     }
   } else {
     // Still / reduced motion: no swirl, at most a faint static highlight on press.
@@ -97,10 +102,11 @@ void main() {
   // Dark on the left, flowing to the light colour on the right, with wavy band edges.
   // On narrow surfaces the colour starts after the text zone.
   float shift = max(0.0, uEnd - 0.42);
-  float ux = uv.x + ptrWarp.x * (0.55 / max(asp, 1.0));
+  float ux = uv.x + ptrWarp.x * (0.70 / max(asp, 1.0));
   float v = (ux - shift) / (1.0 - shift) * 1.02 - 0.06
     + 0.20 * sin(q.y * 2.6 + q.x * 0.8 + t * 0.25)
-    + 0.10 * sin((q.x + q.y) * 3.1 - t * 0.20);
+    + 0.10 * sin((q.x + q.y) * 3.1 - t * 0.20)
+    + lift;
   vec3 col = ramp(v);
 
   // A soft glowing band along one contour.
@@ -112,14 +118,15 @@ void main() {
   col = mix(col, uC4, pocket * 0.55);
 
   // Soft luminous touch / tap bloom.
-  col = mix(col, uC3, clamp(bloom, 0.0, 0.35));
+  col = mix(col, uC3, clamp(bloom, 0.0, 0.42));
 
   // Subtle: the same field, pulled back towards the palette's deep tone.
   vec3 deep = mix(uC0, uC1, 0.35);
   col = mix(deep, col, uIntensity);
 
-  // Text zone: deepen at full strength, then release.
-  col = mix(col, deep, uScrim * (1.0 - smoothstep(uEnd * 0.92, uEnd + 0.16, uv.x)));
+  // Text zone: deepen at full strength, then release (soften slightly inside active eddy).
+  float scrimAmt = uScrim * (1.0 - 0.45 * clamp(influence + bloom, 0.0, 1.0));
+  col = mix(col, deep, scrimAmt * (1.0 - smoothstep(uEnd * 0.92, uEnd + 0.16, uv.x)));
 
   gl_FragColor = vec4(col, 1.0);
 }`;

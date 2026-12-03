@@ -291,7 +291,7 @@ export function AppearancePage({
             ariaLabel="Gradient preview"
             className="hero-surface gradient-preview-surface"
           >
-            <Ambient scrim={0.7} scrimPx={300} />
+            <Ambient scrim={0.7} scrimPx={240} />
             <div className="gradient-preview-body">
               <div className="gradient-preview-title">
                 {settings.gradientSurfaces
