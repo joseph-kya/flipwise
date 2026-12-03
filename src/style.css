@@ -2367,23 +2367,36 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .xp-lead { font-size: var(--text-sm); max-width: 44ch; }
 
 /* Panel 1: Forgetting curve + lifting flashcard chips */
-.xp-svg { width: 100%; max-width: 460px; height: auto; overflow: visible; margin: var(--spacing-1) auto 0; }
-.xp-forget { stroke: var(--sem-red-dot); stroke-width: 1.5; stroke-dasharray: 3 5; opacity: 0.65; }
+.xp-curve-wrap { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--spacing-3); }
+.xp-curve-frame {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  padding: var(--spacing-3) var(--spacing-3) var(--spacing-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--separator);
+}
+.xp-svg { width: 100%; max-width: 420px; max-height: 252px; height: auto; overflow: visible; display: block; }
+.xp-ceiling { stroke: var(--separator); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.75; }
+.xp-forget { stroke: var(--sem-red-dot); stroke-width: 1.5; stroke-dasharray: 3 5; opacity: 0.7; }
 .xp-forget-label { font-size: 11px; fill: var(--sem-red); text-anchor: end; }
 .xp-axis-label { font-size: 11px; fill: var(--label-tertiary); }
 .xp-axis { stroke: var(--separator); stroke-width: 1.5; }
-.xp-decay, .xp-rise { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
-.xp-catch { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.xp-area { stroke: none; }
+.xp-decay, .xp-rise, .xp-tail { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1.04; stroke-dashoffset: 0; }
+.xp-decay, .xp-rise { stroke: var(--accent); }
+.xp-catch { fill: var(--surface-subtle); stroke: var(--accent); stroke-width: 2.5; }
 .xp-start { fill: var(--accent); }
 .xp-chip { fill: var(--accent); opacity: 0; }
-.xp-tick { stroke: var(--label-tertiary); stroke-width: 1.5; }
+.xp-tick, .xp-tick-start { stroke: var(--label-tertiary); stroke-width: 1.5; }
 .xp-gap { font-size: 11.5px; font-weight: 600; fill: var(--label-secondary); text-anchor: middle; }
-.xp-glyph rect { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+.xp-curve-foot { margin: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--label-secondary); }
+.xp-curve-foot strong { color: var(--label); white-space: nowrap; }
 
 .xp-panel.is-active .xp-draw { animation-name: xp-draw; animation-timing-function: var(--ease-out); animation-fill-mode: both; }
+.xp-panel.is-active .xp-area { animation-name: xp-area-in; animation-timing-function: var(--ease-out); animation-fill-mode: both; }
 .xp-panel.is-active .xp-rise { animation-timing-function: var(--ease-out); }
 .xp-panel.is-active .xp-catch { animation: xp-pop var(--dur-base) var(--ease-out) both; }
-.xp-panel.is-active .xp-chip { animation: xp-chip-lift 360ms var(--ease-out) both; }
+.xp-panel.is-active .xp-chip { animation: xp-chip-lift 300ms var(--ease-out) both; }
 .xp-panel.is-active .xp-tick, .xp-panel.is-active .xp-gap, .xp-panel.is-active .xp-rate-gap { animation: xp-rise-in var(--dur-fast) var(--ease-out) both; }
 .xp-panel.is-active .xp-rate-buttons { animation: xp-buttons-in 200ms var(--ease-out) 480ms both; }
 .xp-panel.is-active .xp-rate-bar { animation: xp-grow 300ms var(--ease-out) both; }
@@ -2392,7 +2405,12 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .xp-panel.is-active .xp-course-head { animation: xp-head-in 240ms var(--ease-out) both; }
 .xp-panel.is-active .xp-today-pill { animation: xp-today-pop 260ms var(--ease-out) 540ms both; }
 
-@keyframes xp-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes xp-draw {
+  0% { stroke-dashoffset: 1.04; opacity: 0; }
+  2% { opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes xp-area-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes xp-pop { from { opacity: 0; transform: scale(0.75); } }
 @keyframes xp-chip-lift {
   0% { opacity: 0; transform: translate3d(0, 4px, 0); }
@@ -2484,8 +2502,9 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .xp-rate-caption strong { color: var(--label); }
 
 /* Panel 3: Self-sorting courses & lectures */
-.xp-courses { display: flex; flex-direction: column; gap: var(--spacing-3); }
+.xp-courses { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--spacing-3); }
 .xp-courses-grid {
+  margin: auto 0;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end;
 }
 .xp-course-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

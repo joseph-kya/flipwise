@@ -113,8 +113,18 @@ describe('app tab stability under messy history at 03:40 AM', () => {
     ]);
 
     window.location.hash = '#/';
-    // Warm the sheets' lazy chunks (module transform time is real time, not fake timers).
-    await Promise.all([import('./ai-import/AiImportSheet'), import('./study/StudyOptionsSheet'), import('./anki/ImportPage')]);
+    // Warm the lazy route & sheet chunks (module transform time is real time, not fake timers).
+    await Promise.all([
+      import('./ai-import/AiImportSheet'),
+      import('./study/StudyOptionsSheet'),
+      import('./anki/ImportPage'),
+      import('./onboarding/HowItWorksPage'),
+      import('./progress/ProgressPage'),
+      import('./settingsPages'),
+      import('./insights/InsightsRoute'),
+      import('./AiGuidePage'),
+      import('./notes/NotesApp'),
+    ]);
     const { App } = await import('./main');
     const { ErrorBoundary } = await import('./ErrorBoundary');
 

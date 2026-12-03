@@ -9,6 +9,7 @@
  */
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -40,45 +41,48 @@ const cachedOutcomes = () => (outcomeCache ??= ratingOutcomes());
 
 function CurveVisual({ active, motion }: { active: boolean; motion: Motion }) {
   const gaps = cachedChain();
+  const uid = useId().replace(/:/g, '');
+  const areaGradId = `xp-area-${uid}`;
+  const tailGradId = `xp-tail-${uid}`;
   const W = 320;
+  const H = 206;
   const top = 28;
-  const catchY = 102;
-  const forgetY = 112;
-  const axisY = 158;
+  const catchY = 128;
+  const forgetY = 140;
+  const axisY = 176;
   const x0 = 14;
-  const weights = gaps.map((g) => Math.log10(g / 60_000) + 0.6);
-  const scale = (W - x0 - 20) / weights.reduce((a, b) => a + b, 0);
+  const endX = W - 38;
+  const tailEndX = W - 10;
+  const weights = gaps.map((g) => Math.log10(g / 60_000) + 1.1);
+  const scale = (endX - x0) / weights.reduce((a, b) => a + b, 0);
   const xs = weights.reduce<number[]>((acc, w) => [...acc, acc.at(-1)! + w * scale], [x0]);
 
-  // Timeline starts 120ms after arrival: each decay takes longer than the last, each catch is quick.
+  // Crisp ~2.1s choreography: each decay takes slightly longer than the last, each catch snaps up cleanly.
   const times: { start: number; dur: number }[] = [];
-  let t = 0.14;
+  let t = 0.08;
   for (let i = 0; i < gaps.length; i++) {
-    const dur = 0.34 + i * 0.08;
+    const dur = 0.18 + i * 0.04;
     times.push({ start: t, dur });
-    t += dur + 0.18;
+    t += dur + 0.1;
   }
+  const lastCatchEnd = times.at(-1)!.start + times.at(-1)!.dur;
+  const tailStart = lastCatchEnd + 0.13;
+  const settledAtMs = Math.ceil((tailStart + 0.24) * 1000);
 
-  const glyph = useRef<SVGGElement>(null);
-
+  const [settled, setSettled] = useState(motion !== 'full');
   useEffect(() => {
-    const g = glyph.current;
-    if (!g || !active || motion !== 'full' || typeof g.animate !== 'function') return;
-    const total = t * 1000;
-    const frames: Keyframe[] = [{ transform: `translateX(${xs[0]}px)`, offset: 0 }];
-    times.forEach(({ start, dur }, i) => {
-      const land = (start + dur) * 1000;
-      frames.push({ transform: `translateX(${xs[i]}px)`, offset: Math.min(1, land / total) });
-      frames.push({
-        transform: `translateX(${xs[i + 1]}px)`,
-        offset: Math.min(1, (land + 180) / total),
-        easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
-      });
-    });
-    frames.sort((a, b) => (a.offset as number) - (b.offset as number));
-    const anim = g.animate(frames, { duration: total, fill: 'both', easing: 'linear' });
-    return () => anim.cancel();
-  }, [active, motion]);
+    if (motion !== 'full') {
+      setSettled(true);
+      return;
+    }
+    if (!active) {
+      setSettled(false);
+      return;
+    }
+    setSettled(false);
+    const id = window.setTimeout(() => setSettled(true), settledAtMs);
+    return () => window.clearTimeout(id);
+  }, [active, motion, settledAtMs]);
 
   const decay = (i: number) => {
     const a = xs[i];
@@ -87,83 +91,116 @@ function CurveVisual({ active, motion }: { active: boolean; motion: Motion }) {
     return `M ${a} ${top} C ${a + w * 0.14} ${top + (catchY - top) * 0.78}, ${a + w * 0.48} ${catchY - 2}, ${b} ${catchY}`;
   };
 
+  const decayArea = (i: number) => {
+    const a = xs[i];
+    const b = xs[i + 1];
+    return `${decay(i)} L ${b} ${catchY} L ${a} ${catchY} Z`;
+  };
+
+  const tailPath = `M ${endX} ${top} C ${endX + 6} ${top + 16}, ${endX + 16} ${top + 27}, ${tailEndX} ${top + 32}`;
+
   return (
-    <svg
-      className="xp-svg"
-      viewBox={`0 0 ${W} 186`}
-      role="img"
-      aria-label={`Memory fades after each review. Each review catches it just before you'd forget, and the gaps stretch: ${gaps.map(formatGap).join(', ')}.`}
-    >
-      <line className="xp-forget" x1={x0} x2={W - 6} y1={forgetY} y2={forgetY} />
-      <text className="xp-forget-label" x={W - 6} y={forgetY + 14}>forgotten</text>
-      <text className="xp-axis-label" x={x0} y={14}>memory</text>
-      <line className="xp-axis" x1={x0} x2={W - 6} y1={axisY} y2={axisY} />
-      {gaps.map((g, i) => {
-        const { start, dur } = times[i];
-        const end = start + dur;
-        const cx = xs[i + 1];
-        return (
-          <g key={i}>
-            <path
-              className="xp-anim xp-draw xp-decay"
-              pathLength={1}
-              d={decay(i)}
-              style={sv({ animationDelay: `${start}s`, animationDuration: `${dur}s` })}
-            />
-            <line
-              className="xp-anim xp-draw xp-rise"
-              pathLength={1}
-              x1={cx}
-              x2={cx}
-              y1={catchY}
-              y2={top}
-              style={sv({ animationDelay: `${end + 0.04}s`, animationDuration: '0.16s' })}
-            />
-            {/* Small flashcard chip lifting out of the curve on each catch */}
-            <rect
-              className="xp-anim xp-chip"
-              x={cx - 5}
-              y={catchY - 14}
-              width={10}
-              height={7}
-              rx={2}
-              style={sv({ animationDelay: `${end}s` })}
-            />
-            <circle
-              className="xp-anim xp-catch"
-              cx={cx}
-              cy={catchY}
-              r={4.5}
-              style={sv({ animationDelay: `${end}s`, transformOrigin: `${cx}px ${catchY}px` })}
-            />
-            <line
-              className="xp-anim xp-tick"
-              x1={cx}
-              x2={cx}
-              y1={axisY - 4}
-              y2={axisY + 4}
-              style={sv({ animationDelay: `${end}s` })}
-            />
-            <text
-              className="xp-anim xp-gap"
-              x={(xs[i] + cx) / 2}
-              y={axisY + 20}
-              style={sv({ animationDelay: `${end + 0.04}s` })}
-            >
-              {shortGap(g)}
-            </text>
-          </g>
-        );
-      })}
-      <circle cx={xs[0]} cy={top} r={4.5} className="xp-start" />
-      <g
-        ref={glyph}
-        className="xp-glyph"
-        style={{ transform: `translateX(${motion === 'full' ? xs[0] : xs.at(-1)}px)` }}
-      >
-        <rect x={-7} y={axisY - 24} width={14} height={18} rx={3} />
-      </g>
-    </svg>
+    <div className="xp-curve-wrap" data-settled={settled ? 'true' : 'false'}>
+      <div className="xp-curve-frame">
+        <svg
+          className="xp-svg"
+          viewBox={`0 0 ${W} ${H}`}
+          role="img"
+          aria-label={`Memory fades after each review. Each review catches it just before you'd forget, and the gaps stretch: ${gaps.map(formatGap).join(', ')}.`}
+        >
+          <defs>
+            <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.01" />
+            </linearGradient>
+            <linearGradient id={tailGradId} x1={endX} y1="0" x2={tailEndX} y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.08" />
+            </linearGradient>
+          </defs>
+          <line className="xp-ceiling" x1={x0} x2={tailEndX} y1={top} y2={top} />
+          <line className="xp-forget" x1={x0} x2={tailEndX} y1={forgetY} y2={forgetY} />
+          <text className="xp-forget-label" x={tailEndX} y={forgetY + 14}>forgotten</text>
+          <text className="xp-axis-label" x={x0} y={14}>memory</text>
+          <line className="xp-axis" x1={x0} x2={tailEndX} y1={axisY} y2={axisY} />
+          <line className="xp-tick-start" x1={x0} x2={x0} y1={axisY - 4} y2={axisY + 4} />
+          {gaps.map((g, i) => {
+            const { start, dur } = times[i];
+            const end = start + dur;
+            const cx = xs[i + 1];
+            return (
+              <g key={i}>
+                <path
+                  className="xp-anim xp-area"
+                  d={decayArea(i)}
+                  fill={`url(#${areaGradId})`}
+                  style={sv({ animationDelay: `${start}s`, animationDuration: `${dur + 0.08}s` })}
+                />
+                <path
+                  className="xp-anim xp-draw xp-decay"
+                  pathLength={1}
+                  d={decay(i)}
+                  style={sv({ animationDelay: `${start}s`, animationDuration: `${dur}s` })}
+                />
+                <line
+                  className="xp-anim xp-draw xp-rise"
+                  pathLength={1}
+                  x1={cx}
+                  x2={cx}
+                  y1={catchY}
+                  y2={top}
+                  style={sv({ animationDelay: `${end + 0.02}s`, animationDuration: '0.11s' })}
+                />
+                {/* Small flashcard chip lifting out of the curve on each catch */}
+                <rect
+                  className="xp-anim xp-chip"
+                  x={cx - 5}
+                  y={catchY - 15}
+                  width={10}
+                  height={7}
+                  rx={2}
+                  style={sv({ animationDelay: `${end}s` })}
+                />
+                <circle
+                  className="xp-anim xp-catch"
+                  cx={cx}
+                  cy={catchY}
+                  r={4.5}
+                  style={sv({ animationDelay: `${end}s`, transformOrigin: `${cx}px ${catchY}px` })}
+                />
+                <line
+                  className="xp-anim xp-tick"
+                  x1={cx}
+                  x2={cx}
+                  y1={axisY - 4}
+                  y2={axisY + 4}
+                  style={sv({ animationDelay: `${end}s` })}
+                />
+                <text
+                  className="xp-anim xp-gap"
+                  x={(xs[i] + cx) / 2}
+                  y={axisY + 19}
+                  style={sv({ animationDelay: `${end + 0.02}s` })}
+                >
+                  {shortGap(g)}
+                </text>
+              </g>
+            );
+          })}
+          <path
+            className="xp-anim xp-draw xp-tail"
+            pathLength={1}
+            d={tailPath}
+            stroke={`url(#${tailGradId})`}
+            style={sv({ animationDelay: `${tailStart}s`, animationDuration: '0.18s' })}
+          />
+          <circle cx={xs[0]} cy={top} r={4.5} className="xp-start" />
+        </svg>
+      </div>
+      <p className="xp-curve-foot">
+        Five good reviews stretch one card from <strong>{formatGap(gaps[0])}</strong> to <strong>{formatGap(gaps.at(-1)!)}</strong>.
+      </p>
+    </div>
   );
 }
 

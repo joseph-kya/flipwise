@@ -810,7 +810,7 @@ export function App() {
             if (location.hash !== '#/') location.hash = '#/';
           }}
         >
-          <Suspense fallback={<div className="onboarding" aria-busy="true" />}>
+          <Suspense fallback={<main id="main" className="onboarding" aria-busy="true" />}>
             <HowItWorksPage />
           </Suspense>
         </ErrorBoundary>
@@ -1142,17 +1142,6 @@ export function App() {
               onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
             />
           </Suspense>
-        ) : parts[0] === 'intro' ? (
-          <div className="section-stack">
-            <PageHeader
-              backHref={back?.href}
-              backLabel={back?.label}
-              title="Intro walkthrough"
-            />
-            <Suspense fallback={<div className="section-stack" />}>
-              <HowItWorksPage />
-            </Suspense>
-          </div>
         ) : route.screen === 'addAdvanced' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
             <AiGuidePage back={back ?? undefined} />
