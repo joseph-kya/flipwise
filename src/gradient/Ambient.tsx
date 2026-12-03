@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { MeshHandle } from './meshRenderer';
 
 /**
@@ -56,6 +56,7 @@ export function Ambient({
   variant = 'card',
   scrim = 0,
   scrimPx = 300,
+  pointerTarget,
   className,
 }: {
   /** card: fills a hero card. band: a soft band at the top of a sheet, melting into it. */
@@ -64,6 +65,8 @@ export function Ambient({
   scrim?: number;
   /** Width in CSS px, from the left edge, that holds text and gets the full scrim. */
   scrimPx?: number;
+  /** Explicit element that receives passive pointer events (e.g. a root container above a fixed stage). */
+  pointerTarget?: RefObject<HTMLElement | null>;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -79,7 +82,7 @@ export function Ambient({
     let started = false;
     let idle: number | null = null;
     let obs: IntersectionObserver | null = null;
-    const target = el.parentElement;
+    const target = pointerTarget ? pointerTarget.current : el.parentElement;
     const ric = 'requestIdleCallback' in window ? window.requestIdleCallback.bind(window) : null;
 
     const mount = () => {
@@ -92,7 +95,12 @@ export function Ambient({
       void loadMesh()
         .then((m) => {
           if (cancelled) return;
-          handle.current = m.mountMesh(el, { scrim, scrimPx, animate: animateRef.current });
+          handle.current = m.mountMesh(el, {
+            scrim,
+            scrimPx,
+            animate: animateRef.current,
+            target: target ?? undefined,
+          });
         })
         .catch(() => {
           /* CSS fallback stays */
@@ -137,7 +145,7 @@ export function Ambient({
       handle.current?.destroy();
       handle.current = null;
     };
-  }, [on, scrim, scrimPx, look]);
+  }, [on, scrim, scrimPx, look, pointerTarget]);
 
   useEffect(() => {
     handle.current?.setAnimate(animate);

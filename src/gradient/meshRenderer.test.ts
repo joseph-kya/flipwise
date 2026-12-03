@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   applyPointerDown,
   applyPointerLeave,
@@ -7,6 +7,7 @@ import {
   applyPointerUp,
   createInteractionState,
   isInteractiveTarget,
+  mountMesh,
   needsFastFrame,
   stepInteraction,
 } from './meshRenderer';
@@ -141,5 +142,107 @@ describe('gradient fluid pointer interaction', () => {
     expect(isInteractiveTarget(root, root)).toBe(false);
     expect(isInteractiveTarget(linkSpan, root)).toBe(true);
     expect(isInteractiveTarget(btn, root)).toBe(true);
+  });
+
+  it('activates a surface via explicit opts.target on a non-interactive div and ignores buttons', () => {
+    const uniforms = new Map<string, number>();
+    const glStub = {
+      VERTEX_SHADER: 0x8b31,
+      FRAGMENT_SHADER: 0x8b30,
+      LINK_STATUS: 0x8b82,
+      ARRAY_BUFFER: 0x8892,
+      STATIC_DRAW: 0x88e4,
+      FLOAT: 0x1406,
+      TRIANGLES: 0x0004,
+      createProgram: () => ({}),
+      createShader: () => ({}),
+      shaderSource: () => undefined,
+      compileShader: () => undefined,
+      attachShader: () => undefined,
+      linkProgram: () => undefined,
+      getExtension: () => null,
+      getProgramParameter: () => true,
+      useProgram: () => undefined,
+      createBuffer: () => ({}),
+      bindBuffer: () => undefined,
+      bufferData: () => undefined,
+      getAttribLocation: () => 0,
+      enableVertexAttribArray: () => undefined,
+      vertexAttribPointer: () => undefined,
+      getUniformLocation: (_p: unknown, name: string) => name,
+      viewport: () => undefined,
+      uniform1f: (loc: string | null, v: number) => {
+        if (loc) uniforms.set(loc, v);
+      },
+      uniform2f: () => undefined,
+      uniform3fv: () => undefined,
+      drawArrays: () => undefined,
+    };
+    const ctx2dStub = { drawImage: () => undefined };
+    const getCtxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(((kind: string) => (kind === 'webgl' ? glStub : ctx2dStub)) as never);
+
+    let rafId = 0;
+    const rafQueue: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return ++rafId;
+    });
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const flushRaf = (now: number) => {
+      const batch = rafQueue.splice(0);
+      for (const cb of batch) cb(now);
+    };
+
+    const root = document.createElement('div');
+    const stage = document.createElement('div');
+    const host = document.createElement('div');
+    const contentDiv = document.createElement('div');
+    const btn = document.createElement('button');
+    stage.append(host);
+    root.append(stage, contentDiv, btn);
+    document.body.append(root);
+
+    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 390,
+      bottom: 844,
+      width: 390,
+      height: 844,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const handle = mountMesh(host, { scrim: 0, scrimPx: 0, animate: true, target: root });
+    expect(handle).not.toBeNull();
+    // Finish WebGL init + first render
+    flushRaf(16);
+    flushRaf(60);
+    expect(uniforms.get('uTouch')).toBe(0);
+
+    const dispatchDown = (el: HTMLElement, pointerId: number) => {
+      const ev = new Event('pointerdown', { bubbles: true });
+      Object.assign(ev, { pointerId, pointerType: 'touch', button: 0, clientX: 180, clientY: 400 });
+      el.dispatchEvent(ev);
+    };
+
+    // Tapping a <button> inside target must NOT activate swirl
+    dispatchDown(btn, 1);
+    flushRaf(100);
+    expect(uniforms.get('uTouch')).toBe(0);
+
+    // Tapping a <div> inside target (outside host.parentElement) MUST activate swirl
+    dispatchDown(contentDiv, 2);
+    flushRaf(140);
+    expect(uniforms.get('uTouch')).toBeGreaterThan(0.5);
+
+    handle!.destroy();
+    root.remove();
+    getCtxSpy.mockRestore();
+    rafSpy.mockRestore();
+    cancelSpy.mockRestore();
   });
 });

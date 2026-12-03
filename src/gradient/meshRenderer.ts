@@ -823,7 +823,7 @@ function bindSurfacePointer(s: Surface): () => void {
 
 export function mountMesh(
   host: HTMLElement,
-  opts: { scrim: number; scrimPx: number; animate: boolean },
+  opts: { scrim: number; scrimPx: number; animate: boolean; target?: HTMLElement | null },
 ): MeshHandle | null {
   initRenderer();
   if (rendererState === 'failed') return null;
@@ -837,7 +837,7 @@ export function mountMesh(
   const initialRect = host.getBoundingClientRect();
   const s: Surface = {
     host,
-    target: host.parentElement ?? host,
+    target: opts.target ?? host.parentElement ?? host,
     canvas,
     ctx,
     scrim: opts.scrim,
