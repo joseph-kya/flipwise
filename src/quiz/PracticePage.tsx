@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Subject } from '../demoSubjects';
 import { stableCardId } from '../anki/types';
 import { CardContent } from '../anki/content';
+import { InlineMarkdown } from '../markdown';
 import { Button, CheckIcon, ChevronRight, SparklesIcon } from '../ui';
 import { makeQuestion, gradeQuestion } from './local';
 import { keywordSearch, type SearchDocument } from '../search/keyword';
@@ -312,7 +313,9 @@ function PracticeRound({
                           String.fromCharCode(65 + i)
                         )}
                       </span>
-                      <span className="option-text">{plainText(option)}</span>
+                      <span className="option-text">
+                        {card.format === 'anki' ? plainText(option) : <InlineMarkdown text={option} />}
+                      </span>
                       {selected !== null && isCorrect && <span className="option-verdict">Correct</span>}
                       {selected === i && !isCorrect && <span className="option-verdict">Incorrect</span>}
                     </button>

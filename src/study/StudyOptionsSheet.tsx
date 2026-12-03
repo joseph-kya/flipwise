@@ -255,7 +255,7 @@ export function StudyOptionsSheet({
     >
       <div className="pace-sheet-grid" style={{ '--subject': color } as CSSProperties}>
         <div className="pace-controls">
-          {isLecture && <PracticeEntries subjectId={subject.id} lectureId={lecture!.id} onNavigate={onClose} />}
+          <PracticeEntries subjectId={subject.id} lectureId={lecture?.id} onNavigate={onClose} />
           {!isLecture && (
             <Group ariaLabel="Pace preset">
               <div className="pace-block">

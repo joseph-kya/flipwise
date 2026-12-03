@@ -736,7 +736,9 @@ export function App() {
     ? routeSubject
     : undefined;
   const washColor = washSubject ? subjectColor(washSubject.id, washSubject.name) : notesWashColor;
-  const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !noteOverlay;
+  // Quiz, Test me and chat are full-screen: no tab bar, no desktop top bar (the back link is the way out).
+  const immersive = isImmersivePractice(parts);
+  const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !noteOverlay && !immersive;
   const isTopTabRoute = route.isTabRoot;
   const routeScreenKey =
     parts[0] === 'notes'
@@ -836,7 +838,7 @@ export function App() {
   return (
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
-      <div className="app" aria-hidden={Boolean(noteOverlay)}>
+      <div className={`app${immersive ? ' app-immersive' : ''}`} aria-hidden={Boolean(noteOverlay)}>
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">
@@ -891,7 +893,7 @@ export function App() {
         )}
         <main
         id="main"
-        className={`main${showTabBar ? ' main-above-tabbar' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
+        className={`main${showTabBar ? ' main-above-tabbar' : ''}${immersive ? ' main-immersive' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
@@ -984,6 +986,7 @@ export function App() {
               onBeforeStudyNavigate={captureSubjectsBeforeNavigate}
               restoreSnapshotRef={subjectsReturnSnapshotRef}
               onOpenAiImport={openAiSheet}
+              onOpenLectureOptions={(subjectId, lectureId) => openStudySheet({ subjectId, lectureId })}
             />
           </div>
         ) : parts[0] === 'subjects' && routeSubject ? (
@@ -1217,7 +1220,7 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
-      <PracticeBackdrop active={isImmersivePractice(parts)} />
+      <PracticeBackdrop active={immersive} />
 
       {showTabBar && (
         <nav className="tabbar" aria-label="Tab navigation">

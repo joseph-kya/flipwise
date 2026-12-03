@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { stableCardId } from './anki/types';
+import { PracticeEntries } from './ai/AskEntry';
 import { useSubjects } from './contentCatalog';
 import type { Lecture, Subject } from './demoSubjects';
 import { Ambient } from './gradient/Ambient';
@@ -134,6 +135,7 @@ export function SubjectGroup({
   onBeforeStudyNavigate,
   restoreSnapshotRef,
   onOpenAiImport,
+  onOpenLectureOptions,
   only,
 }: {
   log: readonly ReviewEvent[];
@@ -147,6 +149,8 @@ export function SubjectGroup({
   }) => void;
   restoreSnapshotRef?: MutableRefObject<SubjectsReturnSnapshot | null>;
   onOpenAiImport?: () => void;
+  /** Subjects tab: each lesson row gets the options button, which holds Quick quiz / Test me / Ask for that lesson. */
+  onOpenLectureOptions?: (subjectId: string, lectureId: string) => void;
   /** Today: show only these subjects, each with its due count (empty map: render nothing). */
   only?: ReadonlyMap<string, number>;
 }) {
@@ -243,12 +247,20 @@ export function SubjectGroup({
             <div id={panelId} className="accordion-shell" aria-hidden={!isOpen}>
               {isOpen && (
                 <div className="accordion-inner">
+                  {!only && (
+                    <div className="subject-practice">
+                      <PracticeEntries subjectId={s.id} />
+                    </div>
+                  )}
                   <div className="lesson-list">
                     <LessonRows
                       subject={s}
                       log={log}
                       preloadStudy={preloadStudy}
                       onBeforeStudyNavigate={onBeforeStudyNavigate}
+                      onOpenLectureOptions={
+                        onOpenLectureOptions ? (lectureId) => onOpenLectureOptions(s.id, lectureId) : undefined
+                      }
                     />
                   </div>
                 </div>

@@ -9,6 +9,11 @@ function inline(text: string): ReactNode[] {
   });
 }
 
+/** One-line rendering for places that cannot hold blocks (quiz options): bold, italics and code, lists flattened. */
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{inline(text.replace(/\r\n/g, '\n').replace(/^\s*[-*+]\s+/gm, '').replace(/\s*\n+\s*/g, ' · ').trim())}</>;
+}
+
 const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
 const separator = (line: string) => cells(line).every(cell => /^:?-{3,}:?$/.test(cell));
 

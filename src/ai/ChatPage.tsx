@@ -67,8 +67,12 @@ export function ChatPage({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const pending = useRef(false);
+  const pageEl = useRef<HTMLDivElement>(null);
+  const lastTurn = useRef<HTMLElement>(null);
   const last = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
+  /** Pixels of the layout viewport the floating composer (plus keyboard or safe area) covers. */
+  const covered = useRef(96);
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -91,24 +95,55 @@ export function ChatPage({
   const label = scopeLabel(scope, subjects, index);
   const starters = starterQuestions(scope, subjects, documents, page);
 
-  // Keep the composer above the on-screen keyboard (visualViewport shrinks, layout viewport doesn't).
-  useEffect(() => {
+  /**
+   * Bring the newest message into view above the composer. A reply taller than the space above the
+   * composer starts at its question instead, so its first lines are never scrolled off the top.
+   */
+  const scrollNewest = (behavior: ScrollBehavior) => {
+    const turn = lastTurn.current;
+    const answer = last.current;
+    if (!turn || !answer) return;
     const viewport = window.visualViewport;
-    if (!ready || !viewport) return;
+    const room = (viewport?.height ?? window.innerHeight) - covered.current - 24;
+    if (turn.getBoundingClientRect().height > room) turn.scrollIntoView?.({ block: 'start', behavior });
+    else answer.scrollIntoView?.({ block: 'end', behavior });
+  };
+
+  // The composer floats above the safe area or the on-screen keyboard (visualViewport shrinks, the
+  // layout viewport doesn't). Publish the keyboard inset and how much the composer covers, so the
+  // message list pads and scrolls clear of it (practice.css .chat-page).
+  useEffect(() => {
+    const root = pageEl.current;
+    const dockEl = dock.current;
+    if (!ready || !root || !dockEl) return;
+    const viewport = window.visualViewport;
+    let keyboard = 0;
     const update = () => {
-      const height = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
-      dock.current?.style.setProperty('--chat-keyboard-inset', `${height}px`);
+      const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+      root.style.setProperty('--chat-keyboard-inset', `${Math.round(inset)}px`);
+      covered.current = Math.ceil(Math.max(0, window.innerHeight - dockEl.getBoundingClientRect().top));
+      root.style.setProperty('--chat-clear', `${covered.current}px`);
+      // Keyboard opening or closing while typing: keep the newest message visible above the composer.
+      if (Math.abs(inset - keyboard) > 1 && document.activeElement === input.current) {
+        requestAnimationFrame(() => scrollNewest('auto'));
+      }
+      keyboard = inset;
     };
     update();
-    viewport.addEventListener('resize', update);
-    viewport.addEventListener('scroll', update);
+    viewport?.addEventListener('resize', update);
+    viewport?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(dockEl);
     return () => {
-      viewport.removeEventListener('resize', update);
-      viewport.removeEventListener('scroll', update);
+      viewport?.removeEventListener('resize', update);
+      viewport?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      observer?.disconnect();
     };
   }, [ready]);
   useEffect(() => {
-    if (turns.length || busy) last.current?.scrollIntoView?.({ block: 'end', behavior: 'smooth' });
+    if (turns.length || busy) scrollNewest('smooth');
   }, [turns, busy]);
   // Grow the composer with its text, up to five lines.
   useEffect(() => {
@@ -159,7 +194,7 @@ export function ChatPage({
   })();
 
   return (
-    <div className={`practice section-stack chat-page${ready ? ' chat-active' : ''}`}>
+    <div ref={pageEl} className={`practice section-stack chat-page${ready ? ' chat-active' : ''}`}>
       <PracticeHeader
         title="Chat with your cards & notes"
         plain
@@ -221,6 +256,7 @@ export function ChatPage({
         </div>
       ) : (
         <>
+          <p className="chat-privacy">Matching excerpts and your recent questions go to your AI provider.</p>
           {page && (
             <p className="chat-page-context">
               About this section: <strong>{page.heading}</strong>
@@ -249,7 +285,7 @@ export function ChatPage({
           )}
           <div className="chat-history" aria-label="Conversation" aria-live="polite">
             {turns.map(({ question: asked, reply }, i) => (
-              <article key={i} className="chat-turn">
+              <article key={i} className="chat-turn" ref={i === turns.length - 1 ? lastTurn : undefined}>
                 <p className="chat-bubble chat-question">{asked}</p>
                 <div className="chat-bubble chat-answer" ref={i === turns.length - 1 ? last : undefined}>
                   {reply ? (
@@ -328,7 +364,6 @@ export function ChatPage({
                   <SendIcon />
                 </button>
               </div>
-              <p className="chat-privacy">Matching excerpts and your recent questions go to your AI provider.</p>
             </form>
           </div>
         </>

@@ -66,7 +66,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
     }
   };
   return (
-    <div className="section-stack practice">
+    <div className="section-stack practice power-up-page">
       <PracticeHeader
         title="AI power-up"
         backHref="#/settings"
