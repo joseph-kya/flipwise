@@ -2,6 +2,7 @@ export type Provider = 'gemini' | 'openrouter';
 export type Feature = 'chat' | 'quiz' | 'test';
 export interface AiSettings {
   enabled: boolean;
+  embeddings?: boolean;
   provider: Provider;
   models: Partial<Record<Feature, string>>;
 }
@@ -11,10 +12,14 @@ export const defaultSettings: AiSettings = {
   models: {},
 };
 /** Separate device-only database. Never enters deck, settings-sync or review payloads. */
-async function database(): Promise<IDBDatabase> {
+export async function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('flipwise-ai', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('local');
+    const request = indexedDB.open('flipwise-ai', 2);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('local'))
+        request.result.createObjectStore('local');
+      request.result.createObjectStore('vectors', { keyPath: 'id' });
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(new Error('Device storage unavailable'));
   });

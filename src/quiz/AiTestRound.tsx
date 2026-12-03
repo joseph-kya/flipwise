@@ -1,3 +1,4 @@
+import { AnswerReveal } from './PracticeHeader';
 import { useRef, useState } from 'react';
 import { generate } from '../ai/providers';
 import { CardContent } from '../anki/content';
@@ -151,7 +152,7 @@ export function AiTestRound({
           {graded ? (
             <>
               <Group>
-                <div className="practice-content">
+                <AnswerReveal key={card.cardId}>
                   <div>
                     <h2>Your answer</h2>
                     <p>{entries[index].answer}</p>
@@ -166,7 +167,7 @@ export function AiTestRound({
                       <p>{suggestion.feedback}</p>
                     </div>
                   )}
-                </div>
+                </AnswerReveal>
               </Group>
               <RatingButtons rate={confirm} saving={busy} />
             </>

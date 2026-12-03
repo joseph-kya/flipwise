@@ -1,3 +1,4 @@
+import { embeddingsReady, semanticSearch } from '../ai/embeddings';
 import { AiTestRound } from './AiTestRound';
 import { useAiReady } from './useAiReady';
 import { makeAiQuiz } from './aiQuiz';
@@ -6,12 +7,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Subject } from '../demoSubjects';
 import { stableCardId } from '../anki/types';
 import { CardContent } from '../anki/content';
-import { Button, Group, PageHeader } from '../ui';
+import { Button, CheckIcon, Group } from '../ui';
 import { makeQuestion, gradeQuestion } from './local';
 import { keywordSearch, type SearchDocument } from '../search/keyword';
 import { cardDocuments, noteDocuments, plainText } from '../search/documents';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import { ratingEvent } from '../scheduler';
+import { AnswerReveal, PracticeHeader } from './PracticeHeader';
 import './practice.css';
 
 export interface PracticeProps {
@@ -168,34 +170,97 @@ export function PracticePage({
       setBusy(false);
     }
   };
-  const results = useMemo(
-    () =>
-      mode === 'search'
-        ? keywordSearch([...cardDocuments(subjects), ...notes], query)
-        : [],
-    [mode, subjects, notes, query],
+  const documents = useMemo(
+    () => (mode === 'search' ? [...cardDocuments(subjects), ...notes] : []),
+    [mode, subjects, notes],
   );
+  const keyword = useMemo(
+    () => keywordSearch(documents, query),
+    [documents, query],
+  );
+  const [semanticAvailable, setSemanticAvailable] = useState(false);
+  const [semantic, setSemantic] = useState<
+    Awaited<ReturnType<typeof semanticSearch>>
+  >([]);
+  const [semanticNotice, setSemanticNotice] = useState('');
+  const semanticRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (mode !== 'search') return;
+    let active = true;
+    void embeddingsReady()
+      .then((value) => {
+        if (active) setSemanticAvailable(value);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      semanticRequest.current?.abort();
+    };
+  }, [mode]);
+  const searchMeaning = async () => {
+    const controller = new AbortController();
+    semanticRequest.current?.abort();
+    semanticRequest.current = controller;
+    setSemanticNotice('Searching by meaning…');
+    try {
+      const matches = await semanticSearch(documents, query, controller.signal);
+      if (controller.signal.aborted) return;
+      setSemantic(matches);
+      setSemanticNotice(
+        matches.length
+          ? 'Matches by meaning'
+          : 'No indexed matches. Showing keyword results.',
+      );
+    } catch {
+      if (!controller.signal.aborted)
+        setSemanticNotice(
+          'Search by meaning is unavailable. Showing keyword results.',
+        );
+    }
+  };
+  const results = semantic.length ? semantic : keyword;
   if (mode === 'search')
     return (
       <div className="section-stack practice">
-        <PageHeader
+        <PracticeHeader
           title="Search your cards and notes"
+          subtitle="Find a concept across your study material."
           backHref="#/subjects"
           backLabel="Subjects"
         />
-        <Button variant="secondary" href="#/practice/chat">Chat with your cards</Button>
+        <Button variant="secondary" href="#/practice/chat">
+          Chat with your cards
+        </Button>
         <label>
           Search
           <input
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              semanticRequest.current?.abort();
+              setSemantic([]);
+              setSemanticNotice('');
+              setQuery(e.target.value);
+            }}
             placeholder="Words, topics or tags"
           />
         </label>
+        {semanticAvailable && query.trim() && (
+          <Button
+            onClick={() => void searchMeaning()}
+            disabled={semanticNotice === 'Searching by meaning…'}
+          >
+            Search by meaning
+          </Button>
+        )}
+        {semanticNotice && (
+          <p className="row-sub" role="status">
+            {semanticNotice}
+          </p>
+        )}
         <Group>
           {results.map(({ document: d }) => (
-            <a className="group-row" href={d.href} key={d.id}>
+            <a className="group-row practice-result" href={d.href} key={d.id}>
               <span>
                 <strong>{d.title}</strong>
                 <span className="row-sub">
@@ -211,8 +276,8 @@ export function PracticePage({
       </div>
     );
   return (
-    <div className="section-stack practice">
-      <PageHeader
+    <div className={`section-stack practice practice-${mode}`}>
+      <PracticeHeader
         title={
           mode === 'quiz'
             ? 'Quick quiz'
@@ -228,12 +293,12 @@ export function PracticePage({
               : '#/subjects'
         }
         backLabel={mode === 'card' ? 'Search' : 'Subjects'}
+        subtitle={
+          mode === 'quiz'
+            ? 'A quick recall check outside your review schedule.'
+            : 'Recall in your own words, then rate your answer.'
+        }
       />
-      <p>
-        {mode === 'quiz'
-          ? 'A quick check from your own cards. Quiz answers do not change your study schedule.'
-          : 'Write your answer, reveal the card, then choose your rating. Ratings update your normal study schedule.'}
-      </p>
       {mode === 'test' && ready && !aiTest && deck.length > 0 && (
         <Button variant="secondary" onClick={() => setAiTest(true)}>
           Start AI feedback round
@@ -251,8 +316,8 @@ export function PracticePage({
       {!ready && mode !== 'card' && (
         <p className="row-sub">
           {mode === 'quiz'
-            ? 'Try AI-written questions with the optional power-up.'
-            : 'Get AI feedback with the optional power-up.'}{' '}
+            ? 'Want AI-written questions?'
+            : 'Want feedback on your answer?'}{' '}
           <a href="#/settings/ai">Set it up</a>
         </p>
       )}
@@ -305,45 +370,61 @@ export function PracticePage({
             <>
               <div className="practice-options">
                 {question.options.map((option, i) => (
-                  <Button
+                  <button
                     key={i}
-                    variant="secondary"
+                    type="button"
                     aria-pressed={selected === i}
-                    className={
-                      selected !== null && i === question.correctIndex
-                        ? 'practice-correct'
-                        : undefined
-                    }
+                    className={`btn btn-secondary ${
+                      selected === null
+                        ? ''
+                        : i === question.correctIndex
+                          ? 'practice-correct'
+                          : selected === i
+                            ? 'practice-wrong'
+                            : ''
+                    }`}
                     disabled={selected !== null}
                     onClick={() => setSelected(i)}
                   >
                     <span>
                       <b>{String.fromCharCode(65 + i)}.</b> {plainText(option)}
                     </span>
-                  </Button>
+                    {selected !== null && i === question.correctIndex && (
+                      <span className="option-verdict">
+                        <CheckIcon size={16} /> Correct
+                      </span>
+                    )}
+                    {selected === i && i !== question.correctIndex && (
+                      <span className="option-verdict">
+                        <span aria-hidden="true">✕</span> Incorrect
+                      </span>
+                    )}
+                  </button>
                 ))}
               </div>
               {selected !== null && (
                 <Group>
-                  <div className="practice-content" role="status">
+                  <AnswerReveal status>
                     <h2>
                       {gradeQuestion(question, selected)
                         ? 'Correct'
                         : 'Not quite'}
                     </h2>
                     <CardContent card={card} side="back" media={media} />
-                    {!gradeQuestion(question, selected) && (
-                      <Button
-                        variant="secondary"
-                        href={`#/practice/card/${encodeURIComponent((card as (typeof deck)[number]).cardId)}`}
-                      >
-                        Study this card
+                    <div className="practice-answer-actions">
+                      {!gradeQuestion(question, selected) && (
+                        <Button
+                          variant="secondary"
+                          href={`#/practice/card/${encodeURIComponent((card as (typeof deck)[number]).cardId)}`}
+                        >
+                          Study this card
+                        </Button>
+                      )}
+                      <Button variant="primary" onClick={next}>
+                        Next question
                       </Button>
-                    )}
-                    <Button variant="primary" onClick={next}>
-                      Next question
-                    </Button>
-                  </div>
+                    </div>
+                  </AnswerReveal>
                 </Group>
               )}
             </>
@@ -365,9 +446,9 @@ export function PracticePage({
               ) : (
                 <>
                   <Group>
-                    <div className="practice-content">
+                    <AnswerReveal>
                       <CardContent card={card} side="back" media={media} />
-                    </div>
+                    </AnswerReveal>
                   </Group>
                   <RatingButtons rate={rate} saving={busy} />
                 </>

@@ -304,6 +304,7 @@ export function AiImportFlow({
         )}
         <ImportPreview
           preview={activePreview}
+          existing={existing}
           report={merged.report}
           busy={busy}
           onConfirm={() => void handleConfirm()}

@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Subject } from '../demoSubjects';
 import { useAiReady } from '../quiz/useAiReady';
 import { cardDocuments, noteDocuments } from '../search/documents';
-import { Button, Group, PageHeader } from '../ui';
+import { Button, Group } from '../ui';
+import { PracticeHeader } from '../quiz/PracticeHeader';
 import { askCards, chatCardDraft } from './chat';
 
 type Turn = { question: string; reply: Awaited<ReturnType<typeof askCards>> };
@@ -27,16 +28,54 @@ export function ChatPage({
     [subject, subjects],
   );
 
-  async function ask(event: FormEvent) {
+  const last = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!ready || !viewport) return;
+    const update = () => {
+      const height = Math.max(
+        0,
+        window.innerHeight - viewport.height - viewport.offsetTop,
+      );
+      dock.current?.style.setProperty('--chat-keyboard-inset', `${height}px`);
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, [ready]);
+  const starters = [
+    ...new Set(
+      cards
+        .map((card) => card.title)
+        .filter((title) => title.length > 6 && title.length < 82),
+    ),
+  ].slice(0, 3);
+  useEffect(() => {
+    if (turns.length) last.current?.scrollIntoView?.({ block: 'end' });
+  }, [turns]);
+  async function ask(event: FormEvent, starter = question) {
     event.preventDefault();
-    const text = question.trim();
+    const text = starter.trim();
     if (!ready || !text || pending.current) return;
     pending.current = true;
     setBusy(true);
     setNotice('');
     try {
       const notes = await noteDocuments();
-      const reply = await askCards(text, [...cards, ...notes]);
+      const reply = await askCards(
+        text,
+        [...cards, ...notes],
+        turns.flatMap((turn) =>
+          turn.reply
+            ? [{ question: turn.question, answer: turn.reply.text }]
+            : [],
+        ),
+      );
       setTurns((previous) => [...previous, { question: text, reply }]);
       setQuestion('');
     } catch (error) {
@@ -52,9 +91,10 @@ export function ChatPage({
   }
 
   return (
-    <div className="practice section-stack">
-      <PageHeader
+    <div className={`practice section-stack${ready ? ' chat-active' : ''}`}>
+      <PracticeHeader
         title="Chat with your cards"
+        subtitle="Ask a question and follow the answer back to your study material."
         backHref={subject ? `#/subjects/${subject.id}` : '#/practice/search'}
         backLabel={subject ? subject.name : 'Search'}
       />
@@ -75,79 +115,119 @@ export function ChatPage({
         </Group>
       ) : (
         <>
-          {turns.map(({ question: asked, reply }, index) => (
-            <Group key={index}>
-              <div className="practice-content">
-                <h2>{asked}</h2>
-                {reply ? (
-                  <>
-                    <p className="chat-reply">
-                      {reply.text.split(/(\[\d+\])/g).map((part, i) => {
-                        const match = /^\[(\d+)\]$/.exec(part);
-                        const source =
-                          match && reply.sources[Number(match[1]) - 1];
-                        return source ? (
-                          <a key={i} href={source.href} title={source.title}>
-                            {part}
-                          </a>
-                        ) : (
-                          part
-                        );
-                      })}
+          {!turns.length && (
+            <section className="chat-starters" aria-label="Suggested questions">
+              <h2>Start with a question</h2>
+              {(starters.length
+                ? starters
+                : [
+                    'What are the main ideas in my notes?',
+                    'What should I review first?',
+                  ]
+              ).map((title) => {
+                const prompt = title.endsWith('?') ? title : `Explain ${title}`;
+                return (
+                  <Button
+                    key={title}
+                    disabled={busy}
+                    onClick={(event) => void ask(event, prompt)}
+                  >
+                    {prompt}
+                  </Button>
+                );
+              })}
+            </section>
+          )}
+          <div
+            className="chat-history"
+            aria-label="Conversation"
+            aria-live="polite"
+          >
+            {turns.map(({ question: asked, reply }, index) => (
+              <article key={index} className="chat-turn">
+                <p className="chat-question">{asked}</p>
+                <div
+                  className="practice-content chat-answer"
+                  ref={index === turns.length - 1 ? last : undefined}
+                >
+                  {reply ? (
+                    <>
+                      <p className="chat-reply">
+                        {reply.text.split(/(\[\d+\])/g).map((part, i) => {
+                          const match = /^\[(\d+)\]$/.exec(part);
+                          const source =
+                            match && reply.sources[Number(match[1]) - 1];
+                          return source ? (
+                            <a key={i} href={source.href} title={source.title}>
+                              {part}
+                            </a>
+                          ) : (
+                            part
+                          );
+                        })}
+                      </p>
+                      <p className="row-sub">
+                        {reply.provider === 'gemini' ? 'Gemini' : 'OpenRouter'}{' '}
+                        · {reply.model} ·{' '}
+                        {reply.remaining === undefined
+                          ? `${reply.used} requests here today`
+                          : `about ${reply.remaining} left today`}
+                      </p>
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          onDraft(
+                            chatCardDraft(
+                              asked,
+                              reply.text,
+                              `${subject?.collectionLabel ?? 'Study'}::${subject?.name ?? 'Chat notes'}::Chat drafts`,
+                            ),
+                          )
+                        }
+                      >
+                        Make a card from this
+                      </Button>
+                    </>
+                  ) : (
+                    <p>
+                      No matching study material. Try a term from your cards or
+                      notes.
                     </p>
-                    <p className="row-sub">
-                      {reply.provider === 'gemini' ? 'Gemini' : 'OpenRouter'} ·{' '}
-                      {reply.model} ·{' '}
-                      {reply.remaining === undefined
-                        ? `${reply.used} requests here today`
-                        : `about ${reply.remaining} left today`}
-                    </p>
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        onDraft(
-                          chatCardDraft(
-                            asked,
-                            reply.text,
-                            `${subject?.collectionLabel ?? 'Study'}::${subject?.name ?? 'Chat notes'}::Chat drafts`,
-                          ),
-                        )
-                      }
-                    >
-                      Make a card from this
-                    </Button>
-                  </>
-                ) : (
-                  <p>
-                    No matching study material. Try a term from your cards or
-                    notes.
-                  </p>
-                )}
-              </div>
-            </Group>
-          ))}
-          <form className="section-stack" onSubmit={ask}>
-            <label>
-              Ask a question
-              <textarea
-                value={question}
-                maxLength={700}
-                onChange={(event) => setQuestion(event.target.value)}
-              />
-            </label>
-            <p className="row-sub">
-              Your question and up to five matching card or note excerpts go to
-              your selected provider.
-            </p>
-            <button
-              className="btn btn-primary"
-              type="submit"
-              disabled={busy || !question.trim()}
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="chat-dock" ref={dock}>
+            <form
+              className="chat-composer"
+              onSubmit={(event) => void ask(event)}
             >
-              {busy ? 'Looking through your cards…' : 'Ask'}
-            </button>
-          </form>
-          {notice && <p role="status">{notice}</p>}
+              <div className="chat-input-row">
+                <textarea
+                  aria-label="Ask a question"
+                  placeholder="Ask a question…"
+                  rows={1}
+                  value={question}
+                  maxLength={700}
+                  onChange={(event) => setQuestion(event.target.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={busy || !question.trim()}
+                >
+                  {busy ? 'Asking…' : 'Ask'}
+                </button>
+              </div>
+              <p className="row-sub" role="status">
+                {notice ||
+                  (busy
+                    ? 'Looking through your study material…'
+                    : 'Your recent conversation and matching excerpts go to your selected AI provider.')}
+              </p>
+            </form>
+          </div>
         </>
       )}
     </div>

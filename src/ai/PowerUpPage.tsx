@@ -1,7 +1,9 @@
+import { EmbeddingSettings } from './EmbeddingSettings';
+import type { Subject } from '../demoSubjects';
 import { ModelSettings } from './ModelSettings';
 import { useEffect, useState } from 'react';
-import { Button, Group, PageHeader, Switch } from '../ui';
-import { Ambient } from '../gradient/Ambient';
+import { Button, Group, Switch } from '../ui';
+import { PracticeHeader } from '../quiz/PracticeHeader';
 import { beginOpenRouter, finishOpenRouter, geminiModels } from './connect';
 import {
   getAiSettings,
@@ -12,7 +14,7 @@ import {
   defaultSettings,
 } from './storage';
 import '../quiz/practice.css';
-export function PowerUpPage() {
+export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
   const [settings, setSettings] = useState<AiSettings>(defaultSettings),
     [gemini, setGemini] = useState(false),
     [router, setRouter] = useState(false),
@@ -65,24 +67,12 @@ export function PowerUpPage() {
   };
   return (
     <div className="section-stack practice">
-      <PageHeader
+      <PracticeHeader
         title="AI power-up"
         backHref="#/settings"
         backLabel="Settings"
+        subtitle="Connect your own AI for quizzes, feedback, and chat."
       />
-      <Group>
-        <div
-          className="practice-content"
-          style={{ position: 'relative', isolation: 'isolate' }}
-        >
-          <Ambient variant="band" scrim={0.85} scrimPx={640} />
-          <h2>More ways to practise</h2>
-          <p>
-            Optional feedback, quizzes and chat using your own AI. Core study
-            always works without it.
-          </p>
-        </div>
-      </Group>
       <Group>
         <div className="group-row power-up-toggle">
           <span>AI power-up</span>
@@ -231,6 +221,12 @@ export function PowerUpPage() {
           save={save}
         />
       )}
+      <EmbeddingSettings
+        subjects={subjects}
+        enabled={Boolean(settings.embeddings)}
+        available={settings.enabled && gemini}
+        onChange={(embeddings) => save({ embeddings })}
+      />
       {error && <p role="alert">{error}</p>}
       <p className="row-sub">
         Deck generation stays with the{' '}

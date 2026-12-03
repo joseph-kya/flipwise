@@ -229,6 +229,7 @@ export function ImportPage({
           {preview && merged && (
             <ImportPreview
               preview={preview}
+              existing={existing}
               report={merged.report}
               busy={busy}
               onConfirm={() => void confirm()}

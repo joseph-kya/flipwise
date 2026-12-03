@@ -41,7 +41,7 @@ export async function usage(provider: Provider, model: string): Promise<Usage> {
     : { day: usageDay(provider), count: 0 };
 }
 let usageQueue: Promise<unknown> = Promise.resolve();
-function updateUsage(
+export function updateUsage(
   provider: Provider,
   model: string,
   patch: Partial<Usage> = {},
@@ -143,6 +143,41 @@ export function estimatedRemaining(
   return cap === undefined ? undefined : Math.max(0, cap - count);
 }
 
+export async function recordRateLimit(
+  provider: Provider,
+  model: string,
+  response: Response,
+): Promise<number> {
+  let body = '';
+  try {
+    body = JSON.stringify(await response.json());
+  } catch {}
+  const retry = response.headers.get('Retry-After');
+  const seconds = retry ? Number(retry) : NaN;
+  const headerTime = retry
+    ? Number.isFinite(seconds)
+      ? Date.now() + Math.max(1, seconds) * 1000
+      : Date.parse(retry)
+    : NaN;
+  const retryDelay = /"retryDelay":"([0-9.]+)s"/.exec(body);
+  const perMinute = /per.?minute|\brpm\b/i.test(body);
+  const daily = /per.?day|daily|\brpd\b|GenerateRequestsPerDay/i.test(body);
+  const until = Number.isFinite(headerTime)
+    ? headerTime
+    : retryDelay || perMinute
+      ? Date.now() + Math.max(1, retryDelay ? Number(retryDelay[1]) : 60) * 1000
+      : NaN;
+  const out = daily || !Number.isFinite(until);
+  await updateUsage(
+    provider,
+    model,
+    out ? { out: true } : { blockedUntil: until },
+  );
+  if (provider === 'openrouter' && daily)
+    await updateUsage(provider, 'all', { out: true });
+  return out ? +nextReset(provider) : until;
+}
+
 export interface AiReply {
   text: string;
   provider: Provider;
@@ -228,27 +263,8 @@ export async function generate(
               }),
             });
       if (response.status === 429) {
-        let body = '';
-        try {
-          body = JSON.stringify(await response.json());
-        } catch {}
-        const retry = response.headers.get('Retry-After');
-        const seconds = retry ? Number(retry) : NaN;
-        const until = retry
-          ? Number.isFinite(seconds)
-            ? Date.now() + Math.max(1, seconds) * 1000
-            : Date.parse(retry)
-          : NaN;
-        const daily = /per.?day|daily|rpd|GenerateRequestsPerDay/i.test(body);
-        const out = daily || !Number.isFinite(until);
-        await updateUsage(
-          provider,
-          model.id,
-          out ? { out: true } : { blockedUntil: until },
-        );
-        if (provider === 'openrouter' && daily)
-          await updateUsage(provider, 'all', { out: true });
-        if (!out) earliest = new Date(Math.min(+earliest, until));
+        const until = await recordRateLimit(provider, model.id, response);
+        earliest = new Date(Math.min(+earliest, until));
         continue;
       }
       if (!response.ok) {

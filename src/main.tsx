@@ -1199,7 +1199,7 @@ export function App() {
             />
           </Suspense>
         ) : parts[0] === 'settings' && parts[1] === 'ai' ? (
-          <PowerUpPage />
+          <PowerUpPage subjects={subjects} />
         ) : parts[0] === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
             <AppearancePage

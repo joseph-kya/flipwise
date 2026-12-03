@@ -68,6 +68,13 @@ it('quiz reveals a miss and offers study without scheduling', async () => {
   const { host, root, append } = await mount('quiz');
   await click(host, 'Other');
   expect(host.textContent).toContain('Not quite');
+  expect(host.querySelector('.practice-wrong')?.textContent).toContain(
+    '✕ Incorrect',
+  );
+  expect(host.querySelector('.practice-wrong')?.textContent).toContain('Other');
+  expect(host.querySelector('.practice-correct')?.textContent).toContain(
+    'Answer',
+  );
   expect(host.textContent).toContain('Study this card');
   expect(append).not.toHaveBeenCalled();
   await act(async () => root.unmount());
@@ -104,6 +111,18 @@ it('links matched cards and notes using keyword search without a key', async () 
     (link) => link.getAttribute('href'),
   );
   expect(resultLinks).toEqual(['#/card', '#/notes/subject/lecture']);
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it('marks a correct tap without marking another choice incorrect', async () => {
+  const { host, root, append } = await mount('quiz');
+  await click(host, 'Answer');
+  expect(
+    host.querySelector('.practice-correct[aria-pressed="true"]'),
+  ).not.toBeNull();
+  expect(host.querySelector('.practice-wrong')).toBeNull();
+  expect(append).not.toHaveBeenCalled();
   await act(async () => root.unmount());
   host.remove();
 });
