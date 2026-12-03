@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Ambient } from '../gradient/Ambient';
 import { plural } from '../plural';
 import type { ReviewEvent } from '../reviewLog';
 import type { EffectiveMotion } from '../settings';
@@ -290,6 +291,7 @@ export function CalendarPage({ events, today, timeZone, motion = 'full', headerA
             {visibleMonthSummary.newCardsLearned} new learned
           </span>
         </div>
+        <Ambient variant="band" />
       </section>
 
       <div className="cal-layout">

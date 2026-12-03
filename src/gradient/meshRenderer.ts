@@ -14,7 +14,7 @@ export interface MeshHandle {
 const SCALE = 0.5; // canvas px per CSS px
 const MAX_W = 480;
 const FRAME_MS = 1000 / 30;
-const SPEED = 0.55; // shader seconds per real second: a full drift takes ~20s
+const SPEED = 1.1; // shader seconds per real second (~2x faster drift, full drift ~10s)
 
 const VERT = `attribute vec2 a;varying vec2 vUv;void main(){vUv=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
 

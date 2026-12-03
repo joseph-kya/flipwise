@@ -14,12 +14,14 @@ const PAL = {
 };
 const SCRIM = 0.7;
 const SCRIM_PX = 300;
-// [label, palette, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top)]
+// [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx]
 const SURFACES = [
   ['Today hero 390', 358, 148, 0.05, 0.62, 0.15, 0.85],
   ['Today hero 1280', 712, 116, 0.02, 0.21, 0.15, 0.85],
   ['Notes hero 390', 358, 168, 0.05, 0.55, 0.4, 0.95],
   ['Notes hero 1280', 712, 130, 0.02, 0.2, 0.4, 0.95],
+  ['Subject hero 390', 358, 148, 0.2, 0.76, 0.12, 0.52, 360],
+  ['Subject hero 1280', 712, 116, 0.1, 0.45, 0.15, 0.85, 360],
 ];
 const INTENSITY = { bold: 1, subtle: 0.55 };
 const PLACES = [];
@@ -55,10 +57,10 @@ function pixel(C, k, W, H, end, u, vv, t) {
 }
 
 let failed = false;
-for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1] of PLACES) {
+for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX] of PLACES) {
   const C = PAL[pal].map(hex);
   const W = Math.round(cssW * 0.5), H = Math.round(cssH * 0.5); // the shader's render size
-  const end = Math.min(0.9, SCRIM_PX / cssW);
+  const end = Math.min(0.9, scrimPx / cssW);
   let worst = 99, at = 0;
   for (let t = 0; t < 300; t += 1.1) {
     const crs = [];

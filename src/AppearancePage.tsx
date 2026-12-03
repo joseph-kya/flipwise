@@ -288,7 +288,7 @@ export function AppearancePage({
           <Group ariaLabel="Gradients">
             <Row
               title="Gradients"
-              subtitle="Today, Notes, sheets and session complete"
+              subtitle="Heroes, Calendar summary, sheets and empty states"
               trailing={
                 <Switch
                   ariaLabel="Gradients on cards and sheets"

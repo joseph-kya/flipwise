@@ -769,6 +769,7 @@ export function StudySession({
   if (caughtUp) {
     return (
       <Group divider={false} ariaLabel="Study queue empty" className="caught-up">
+        <Ambient variant="band" />
         <h1 className="page-title">All caught up</h1>
         <p className="caught-up-sub">
           {nextAvailable

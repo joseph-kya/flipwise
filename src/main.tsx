@@ -977,7 +977,8 @@ export function App() {
               }
             />
 
-            <Group divider={false}>
+            <Group divider={false} className="hero-surface subject-hero-surface">
+              <Ambient scrim={0.7} scrimPx={360} />
               <div className="due-row">
                 <SubjectTile subjectId={routeSubject.id} name={routeSubject.name} size="lg" />
                 <div className="due-row-main">
