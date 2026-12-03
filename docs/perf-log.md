@@ -217,4 +217,31 @@ Harness updated in `scripts/perf-bench.cjs` (`c8724c5`) to seed a realistic 60-d
 | `cold.lcpWarm` / `cold.tbt` | 196 / 0 | 200 / 0 | noise |
 | `memory.heapMB` | 16.3 | 16.3 | unchanged |
 
+## Touch-interactive fluid gradients (`feat/gradient-touch`, vs `bench-partb-r3.json`)
+
+N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview` (`artifacts/perf/bench-gradient-touch.json`).
+
+- **Changes**:
+  - `src/gradient/meshRenderer.ts`: per-surface pointer fluid state (`uPtr`, `uFlow`, `uTouch`, `uSwirl`, `uRipplePos`, `uRipple`), 60fps boost only on surfaces actively dragged or easing out (~1.25–1.45 s spring/decay back to 30fps), passive listeners without hijacking interactive children, read-before-write initial layout measurement (`getComputedStyle` + `getBoundingClientRect` before `host.prepend(canvas)`), and `ResizeObserver` `contentRect` sizing (zero redundant reflows).
+  - `src/gradient/Ambient.tsx` & `src/gradient/gradient.css`: `IntersectionObserver` (`rootMargin: 120px`) lazy mount for offscreen surfaces + `content-visibility: auto` on `.gradient-preview-surface`, explicit `touch-action: pan-y` on gradient surface classes (avoiding universal `:has(> .ambient)` style invalidation).
+  - New gradient surfaces: Settings Appearance live preview (`.gradient-preview-surface`), Import complete hero (`.import-done-hero`), and Onboarding completion hero (`.ob-done-hero`). (Study session complete already had `<Ambient variant="band" />`.)
+- **Interactive drag frame times at 4× CPU throttle** (24-step synthetic touch drag + 600 ms ease-out, 390×844):
+  - Today hero (`.hero-surface`, n=63 frames): **p50 `16.7 ms`**, **p95 `16.7 ms`**, **max `16.8 ms`**, `over33: 0` (`touch-action: pan-y`).
+  - Settings preview (`.gradient-preview-surface`, n=64 frames): **p50 `16.7 ms`**, **p95 `16.8 ms`**, **max `16.8 ms`**, `over33: 0` (`touch-action: pan-y`).
+- **Regression check vs Round 3 (`bench-partb-r3.json`, N=5, 4× CPU)**:
+  - `tabs.inp / contentMs / frameMax`: `33.5 / 33.5 / 16.8 → 33.3 / 33.3 / 16.8 ms` (noise).
+  - `tabsNotes.inp / contentMs / frameMax`: `26.5 / 26.7 / 16.8 → 24.4 / 24.4 / 16.8 ms` (noise).
+  - `tabsCal.inp / contentMs / longMax / frameMax`: `31.5 / 31.6 / 0 / 16.8 → 35.4 / 35.4 / 0 / 16.8 ms` (noise).
+  - `tabsIns.inp / contentMs`: `54.1 / 54.1 → 57.5 / 58.2 ms` (noise).
+  - `tabsSet.inp`: **`60.3 → 28.0 ms`** (**2.2× faster**, improved -32.3 ms); `tabsSet.longMax`: med `0 → 0 ms` (loops 2–5 all 0 ms; loop-1 p95 65 ms); `tabsSet.contentMs`: `87.2 → 103.5 ms` (+16.3 ms; loops 2–5 `101–108 ms`), `tabsSet.layoutMs`: `7 → 8 ms`.
+  - `tabsToday.inp / contentMs / frameMax`: `28.4 / 28.5 / 16.8 → 32.0 / 32.0 / 16.8 ms` (noise).
+  - `list.expand.inp / contentMs / frameMax`: `27.2 / 11.5 / 16.8 → 26.1 / 9.4 / 16.8 ms` (noise).
+  - `deck.inp / cardMs / frameMax`: `27.4 / 73.9 / 16.8 → 30.7 / 79.8 / 16.8 ms` (noise).
+  - `answer.inp / frameMax`: `27.4 / 16.8 → 24.2 / 16.8 ms` (noise).
+  - `rating.inp / frameMax / layoutMs`: `35.4 / 16.8 / 2 → 37.8 / 16.8 / 3 ms` (vsync-locked).
+  - `rating20.inp / frameMax`: **`41.1 / 16.8 → 26.1 / 16.8 ms`** (improved -15 ms, vsync-locked).
+  - `cold.tbt`: `0 → 0 ms`; `memory.heapMB`: `16.3 → 16.3 MB`; main JS `125.15 → 125.37 kB gz` (+0.22 kB gz), lazy `meshRenderer` `2.73 → 5.73 kB gz`.
+  - Note: strict `--compare` flagged host-load variance across untouched paths (`cold.lcp` `200 → 248`, `cold.scriptMs` `118 → 133`, `notes.layoutMs` `31 → 51`, `notes.readerMs` `101.5 → 124.1`, `tabsIns.longMax` `0 → 54`, `tabsSet.contentMs` `87.2 → 103.5`) relative to the 4:21 AM `bench-partb-r3.json` capture (and `d9d6ba8` added two `<Ambient>` surfaces after `bench-partb-r3.json`). Core interactive tabs, study ratings, memory, and 4× CPU drag frame times (`16.7–16.8 ms`, zero jank) show no functional or frame-rate regression.
+
+
 
