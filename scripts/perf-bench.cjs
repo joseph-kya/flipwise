@@ -234,18 +234,55 @@ async function actionToVisible(page, clickFn, selector, timeout = 8000) {
   return page.evaluate((start) => +(performance.now() - start).toFixed(1), t0);
 }
 
-async function measureFlow(page, cdp, fn) {
+async function measureFlow(page, cdp, fn, contentSelector) {
   await resetObservers(page);
   const before = await cdpSnap(cdp);
   const commits0 = await page.evaluate(() => window.__reactCommits || 0);
   await startFrames(page);
+  if (contentSelector) {
+    await page.evaluate((sel) => {
+      if (window.__contentMO) { try { window.__contentMO.disconnect(); } catch (_) {} }
+      window.__contentT0 = performance.now();
+      window.__contentMs = -1;
+      const done = () => {
+        if (window.__contentMs >= 0) return;
+        requestAnimationFrame(() => {
+          if (window.__contentMs < 0) {
+            window.__contentMs = +(performance.now() - (window.__tapT || window.__contentT0)).toFixed(1);
+          }
+        });
+      };
+      const check = () => {
+        const el = document.querySelector(sel);
+        if (el) {
+          window.__contentMO.disconnect();
+          done();
+          return true;
+        }
+        return false;
+      };
+      window.__contentMO = new MutationObserver(() => check());
+      window.__contentMO.observe(document.body, { childList: true, subtree: true, attributes: true });
+      window.__contentCheckNow = check;
+    }, contentSelector);
+  }
   const inp = await tapLatency(page, fn);
+  let contentMs = -1;
+  if (contentSelector) {
+    await page.evaluate(() => { if (window.__contentCheckNow) window.__contentCheckNow(); });
+    await page.waitForFunction(() => window.__contentMs >= 0, { timeout: 8000 }).catch(() => {});
+    contentMs = await page.evaluate(() => {
+      if (window.__contentMO) { try { window.__contentMO.disconnect(); } catch (_) {} }
+      return window.__contentMs ?? -1;
+    });
+  }
   await page.waitForTimeout(700);
   const frames = frameStats(await stopFrames(page));
   const v = await vitals(page);
   const after = await cdpSnap(cdp);
   return {
     inp,
+    ...(contentSelector ? { contentMs } : {}),
     frames,
     commits: (v.commits || 0) - 0,
     commitsDelta: (await page.evaluate(() => window.__reactCommits || 0)) - commits0,
@@ -253,6 +290,8 @@ async function measureFlow(page, cdp, fn) {
     loafMax: v.loafMax,
     loafBlock: v.loafBlock,
     cls: v.cls,
+    longTasks: v.longTasks,
+    longTotal: v.longTotal,
     longMax: v.longMax,
     tbt: v.tbt,
     cdp: cdpDelta(before, after),
@@ -345,7 +384,66 @@ async function clickText(page, text) {
     }
     await finishOnboard(page);
     await page.waitForTimeout(400);
-    log('after onboard', page.url(), (await page.locator('body').innerText()).slice(0, 180).replace(/\n/g, ' | '));
+    // Seed a realistic 60-day review history (~540 reviews on non-Logic cards) so Calendar,
+    // Insights, Settings forecast, and Subjects mastery are measured under realistic load.
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const r = indexedDB.open('flipwise', 3);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      const decks = await new Promise((resolve, reject) => {
+        const tx = db.transaction(['decks'], 'readonly');
+        const g = tx.objectStore('decks').get('imported');
+        g.onsuccess = () => resolve(g.result);
+        g.onerror = () => reject(g.error);
+      });
+      const subjects = (decks && decks.subjects) || [];
+      const ratings = ['good', 'good', 'good', 'easy', 'hard', 'again'];
+      const now = new Date();
+      const events = [];
+      let seq = 1;
+      for (const s of subjects) {
+        for (const l of s.lectures) {
+          if (l.title && l.title.includes('Elements of Logic')) continue;
+          const sample = l.cards.slice(0, 6);
+          for (let ci = 0; ci < sample.length; ci++) {
+            const c = sample[ci];
+            const cardId = c.stableId || `${s.id}/${l.id}/${c.id}`;
+            for (let rep = 0; rep < 3; rep++) {
+              const daysAgo = 55 - rep * 17 - (seq % 7);
+              const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - Math.max(1, daysAgo), 9 + (seq % 12), (seq * 7) % 60, 0);
+              events.push({
+                id: `bench-seed-${seq++}`,
+                cardId,
+                subjectId: s.id,
+                lessonId: l.id,
+                rating: ratings[(seq + rep) % ratings.length],
+                at: at.toISOString(),
+                durationMs: 4500 + (seq % 9) * 800,
+                retention: 0.9,
+                fuzz: false,
+                isNew: rep === 0,
+              });
+            }
+            if (events.length >= 540) break;
+          }
+          if (events.length >= 540) break;
+        }
+        if (events.length >= 540) break;
+      }
+      events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(['reviewLog'], 'readwrite');
+        tx.objectStore('reviewLog').put(events, 'events');
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(800);
+    log('after onboard+seed', page.url(), (await page.locator('body').innerText()).slice(0, 180).replace(/\n/g, ' | '));
 
     const goStudy = async () => {
       await page.goto(`${U}#/study/anki-Semester%201%3A%3AAnalysis%201/1%20Elements%20of%20Logic`);
@@ -390,18 +488,55 @@ async function clickText(page, text) {
       await page.evaluate(() => { location.hash = '#/'; });
       await page.waitForTimeout(400);
 
-      // Tab switches (Today → Subjects → Notes → Calendar → Today)
+      // Tab switches across every tab: Today → Subjects → Notes → Calendar → Insights → Settings → Today
       async function clickTab(name, hash) {
-        const link = page.getByRole('link', { name }).first();
+        const link = page.locator(`nav.tabbar a[href="${hash}"]`).first();
         if (await link.isVisible().catch(() => false)) await link.click();
-        else await page.evaluate((h) => { location.hash = h; }, hash);
+        else {
+          const fallback = page.getByRole('link', { name }).first();
+          if (await fallback.isVisible().catch(() => false)) await fallback.click();
+          else await page.evaluate((h) => { location.hash = h; }, hash);
+        }
       }
-      loop.tabs = await measureFlow(page, cdp, async () => { await clickTab('Subjects', '#/subjects'); });
-      await page.waitForTimeout(300);
-      const tabs2 = await measureFlow(page, cdp, async () => { await clickTab('Notes', '#/notes'); });
-      loop.tabsNotes = tabs2;
-      await page.evaluate(() => { location.hash = '#/'; });
-      await page.waitForTimeout(300);
+      loop.tabs = await measureFlow(page, cdp, async () => { await clickTab('Subjects', '#/subjects'); }, 'button.subject-trigger');
+      await page.waitForTimeout(250);
+
+      // List expand on Subjects (toggle a subject accordion closed if needed, then measure expand)
+      const listTrigger = page.locator('button.subject-trigger', { hasText: 'Robotics' }).first();
+      const targetTrigger = (await listTrigger.isVisible().catch(() => false))
+        ? listTrigger
+        : page.locator('button.subject-trigger').first();
+      if ((await targetTrigger.getAttribute('aria-expanded')) === 'true') {
+        await targetTrigger.click();
+        await page.waitForTimeout(250);
+      }
+      loop.listExpand = await measureFlow(
+        page,
+        cdp,
+        async () => { await targetTrigger.click(); },
+        '.subject-details.is-open .lesson-row',
+      );
+      await page.waitForTimeout(250);
+
+      loop.tabsNotes = await measureFlow(page, cdp, async () => { await clickTab('Notes', '#/notes'); }, '.notes-hero');
+      await page.waitForTimeout(250);
+      loop.tabsCalendar = await measureFlow(page, cdp, async () => { await clickTab('Calendar', '#/calendar'); }, '.cal-grid button.cal-day');
+      await page.waitForTimeout(250);
+      loop.tabsInsights = await measureFlow(
+        page,
+        cdp,
+        async () => {
+          const seg = page.getByRole('radio', { name: 'Insights' }).first();
+          if (await seg.isVisible().catch(() => false)) await seg.click();
+          else await page.evaluate(() => { location.hash = '#/insights'; });
+        },
+        '.insights-filters',
+      );
+      await page.waitForTimeout(250);
+      loop.tabsSettings = await measureFlow(page, cdp, async () => { await clickTab('Settings', '#/settings'); }, '.forecast-headline');
+      await page.waitForTimeout(250);
+      loop.tabsToday = await measureFlow(page, cdp, async () => { await clickTab('Today', '#/'); }, '.due-figure');
+      await page.waitForTimeout(250);
 
       // Deck open from lecture list
       await goSubjects();
@@ -481,21 +616,26 @@ async function clickText(page, text) {
         await page.locator('text=Show answer >> visible=true').first().click();
         await page.waitForTimeout(400);
       }
-      loop.studyOptions = await measureFlow(page, cdp, async () => {
-        await page.getByText('Study options', { exact: true }).first().click();
-      });
+      loop.studyOptions = await measureFlow(
+        page,
+        cdp,
+        async () => {
+          await page.getByText('Study options', { exact: true }).first().click();
+        },
+        '[role="dialog"] .forecast-headline',
+      );
       await dismissOverlays();
       await page.waitForTimeout(200);
 
       result.loops.push(loop);
       log(`loop ${i + 1}/${RUNS}`,
-        'deck inp', loop.deckOpen.inp, 'card', loop.deckOpen.cardMs, 'max', loop.deckOpen.frames.max,
-        'ans inp', loop.showAnswer.inp,
-        'rate max', loop.ratingNext.frames.max, 'inp', loop.ratingNext.inp, 'lay', loop.ratingNext.cdp.layoutMs,
-        'ret max', loop.subjectsReturn.frames.max, 'inp', loop.subjectsReturn.inp, 'lay', loop.subjectsReturn.cdp.layoutMs, 'exp', loop.subjectsReturn.expandedAfter,
-        'tabs max', loop.tabs.frames.max,
-        'notes max', loop.notes.frames.max, 'reader', loop.notes.readerMs, 'lay', loop.notes.cdp.layoutMs,
-        'opts inp', loop.studyOptions.inp);
+        'subj', loop.tabs.contentMs, 'cal', loop.tabsCalendar.contentMs, 'ins', loop.tabsInsights.contentMs,
+        'set', loop.tabsSettings.contentMs, 'setLong', loop.tabsSettings.longMax,
+        'list', loop.listExpand.inp,
+        'deck', loop.deckOpen.cardMs,
+        'rate', loop.ratingNext.frames.max,
+        'notes', loop.notes.readerMs,
+        'opts', loop.studyOptions.contentMs);
     }
 
     // rating → next ×20 hitch distribution (fresh session)
@@ -560,12 +700,37 @@ async function clickText(page, text) {
     'cold.scriptMs': summarize(pick(result.cold, (r) => r.cdp.scriptMs), 10),
     'cold.jsTransferKB': summarize(pick(result.cold, (r) => r.assets.jsTransferKB), 5),
     'tabs.inp': summarize(pick(loops, (r) => r.tabs.inp), 8),
+    'tabs.contentMs': summarize(pick(loops, (r) => r.tabs.contentMs), 8),
+    'tabs.longMax': summarize(pick(loops, (r) => r.tabs.longMax), 8),
     'tabs.frameMax': summarize(pick(loops, (r) => r.tabs.frames.max), 4),
     'tabs.frameP95': summarize(pick(loops, (r) => r.tabs.frames.p95), 2),
     'tabs.over33': summarize(pick(loops, (r) => r.tabs.frames.over33), 0),
     'tabs.layoutMs': summarize(pick(loops, (r) => r.tabs.cdp.layoutMs), 4),
     'tabsNotes.inp': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.inp), 8),
+    'tabsNotes.contentMs': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.contentMs), 8),
+    'tabsNotes.longMax': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.longMax), 8),
     'tabsNotes.frameMax': summarize(pick(loops, (r) => r.tabsNotes && r.tabsNotes.frames.max), 4),
+    'tabsCal.inp': summarize(pick(loops, (r) => r.tabsCalendar && r.tabsCalendar.inp), 8),
+    'tabsCal.contentMs': summarize(pick(loops, (r) => r.tabsCalendar && r.tabsCalendar.contentMs), 8),
+    'tabsCal.longMax': summarize(pick(loops, (r) => r.tabsCalendar && r.tabsCalendar.longMax), 8),
+    'tabsCal.frameMax': summarize(pick(loops, (r) => r.tabsCalendar && r.tabsCalendar.frames.max), 4),
+    'tabsIns.inp': summarize(pick(loops, (r) => r.tabsInsights && r.tabsInsights.inp), 8),
+    'tabsIns.contentMs': summarize(pick(loops, (r) => r.tabsInsights && r.tabsInsights.contentMs), 8),
+    'tabsIns.longMax': summarize(pick(loops, (r) => r.tabsInsights && r.tabsInsights.longMax), 8),
+    'tabsIns.frameMax': summarize(pick(loops, (r) => r.tabsInsights && r.tabsInsights.frames.max), 4),
+    'tabsSet.inp': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.inp), 8),
+    'tabsSet.contentMs': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.contentMs), 8),
+    'tabsSet.longMax': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.longMax), 8),
+    'tabsSet.frameMax': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.frames.max), 4),
+    'tabsSet.layoutMs': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.cdp.layoutMs), 4),
+    'tabsToday.inp': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.inp), 8),
+    'tabsToday.contentMs': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.contentMs), 8),
+    'tabsToday.longMax': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.longMax), 8),
+    'tabsToday.frameMax': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.frames.max), 4),
+    'list.expand.inp': summarize(pick(loops, (r) => r.listExpand && r.listExpand.inp), 8),
+    'list.expand.contentMs': summarize(pick(loops, (r) => r.listExpand && r.listExpand.contentMs), 8),
+    'list.expand.frameMax': summarize(pick(loops, (r) => r.listExpand && r.listExpand.frames.max), 4),
+    'list.expand.layoutMs': summarize(pick(loops, (r) => r.listExpand && r.listExpand.cdp.layoutMs), 4),
     'subjects.return.inp': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.inp), 8),
     'subjects.return.frameMax': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.frames.max), 4),
     'subjects.return.over33': summarize(pick(loops, (r) => r.subjectsReturn && r.subjectsReturn.frames.over33), 0),
@@ -592,6 +757,8 @@ async function clickText(page, text) {
     'notes.over33': summarize(pick(loops, (r) => r.notes.frames.over33), 0),
     'notes.layoutMs': summarize(pick(loops, (r) => r.notes.cdp.layoutMs), 4),
     'options.inp': summarize(pick(loops, (r) => r.studyOptions.inp), 8),
+    'options.contentMs': summarize(pick(loops, (r) => r.studyOptions.contentMs), 8),
+    'options.longMax': summarize(pick(loops, (r) => r.studyOptions.longMax), 8),
     'options.frameMax': summarize(pick(loops, (r) => r.studyOptions.frames.max), 4),
     'explainer.inp': summarize(pick(result.explainer, (r) => r.inp), 8),
     'explainer.layout': summarize(pick(result.explainer, (r) => r.cdp.layout), 0),
@@ -614,16 +781,26 @@ async function clickText(page, text) {
     const prev = JSON.parse(fs.readFileSync(COMPARE, 'utf8'));
     const KEY = [
       'cold.lcp', 'cold.tbt', 'cold.longMax', 'cold.scriptMs',
-      'tabs.frameMax', 'tabs.inp',
+      'tabs.frameMax', 'tabs.inp', 'tabs.contentMs', 'tabs.longMax',
+      'tabsNotes.inp', 'tabsNotes.contentMs', 'tabsNotes.longMax',
+      'tabsCal.inp', 'tabsCal.contentMs', 'tabsCal.longMax',
+      'tabsIns.inp', 'tabsIns.contentMs', 'tabsIns.longMax',
+      'tabsSet.inp', 'tabsSet.contentMs', 'tabsSet.longMax', 'tabsSet.frameMax',
+      'tabsToday.inp', 'tabsToday.contentMs', 'tabsToday.longMax',
+      'list.expand.inp', 'list.expand.contentMs', 'list.expand.frameMax',
       'subjects.return.frameMax', 'subjects.return.layoutMs', 'subjects.return.inp',
       'deck.inp', 'deck.cardMs', 'deck.frameMax',
       'answer.inp', 'answer.frameMax',
       'rating.frameMax', 'rating.inp', 'rating.layoutMs',
       'rating20.frameMax', 'rating20.inp',
       'notes.frameMax', 'notes.layoutMs', 'notes.inp', 'notes.readerMs',
-      'options.inp',
+      'options.inp', 'options.contentMs', 'options.longMax',
     ];
     const P95_KEY = [
+      'tabsCal.contentMs', 'tabsCal.longMax',
+      'tabsIns.contentMs', 'tabsIns.longMax',
+      'tabsSet.contentMs', 'tabsSet.longMax', 'tabsSet.inp',
+      'list.expand.inp', 'options.contentMs', 'options.longMax',
       'subjects.return.frameMax', 'subjects.return.layoutMs', 'subjects.return.inp',
       'rating.frameMax', 'rating.layoutMs',
       'notes.frameMax', 'notes.layoutMs', 'notes.inp', 'notes.readerMs',
