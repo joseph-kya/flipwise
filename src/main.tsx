@@ -808,7 +808,6 @@ export function App() {
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
       <div className="app" aria-hidden={Boolean(noteOverlay)}>
-        <div className="app-wash" aria-hidden="true" />
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">

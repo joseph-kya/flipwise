@@ -39,7 +39,7 @@ const SURFACES = [
   ['Empty decks hero 390', 358, 200, 0.05, 0.88, 0.15, 0.85, 520, 0.78],
   ['Empty decks hero 1280', 712, 200, 0.03, 0.6, 0.15, 0.85, 520, 0.78],
 ];
-const INTENSITY = { bold: 1, subtle: 0.55 };
+const INTENSITY = { bold: 1 }; // 'subtle' is no longer offered (renders as bold)
 const PLACES = [];
 for (const pal of Object.keys(PAL)) {
   for (const [level, k] of Object.entries(INTENSITY)) {

@@ -93,7 +93,7 @@
   --chart-heat-3: color-mix(in srgb, var(--accent) 72%, transparent);
   --chart-heat-4: var(--accent);
 
-  /* Card surface tokens (swapped via [data-card-style]) */
+  /* Card surface tokens */
   --card-bg: var(--surface);
   --card-border: var(--separator);
   --card-shadow: none;
@@ -161,31 +161,6 @@
   --surface: #121214;
   --surface-subtle: #1c1c1e;
   --chrome: rgba(10, 10, 12, 0.88);
-}
-
-:root[data-card-style="glass"] {
-  --card-bg: color-mix(in srgb, var(--surface) 88%, color-mix(in srgb, var(--accent) 8%, transparent));
-  --card-border: color-mix(in srgb, var(--label) 12%, transparent);
-  --card-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 8%, transparent), inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.08));
-}
-
-:root[data-card-style="paper"] {
-  --card-bg: light-dark(#faf6ed, #1e1c18);
-  --card-border: light-dark(rgba(110, 88, 56, 0.16), rgba(214, 195, 160, 0.18));
-  --card-shadow: 0 2px 10px light-dark(rgba(78, 58, 30, 0.06), rgba(0, 0, 0, 0.28));
-  --table-head-bg: light-dark(rgba(110, 88, 56, 0.06), rgba(255, 244, 224, 0.06));
-  --card-pattern: repeating-linear-gradient(
-    0deg,
-    transparent 0 27px,
-    light-dark(rgba(120, 96, 62, 0.035), rgba(255, 244, 224, 0.025)) 27px 28px
-  );
-}
-
-:root[data-font="rounded"] {
-  --font-active: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-}
-:root[data-font="serif"] {
-  --font-active: ui-serif, "New York", Georgia, "Times New Roman", serif;
 }
 
 :root[data-text-size="sm"] {
@@ -293,12 +268,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 
 /* Shell, glass ambient backdrop, desktop top bar & phone bottom tab bar */
 .app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--label); overflow-x: clip; }
-:root[data-card-style="glass"] .app {
-  background:
-    radial-gradient(640px 420px at 22% 8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
-    radial-gradient(540px 380px at 84% 24%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 74%),
-    var(--bg);
-}
 
 .topbar {
   display: none;
