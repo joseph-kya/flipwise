@@ -2,46 +2,43 @@
 import { expect, it, vi } from 'vitest';
 import { makeAiQuiz, validateQuiz } from './aiQuiz';
 import { generate } from '../ai/providers';
-vi.mock('../ai/providers', () => ({ generate: vi.fn() }));
+vi.mock('../ai/providers', async () => ({
+  ...(await vi.importActual<object>('../ai/providers')),
+  generate: vi.fn(),
+}));
 
-const deck = [
-  { cardId: '1', front: 'Capital of Austria?', back: '<b>Vienna</b>' },
-];
-const valid = {
-  sourceCardId: '1',
-  stem: 'Which city is the capital?',
-  options: ['Graz', 'Vienna'],
-  correctIndex: 1,
-};
+const deck = [{ cardId: '1', front: 'Capital of Austria?', back: '<b>Vienna</b>' }];
+const valid = { sourceCardId: '1', stem: 'Which city is the capital?', distractors: ['Graz', 'Linz', 'Salzburg'] };
 
-it('drops foreign, ambiguous, malformed and ungrounded questions', () => {
+it('places the card answer itself and keeps only distinct, grounded distractors', () => {
+  const [question] = validateQuiz([valid], deck, () => 0.99);
+  expect(question.options).toEqual(['Graz', 'Linz', 'Salzburg', 'Vienna']);
+  expect(question.correctIndex).toBe(3);
+  expect(question.card).toBe(deck[0]);
+});
+
+it('drops foreign, malformed and answer-leaking questions', () => {
   expect(
     validateQuiz(
       [
         null,
         { ...valid, sourceCardId: '2' },
-        { ...valid, options: ['vienna', 'Vienna'] },
-        { ...valid, options: [' ', 'Vienna'] },
-        { ...valid, correctIndex: 0 },
-        valid,
-        valid,
+        { ...valid, stem: ' ' },
+        { ...valid, distractors: ['vienna', 'Vienna', ' '] },
+        { ...valid, distractors: 'Graz' },
       ],
       deck,
     ),
-  ).toEqual([
-    {
-      card: deck[0],
-      stem: valid.stem,
-      options: valid.options,
-      correctIndex: 1,
-    },
-  ]);
+  ).toEqual([]);
+  // A leaked right answer is removed; two real distractors are still enough.
+  const [question] = validateQuiz([{ ...valid, distractors: ['Vienna', 'Graz', 'Linz'] }, valid], deck, () => 0);
+  expect(question.options).toEqual(['Vienna', 'Graz', 'Linz']);
 });
 
-it('requests one structured round and validates the reply', async () => {
+it('requests one round and accepts JSON wrapped in a code fence', async () => {
   vi.mocked(generate).mockResolvedValue({
-    text: JSON.stringify([valid]),
-    provider: 'gemini',
+    text: '```json\n' + JSON.stringify([valid]) + '\n```',
+    provider: 'openrouter',
     model: 'test',
     used: 1,
   });

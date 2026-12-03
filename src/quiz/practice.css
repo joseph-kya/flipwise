@@ -704,48 +704,177 @@
   background: var(--surface);
   scroll-margin-bottom: calc(var(--chat-clear, 120px) + 16px);
 }
+.chat-answer {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.chat-answer > * {
+  min-width: 0;
+}
 .chat-answer > p {
   margin: 0;
 }
-.chat-reply {
-  white-space: pre-wrap;
+
+/* ---------- AI text: Markdown-lite + KaTeX (RichText) ---------- */
+.rt {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.chat-cite {
+.rt > * {
+  margin: 0;
+}
+.rt > * + * {
+  margin-top: 0.6em;
+}
+.rt ul,
+.rt ol {
+  padding-left: 1.25em;
+}
+.rt li + li {
+  margin-top: 0.25em;
+}
+.rt-heading {
+  font-weight: 650;
+}
+.rt code {
+  padding: 0.05em 0.3em;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  font-size: 0.9em;
+}
+.rt-code {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  font-size: 0.85em;
+}
+.rt-code code {
+  padding: 0;
+  background: none;
+}
+/* Inline formulas flow with the text; KaTeX can break them between terms. */
+.rt-math {
+  overflow-wrap: normal;
+}
+/* Display formulas, and inline ones too wide for a line, scroll sideways inside the bubble. A fade
+ * marks the side with more (set from the scroll position), plus a thin visible scrollbar. */
+.rt-math-scroll {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overflow-wrap: normal;
+  padding: 2px 0 8px;
+  -webkit-overflow-scrolling: touch;
+  --fade-l: 0px;
+  --fade-r: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent 100%);
+}
+.rt-math-scroll[data-more-left] {
+  --fade-l: 40px;
+}
+.rt-math-scroll[data-more-right] {
+  --fade-r: 40px;
+}
+.rt-math-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+/* A styled scrollbar is always drawn in Chromium and Safari (the native one is an overlay that
+ * hides at rest). Firefox gets its thin native bar. iOS shows its own indicator while scrolling;
+ * the fade is the at-rest cue everywhere. */
+.rt-math-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+.rt-math-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.rt-math-scroll::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--label) 30%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .rt-math-scroll {
+    scrollbar-width: thin;
+  }
+}
+.rt-math-display {
+  text-align: center;
+}
+.rt-math-display .katex-display {
+  margin: 0.2em 0;
+}
+/* KaTeX centres a block-level formula, which pushes an overflowing one past the left edge where
+ * no scrolling reaches. As an inline-block in a centred line it overflows to the right only. */
+.rt-math-display .katex-display > .katex {
+  display: inline-block;
+}
+.rt .katex {
+  font-size: 1.05em;
+}
+.rt-inline .katex {
+  font-size: 1em;
+}
+
+/* Citations: a small raised number, not a pill in the middle of the sentence. */
+.chat-cite,
+.practice p a.chat-cite {
+  display: inline-block;
+  margin-left: 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 0.68em;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: super;
+  text-decoration: none;
+}
+.chat-cite + .chat-cite {
+  margin-left: 0;
+}
+.chat-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat-sources li {
+  min-width: 0;
+  max-width: 100%;
+}
+.chat-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 10px 2px 4px;
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  color: var(--label-secondary);
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+.chat-source-n {
   display: inline-grid;
   place-items: center;
   min-width: 20px;
   height: 20px;
-  margin: 0 2px;
-  padding: 0 5px;
   border-radius: 10px;
   background: var(--accent-tint);
   color: var(--accent);
-  font-size: 0.75rem;
   font-weight: 700;
-  line-height: 1;
-  vertical-align: 0.1em;
-  text-decoration: none;
-}
-.practice p a.chat-cite {
-  text-decoration: none;
-}
-.chat-sources {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 8px 0 0;
-  list-style: none;
-  border-top: 1px solid var(--separator);
-}
-.chat-sources a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  font-size: var(--text-xs);
-  color: var(--label);
+  font-size: 0.7rem;
 }
 .chat-source-title {
+  min-width: 0;
+  max-width: 22ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -756,13 +885,69 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px 8px;
+  margin-top: -4px;
 }
-.chat-answer-foot .row-sub {
-  font-size: 0.75rem;
+.chat-model {
+  font-size: 0.7rem;
+  color: var(--label-tertiary);
 }
 .chat-answer-foot .btn {
   min-height: 44px;
   margin-right: -6px;
+}
+.chat-error {
+  display: grid;
+  gap: 6px;
+}
+.chat-error p {
+  margin: 0;
+  color: var(--sem-orange);
+  font-size: var(--text-sm);
+}
+.chat-error-actions:empty {
+  display: none;
+}
+.chat-starter .inline-card-text {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Test me: AI feedback ---------- */
+.ai-feedback {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-tile-lg, 20px);
+  background: var(--surface);
+  line-height: 1.45;
+}
+.ai-feedback > p {
+  margin: 0;
+}
+.ai-feedback.is-checking {
+  color: var(--label-secondary);
+  font-size: var(--text-sm);
+}
+.ai-feedback-title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.ai-feedback.is-correct .ai-feedback-title {
+  color: var(--sem-green);
+}
+.ai-feedback.is-partial .ai-feedback-title,
+.ai-feedback.is-error .ai-feedback-title {
+  color: var(--sem-orange);
+}
+.ai-feedback.is-wrong .ai-feedback-title {
+  color: var(--sem-red);
+}
+.ai-feedback-meta {
+  font-size: 0.75rem;
+  color: var(--label-tertiary);
+}
+.practice-stem {
+  margin: 0;
 }
 .chat-typing {
   display: inline-flex;
@@ -1072,6 +1257,19 @@
 :root[data-motion='off'] .ambient.practice-backdrop {
   transition: none;
 }
+/* The fixed backdrop is one viewport tall. Wherever it doesn't reach (iOS toolbar resizes,
+ * rubber-band overscroll, a full-page capture) the page underneath is the backdrop's deep tone,
+ * never the light page colour, so the white header text above stays readable. */
+:root[data-gradient='on'][data-practice-bg='on'],
+:root[data-gradient='on'][data-practice-bg='on'] body,
+:root[data-gradient='on'][data-practice-bg='on'] .app-immersive {
+  background-color: var(--g-deep);
+}
+.ambient.practice-backdrop {
+  /* lvh: also under the collapsing browser toolbars, not just the smallest viewport. */
+  height: 100lvh;
+  bottom: auto;
+}
 :root[data-gradient='on'] .practice-header.is-plain .practice-hero {
   transition:
     background-color 520ms var(--ease-out),
@@ -1138,4 +1336,7 @@
 /* AI power-up page: last content clears the tab bar and the home indicator. */
 .power-up-page {
   padding-bottom: calc(32px + env(safe-area-inset-bottom));
+}
+.option-text {
+  min-width: 0;
 }
