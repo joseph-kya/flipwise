@@ -11,12 +11,8 @@ import { StudySettingsSection } from './study/StudySettingsSection';
 import {
   ACCENTS,
   type AppearanceSettings,
-  type CardStyle,
   type EffectiveMotion,
-  type FontFamily,
   GRADIENT_PALETTES,
-  type GradientIntensity,
-  type GradientMotion,
   type MotionSetting,
   type TextSize,
   type ThemeMode,
@@ -39,40 +35,6 @@ const THEME_OPTIONS: ReadonlyArray<{ value: ThemeMode; label: string }> = [
   { value: 'black', label: 'True Black' },
 ];
 
-const CARD_STYLE_OPTIONS: ReadonlyArray<{ value: CardStyle; label: string }> = [
-  { value: 'classic', label: 'Classic' },
-  { value: 'glass', label: 'Glass' },
-  { value: 'paper', label: 'Paper' },
-];
-
-const FONT_OPTIONS: ReadonlyArray<{
-  value: FontFamily;
-  label: string;
-  style: { fontFamily: string };
-}> = [
-  {
-    value: 'system',
-    label: 'System',
-    style: {
-      fontFamily:
-        '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
-    },
-  },
-  {
-    value: 'rounded',
-    label: 'Rounded',
-    style: {
-      fontFamily:
-        'ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
-    },
-  },
-  {
-    value: 'serif',
-    label: 'Serif',
-    style: { fontFamily: 'ui-serif, "New York", Georgia, "Times New Roman", serif' },
-  },
-];
-
 const TEXT_SIZE_OPTIONS: ReadonlyArray<{ value: TextSize; label: string }> = [
   { value: 'sm', label: 'S' },
   { value: 'md', label: 'M' },
@@ -83,16 +45,6 @@ const MOTION_OPTIONS: ReadonlyArray<{ value: MotionSetting; label: string }> = [
   { value: 'full', label: 'Full' },
   { value: 'reduced', label: 'Reduced' },
   { value: 'off', label: 'Off' },
-];
-
-const GRADIENT_MOTION_OPTIONS: ReadonlyArray<{ value: GradientMotion; label: string }> = [
-  { value: 'animated', label: 'Animated' },
-  { value: 'still', label: 'Still' },
-];
-
-const GRADIENT_INTENSITY_OPTIONS: ReadonlyArray<{ value: GradientIntensity; label: string }> = [
-  { value: 'subtle', label: 'Subtle' },
-  { value: 'bold', label: 'Bold' },
 ];
 
 export function AppearancePage({
@@ -202,19 +154,7 @@ export function AppearancePage({
             </div>
           </Group>
 
-          <Group ariaLabel="Color and surface">
-            <Row
-              title="Accent"
-              stacked
-              trailing={
-                <SwatchPicker
-                  ariaLabel="Accent color"
-                  options={ACCENTS}
-                  value={settings.accent}
-                  onChange={(accent) => onChange({ accent })}
-                />
-              }
-            />
+          <Group ariaLabel="Look">
             <Row
               title="Theme"
               stacked
@@ -228,32 +168,20 @@ export function AppearancePage({
               }
             />
             <Row
-              title="Card style"
+              title="Accent"
               stacked
               trailing={
-                <Segmented
-                  ariaLabel="Card style"
-                  options={CARD_STYLE_OPTIONS}
-                  value={settings.cardStyle}
-                  onChange={(cardStyle) => onChange({ cardStyle })}
+                <SwatchPicker
+                  ariaLabel="Accent color"
+                  options={ACCENTS}
+                  value={settings.accent}
+                  onChange={(accent) => onChange({ accent })}
                 />
               }
             />
           </Group>
 
-          <Group ariaLabel="Reading and motion">
-            <Row
-              title="Font"
-              stacked
-              trailing={
-                <Segmented
-                  ariaLabel="Font"
-                  options={FONT_OPTIONS}
-                  value={settings.font}
-                  onChange={(font) => onChange({ font })}
-                />
-              }
-            />
+          <Group ariaLabel="Reading">
             <Row
               title="Text size"
               stacked
@@ -294,7 +222,7 @@ export function AppearancePage({
             <div className="gradient-preview-body">
               <div className="gradient-preview-title">
                 {settings.gradientSurfaces
-                  ? `${GRADIENT_PALETTES.find((p) => p.id === settings.gradientPalette)?.label ?? 'Ocean'} · ${settings.gradientIntensity === 'subtle' ? 'Subtle' : 'Bold'}`
+                  ? (GRADIENT_PALETTES.find((p) => p.id === settings.gradientPalette)?.label ?? 'Ocean')
                   : 'Gradients off'}
               </div>
               <div className="gradient-preview-sub">
@@ -310,68 +238,33 @@ export function AppearancePage({
           <Group ariaLabel="Gradients">
             <Row
               title="Gradients"
-              subtitle="Heroes, Calendar summary, sheets and celebrations"
+              subtitle="Heroes, sheets and celebrations"
               trailing={
                 <Switch
                   ariaLabel="Gradients on cards and sheets"
                   checked={settings.gradientSurfaces}
-                  onChange={(gradientSurfaces) => onChange({ gradientSurfaces })}
+                  onChange={(gradientSurfaces) =>
+                    // Turning Gradients back on also lifts an old "still" choice (no longer a control).
+                    onChange(gradientSurfaces ? { gradientSurfaces, gradientMotion: 'animated' } : { gradientSurfaces })
+                  }
                 />
               }
             />
-            <Row
-              title="App background"
-              subtitle="A faint wash behind every page"
-              trailing={
-                <Switch
-                  ariaLabel="Gradient app background"
-                  checked={settings.gradientBackground}
-                  onChange={(gradientBackground) => onChange({ gradientBackground })}
-                />
-              }
-            />
-            <Row
-              title="Gradient motion"
-              subtitle={gradientMotionLocked ? 'Still while Reduce Motion is on' : undefined}
-              stacked={!gradientMotionLocked}
-              trailing={
-                gradientMotionLocked ? (
-                  <span className="gradient-locked">Still</span>
-                ) : (
-                  <Segmented
-                    ariaLabel="Gradient motion"
-                    options={GRADIENT_MOTION_OPTIONS}
-                    value={settings.gradientMotion}
-                    onChange={(gradientMotion) => onChange({ gradientMotion })}
+            {settings.gradientSurfaces && (
+              <Row
+                title="Palette"
+                subtitle={GRADIENT_PALETTES.find((p) => p.id === settings.gradientPalette)?.label}
+                stacked
+                trailing={
+                  <SwatchPicker
+                    ariaLabel="Gradient palette"
+                    options={GRADIENT_PALETTES}
+                    value={settings.gradientPalette}
+                    onChange={(gradientPalette) => onChange({ gradientPalette })}
                   />
-                )
-              }
-            />
-            <Row
-              title="Palette"
-              subtitle={GRADIENT_PALETTES.find((p) => p.id === settings.gradientPalette)?.label}
-              stacked
-              trailing={
-                <SwatchPicker
-                  ariaLabel="Gradient palette"
-                  options={GRADIENT_PALETTES}
-                  value={settings.gradientPalette}
-                  onChange={(gradientPalette) => onChange({ gradientPalette })}
-                />
-              }
-            />
-            <Row
-              title="Intensity"
-              stacked
-              trailing={
-                <Segmented
-                  ariaLabel="Gradient intensity"
-                  options={GRADIENT_INTENSITY_OPTIONS}
-                  value={settings.gradientIntensity}
-                  onChange={(gradientIntensity) => onChange({ gradientIntensity })}
-                />
-              }
-            />
+                }
+              />
+            )}
           </Group>
         </div>
       </section>

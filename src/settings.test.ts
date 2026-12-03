@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
+  applyAppearance,
+  renderedAppearance,
   loadSettings,
   resolveGradientMotion,
   resolveMotion,
@@ -120,5 +122,52 @@ describe('settings', () => {
     expect(resolveGradientMotion('still', 'full')).toBe('still');
     // System Reduce Motion with the app's Motion on Full still resolves to still.
     expect(resolveGradientMotion('animated', resolveMotion('full', true))).toBe('still');
+  });
+
+  it('hidden prefs keep their stored values but render as defaults', () => {
+    const stored: AppearanceSettings = {
+      ...DEFAULT_SETTINGS,
+      cardStyle: 'paper',
+      font: 'serif',
+      gradientBackground: true,
+      gradientIntensity: 'subtle',
+      gradientMotion: 'still',
+    };
+    expect(renderedAppearance(stored)).toEqual({
+      ...stored,
+      cardStyle: 'classic',
+      font: 'system',
+      gradientBackground: false,
+      gradientIntensity: 'bold',
+    });
+    // Gradient motion is an accessibility choice: still respected.
+    expect(renderedAppearance(stored).gradientMotion).toBe('still');
+    expect(stored.cardStyle).toBe('paper');
+
+    const root = { dataset: {} as Record<string, string> } as unknown as HTMLElement;
+    applyAppearance(stored, false, root);
+    expect(root.dataset).toMatchObject({
+      cardStyle: 'classic',
+      font: 'system',
+      gradientBg: 'off',
+      gradientIntensity: 'bold',
+      gradientMotion: 'still',
+    });
+  });
+
+  it('a load → save round-trip leaves hidden prefs byte-identical in storage', () => {
+    const storage = createMemoryStorage();
+    const raw = JSON.stringify({
+      ...DEFAULT_SETTINGS,
+      cardStyle: 'paper',
+      font: 'serif',
+      gradientIntensity: 'subtle',
+      gradientBackground: true,
+    });
+    storage.setItem(SETTINGS_STORAGE_KEY, raw);
+    const loaded = loadSettings(storage);
+    applyAppearance(loaded, false, { dataset: {} } as unknown as HTMLElement);
+    saveSettings(loaded, storage);
+    expect(storage.getItem(SETTINGS_STORAGE_KEY)).toBe(raw);
   });
 });
