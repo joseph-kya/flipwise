@@ -608,7 +608,7 @@ export function AiImportFlow({
               />
             ) : (
               <NavRow
-                href="#/import"
+                href="#/add"
                 title="Import Anki package (.apkg)"
                 subtitle="Bring an existing Anki deck with scheduling history"
               />
@@ -622,7 +622,7 @@ export function AiImportFlow({
               />
             ) : (
               <NavRow
-                href="#/ai-guide"
+                href="#/add/advanced"
                 title="Coding agents & Obsidian skill"
                 subtitle="Portable Python deck-maker skill for vaults"
               />

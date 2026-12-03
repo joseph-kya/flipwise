@@ -313,3 +313,26 @@ N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview` (`~/.t
 
 
 
+
+## Simplify cuts (`feat/simplify-cuts`, plan commits 1–16 and 20, vs `c71ff17`)
+
+N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview`, both builds benched back to back on this machine
+(`~/.t3/scratch/flipwise-shots/simplify2/bench-base.json` → `bench-cuts-final.json`). `scripts/perf-bench.cjs` now walks
+Today → Subjects → Notes → **Progress** → **More stats** → **Settings** (root list) → **Settings › Study** → Today. Metric keys keep
+their old names for `--compare`: `tabsCal` = Progress tab, `tabsIns` = More stats, `tabsSet` = Settings root; `tabsSetStudy` is new.
+
+- **Bundle**: main JS `126.68 → 127.06 kB gz` (+0.37: routes table, Notes-tab check); main CSS `24.31 → 23.57 kB gz`
+  (−0.74: hidden appearance variants, app wash, cal summary removed). New lazy chunks `ProgressPage`, `settingsPages`.
+- **Wins**:
+  - `tabsSet.contentMs / frameMax`: `107.5 / 49.9 → 28.2 / 16.8 ms` (p95 `123.7 → 29.6`, `longMax.p95 52 → 0`): Settings no longer runs `forecast()`.
+  - `tabsIns.inp`: `63.1 → 49.5 ms` (`longMax.p95 189 → 92`).
+  - Progress (`tabsCal`) `contentMs 35.6 → 29.5 ms`, `longMax 0` (no `forecast()`, weak spots after the first frame).
+  - `cold.tbt / longMax / scriptMs`: `53 / 103 / 437 → 25 / 77 / 324 ms`; `notes.readerMs 133.9 → 81.1 ms`; `subjects.return.inp 59.7 → 46.1 ms`.
+  - New `tabsSetStudy.contentMs 28.3 ms`, `longMax 0`.
+- **Flagged by strict `--compare` (judged noise/quantisation, not code)**:
+  - `tabs.inp` (Today → Subjects) `19.4 → 32.5 ms`: the baseline runs are bimodal by vsync (`17, 19.4, 39.1, 38.2, 18.7`); ours sit at
+    two frames (`29.9–37.2`), which matches what every earlier round in this log recorded (`33.3 / 33.8 ms`). `frameMax 16.8`, `longMax 0` unchanged.
+  - `rating20.inp` `26.2 → 38.8 ms`: both distributions are bimodal (baseline 20 samples span `18–45`); `rating20.frameMax 16.8` unchanged.
+  - `cold.lcpFirst` (single sample) `288 → 392`; `cold.lcp` median `288 → 264 ms`.
+- `memory.heapMB 9.5 → 9.5`. Gradient contrast: 66/66 pass (bold only; `subtle` dropped), new Progress hero worst 4.78:1 (ocean, 390).
+- **Verdict**: no notable regression; Settings and More stats are clearly faster.

@@ -480,21 +480,3 @@ export function exportPackage(
     db.close();
   }
 }
-export function exportFlipwise(data: ImportedData, subjectId: string) {
-  const s = data.subjects.find((s) => s.id === subjectId);
-  if (!s) throw new Error("Choose a subject to export.");
-  return {
-    format: "flipwise-deck",
-    version: 1,
-    subject: { id: s.id, name: s.name, term: s.collectionLabel ?? "" },
-    contentFormat: "markdown+katex",
-    sections: s.lectures.map((l, i) => ({
-      id: l.id,
-      title: l.title,
-      order: i + 1,
-    })),
-    cards: s.lectures.flatMap((l) =>
-      l.cards.map((c) => ({ ...c, section: l.id, sectionId: l.id })),
-    ),
-  };
-}

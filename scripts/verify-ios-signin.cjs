@@ -109,8 +109,14 @@ async function context() {
 async function shot(p, name) { await p.screenshot({ path: path.join(out, `${name}.png`), fullPage: true }); }
 async function account(p, query = '') {
   await p.goto(base + query);
-  await p.getByRole('button', { name: 'Get started', exact: true }).click();
+  await toStart(p);
+  await p.getByRole('button', { name: 'Skip for now', exact: true }).click();
   await p.getByRole('button', { name: 'Sign in with Google', exact: true }).waitFor();
+}
+// Explain-first onboarding: Skip the explainer to reach the start step.
+async function toStart(p) {
+  await p.getByRole('button', { name: 'Skip', exact: true }).click();
+  await heading(p, 'Bring your lectures in');
 }
 async function fakeUser(handler, email) {
   await handler.getByText('Add new account', { exact: true }).click();
@@ -125,35 +131,25 @@ async function saved(p) { return p.evaluate(() => JSON.parse(localStorage.getIte
   if (production) {
     const c = await context(), p = await c.newPage();
     await p.goto(base);
-    await heading(p, 'Flipwise');
+    await p.getByRole('button', { name: 'Skip', exact: true }).waitFor();
     await shot(p, 'production-welcome');
-    await p.getByRole('button', { name: 'Get started', exact: true }).click();
-    await heading(p, 'Sign in to keep your decks everywhere');
+    await toStart(p);
+    await p.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await heading(p, 'Keep your cards on every device');
     await p.getByRole('button', { name: 'Sign in with Google', exact: true }).waitFor();
     await shot(p, 'production-account');
-    results.push('production /flipwise/ Welcome → account, zero page errors');
+    results.push('production /flipwise/ explainer → start → account, zero page errors');
     await c.close();
   } else {
-    // (a) Actual Firebase popup and emulator fake user, with installed-mode detection enabled.
+    // (b1) Persist a subview and a changed course selection before sign-in, then reload.
     let c = await context(), p = await c.newPage();
-    await c.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-    await account(p);
-    const popupPromise = p.waitForEvent('popup');
-    await p.getByRole('button', { name: 'Sign in with Google', exact: true }).click();
-    const popup = await popupPromise;
-    await fakeUser(popup, `popup-${Date.now()}@example.test`);
-    await heading(p, 'Choose your start');
-    assert.equal((await saved(p)).step, 'start');
-    assert.equal(await p.getByRole('button', { name: 'Get started', exact: true }).count(), 0);
-    await shot(p, 'a-popup-start');
-    results.push('a: standalone-mode popup with fake emulator user → Choose your start (never Welcome)');
-    console.log(results.at(-1));
-
-    // (b1) Persist a subview and a changed course selection, then reload using actual Firebase persistence.
+    await p.goto(base);
+    await toStart(p);
     await p.getByRole('button', { name: /AI & Robotics starter set/ }).click();
     await p.getByRole('switch').first().waitFor();
     await p.getByRole('switch').first().click();
     const before = await saved(p);
+    assert.equal(before.step, 'start');
     assert.equal(before.view, 'starter');
     assert.ok(Array.isArray(before.choices));
     await p.reload();
@@ -164,22 +160,37 @@ async function saved(p) { return p.evaluate(() => JSON.parse(localStorage.getIte
     await shot(p, 'b1-restored-choices');
     results.push('b1: reload mid-onboarding restores start/starter and changed course choices');
     console.log(results.at(-1));
+    await c.close();
 
-    // (b2) Reload while signed in with progress cleared back to welcome: must skip Welcome & sign-in.
+    // (a) Actual Firebase popup and emulator fake user, with installed-mode detection enabled.
+    c = await context(); p = await c.newPage();
+    await c.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await account(p);
+    const popupPromise = p.waitForEvent('popup');
+    await p.getByRole('button', { name: 'Sign in with Google', exact: true }).click();
+    const popup = await popupPromise;
+    await fakeUser(popup, `popup-${Date.now()}@example.test`);
+    await heading(p, 'You’re set');
+    assert.equal((await saved(p)).step, 'done');
+    await shot(p, 'a-popup-done');
+    results.push('a: standalone-mode popup with fake emulator user → You’re set');
+    console.log(results.at(-1));
+
+    // (b2) Reload while signed in with progress cleared back to the explainer: must skip it.
     await p.evaluate(() => localStorage.removeItem('flipwise.onboarding-progress.v1'));
     await p.addInitScript(() => {
       window.__sawWelcome = false;
       const check = () => {
-        if (document.body && document.body.innerText.includes('Get started')) window.__sawWelcome = true;
+        if (document.querySelector('.ob-skip')) window.__sawWelcome = true;
       };
       new MutationObserver(check).observe(document, { childList: true, subtree: true, characterData: true });
     });
     await p.reload();
-    await heading(p, 'Choose your start');
-    assert.equal(await p.evaluate(() => window.__sawWelcome), false, 'signed-in reload must never flash Welcome');
+    await heading(p, 'Bring your lectures in');
+    assert.equal(await p.evaluate(() => window.__sawWelcome), false, 'signed-in reload must never flash the explainer');
     assert.equal((await saved(p)).step, 'start');
     await shot(p, 'b2-signedin-skip-signin');
-    results.push('b2: reload while signed in skips Welcome and sign-in → Choose your start');
+    results.push('b2: reload while signed in skips the explainer and sign-in → Bring your lectures in');
     console.log(results.at(-1));
     await c.close();
 
@@ -213,15 +224,15 @@ async function saved(p) { return p.evaluate(() => JSON.parse(localStorage.getIte
     await p.getByRole('button', { name: 'Sign in with Google', exact: true }).click();
     await p.waitForURL('http://127.0.0.1:9099/emulator/auth/handler**');
     await fakeUser(p, `redirect-${Date.now()}@example.test`);
-    await heading(p, 'Choose your start');
-    assert.equal((await saved(p)).step, 'start');
+    await heading(p, 'You’re set');
+    assert.equal((await saved(p)).step, 'done');
     await shot(p, 'c1-redirect-user');
-    results.push('c1: forced emulator redirect with user → Choose your start');
+    results.push('c1: forced emulator redirect with user → You’re set');
     console.log(results.at(-1));
     await c.close();
 
     // (c2) Unbridged cross-origin redirect return (WebKit partitioned sessionStorage) and abandoned redirect
-    // both return without a user and must stay on account with explanation + Try again (never Welcome).
+    // both return without a user and must stay on account with explanation + Try again (never the explainer).
     c = await context(); p = await c.newPage();
     await account(p, '?authTest=redirect');
     await p.getByRole('button', { name: 'Sign in with Google', exact: true }).click();
@@ -246,11 +257,11 @@ async function saved(p) { return p.evaluate(() => JSON.parse(localStorage.getIte
       await cancelled.close();
       await p.getByRole('alert').filter({ hasText: 'cancelled' }).waitFor({ timeout: 30000 });
     }
-    await p.getByRole('button', { name: 'Continue without account', exact: true }).waitFor();
+    await p.getByRole('button', { name: 'Not now', exact: true }).waitFor();
     await shot(p, 'd-cancel-twice');
-    await p.getByRole('button', { name: 'Continue without account', exact: true }).click();
-    await heading(p, 'Choose your start');
-    results.push('d: two real popup cancellations → visible errors, retry, escape → Choose your start');
+    await p.getByRole('button', { name: 'Not now', exact: true }).click();
+    await heading(p, 'You’re set');
+    results.push('d: two real popup cancellations → visible errors, retry, escape → You’re set');
     console.log(results.at(-1));
     await c.close();
   }

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
 import { zipSync, strToU8, unzipSync } from "fflate";
-import { parsePackage, exportPackage, exportFlipwise } from "./package";
+import { parsePackage, exportPackage } from "./package";
 import { allCards, mergeImport, mergeReviews } from "./types";
 import { sanitizeAnki, hasMath, sourceUrl, CardContent } from "./content";
 import { ratingEvent, queue } from "../scheduler";
@@ -158,10 +158,6 @@ describe("Anki packages", () => {
         .sort(),
     );
     expect(allCards(round)[0].source).toBe(allCards(d)[0].source);
-    expect(exportFlipwise(d, d.subjects[0].id)).toMatchObject({
-      format: "flipwise-deck",
-      version: 1,
-    });
   });
   it("reads normalized schema names and a two-level General lesson", () => {
     const files = unzipSync(fixture());

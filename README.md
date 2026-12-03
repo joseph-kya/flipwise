@@ -60,6 +60,8 @@ The mockup loads `docs/design/deck.json` (a copy of the deck). To try it locally
 
 Decks are JSON files (`*.flipwise.json`) organised by subject and lecture, each card with a front and a back. See `decks/` for an example.
 
+Export: Anki .apkg (Settings › Data). The built-in demo deck in `decks/` is read at build time only.
+
 ## Contributing
 
 Contributions are welcome: new decks, bug fixes and features. Open an issue or a pull request.

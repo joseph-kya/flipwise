@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
 import type { ReviewEvent } from '../reviewLog';
 import { DEFAULT_LIMITS } from '../scheduler';
+import { createEmptyCard, State, type Card } from 'ts-fsrs';
 import { StudySession, type StudyCard } from './StudySession';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -349,5 +350,51 @@ describe('StudySession deck-open transition & state integrity', () => {
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.route-screen[\s\S]*?\.card-shell-enter[\s\S]*?animation:\s*none/);
     expect(css).toContain(':root[data-motion="reduced"] .route-screen');
     expect(css).toContain(':root[data-motion="reduced"] .card-shell-enter');
+  });
+});
+
+describe('StudySession catch-up offer', () => {
+  const overdue = (n: number) => {
+    const cards: StudyCard[] = Array.from({ length: n }, (_, i) => ({
+      id: `o${i}`, front: `Q${i}`, back: `A${i}`,
+      cardId: `analysis-1/lec-1/o${i}`, subjectId: 'analysis-1', lessonId: 'lec-1', queuePosition: i,
+    }));
+    const states = new Map<string, Card>(cards.map((c) => [c.cardId, {
+      ...createEmptyCard(new Date('2026-10-01T12:00:00Z')),
+      state: State.Review,
+      due: new Date('2026-11-01T12:00:00Z'),
+    }]));
+    return { cards, states };
+  };
+  afterEach(() => sessionStorage.clear());
+
+  it('has no Catch up button in the study header', () => {
+    const host = mount(<StudySession {...baseProps()} />);
+    expect(host.querySelector('.study-page-head')?.textContent).not.toContain('Catch up');
+    expect(host.querySelector('.catchup-offer')).toBeNull();
+  });
+
+  it('offers a fast pass above the card only past the backlog threshold, and remembers a dismissal', () => {
+    const big = overdue(51);
+    const host = mount(<StudySession {...baseProps({ lectureId: 'all', catalog: big.cards, cards: big.cards, states: big.states })} />);
+    const offer = host.querySelector('.catchup-offer')!;
+    expect(offer.textContent).toContain('You’re 51 behind.');
+    expect(offer.querySelector('a')!.getAttribute('href')).toBe('#/catchup/analysis-1/all');
+    expect(offer.compareDocumentPosition(host.querySelector('.card-deck')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => host.querySelector<HTMLButtonElement>('.catchup-offer-dismiss')!.click());
+    expect(host.querySelector('.catchup-offer')).toBeNull();
+    expect(sessionStorage.getItem('flipwise.catchupOffer.dismissed')).toBe('1');
+
+    act(() => root!.unmount());
+    root = null;
+    container?.remove();
+    const again = mount(<StudySession {...baseProps({ lectureId: 'all', catalog: big.cards, cards: big.cards, states: big.states })} />);
+    expect(again.querySelector('.catchup-offer')).toBeNull();
+  });
+
+  it('stays quiet at or under the threshold', () => {
+    const small = overdue(50);
+    const host = mount(<StudySession {...baseProps({ lectureId: 'all', catalog: small.cards, cards: small.cards, states: small.states })} />);
+    expect(host.querySelector('.catchup-offer')).toBeNull();
   });
 });

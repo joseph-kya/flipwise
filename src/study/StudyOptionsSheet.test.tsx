@@ -135,33 +135,27 @@ describe('StudyOptionsSheet & StudySettingsSection', () => {
     expect(dialog.textContent).toContain('20 / day');
   });
 
-  it('renders Settings > Study with global presets, live forecast and course rows', () => {
+  it('Settings > Study: retention, limits, course rows', () => {
     const onOpenCourse = vi.fn();
-    const onApplyPresetAll = vi.fn();
     const subj = makeSubject();
     const host = render(
       <StudySettingsSection
         settings={DEFAULT_SETTINGS}
         subjects={[subj]}
-        states={new Map()}
         unseenBySubject={new Map([['robotics', 904]])}
-        logSignature="0:"
-        secPerAnswer={8}
         today={today}
         onChangeSettings={() => undefined}
-        onApplyPresetAll={onApplyPresetAll}
         onOpenCourse={onOpenCourse}
       />,
     );
 
     expect(host.textContent).toContain('Desired retention');
-    expect(host.textContent).toContain('Pace preset');
-    expect(host.textContent).toContain('Forecast');
+    expect(host.textContent).toContain('New cards / day');
     expect(host.textContent).toContain('Robotics');
-
-    const slowBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Slow')!;
-    act(() => slowBtn.click());
-    expect(onApplyPresetAll).toHaveBeenCalledWith('slow');
+    expect(host.textContent).toContain('Tap a course to set its pace, exam date and limits.');
+    // The Study options sheet is the only pace/exam editor (and the only forecast).
+    expect(host.textContent).not.toContain('Pace preset');
+    expect(host.textContent).not.toContain('Forecast');
 
     const courseRow = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Robotics'))!;
     act(() => courseRow.click());
@@ -186,13 +180,9 @@ describe('StudyOptionsSheet & StudySettingsSection', () => {
         <StudySettingsSection
           settings={DEFAULT_SETTINGS}
           subjects={[subj]}
-          states={messyStates}
           unseenBySubject={new Map([['robotics', 902]])}
-          logSignature="3:3"
-          secPerAnswer={8}
           today={at0340}
           onChangeSettings={() => undefined}
-          onApplyPresetAll={() => undefined}
           onOpenCourse={() => undefined}
         />
         <StudyOptionsSheet
@@ -211,9 +201,10 @@ describe('StudyOptionsSheet & StudySettingsSection', () => {
       </>,
     );
 
-    expect(host.textContent).toContain('Forecast');
     const dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog).toBeTruthy();
+    // The forecast now comes only from the sheet.
+    expect(dialog.textContent).toContain('Forecast');
     expect(dialog.textContent).toContain('Study options');
   });
 });

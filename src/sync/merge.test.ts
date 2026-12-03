@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { seedDemoHistory } from '../insights/seedDemoHistory';
 import { withStableId } from '../reviewLog';
-import { DEFAULT_SETTINGS } from '../settings';
+import { DEFAULT_SETTINGS, applyAppearance, loadSettings, saveSettings, type AppearanceSettings } from '../settings';
 import { isSyncableReview } from './demo';
 import {
   canonicalLog,
@@ -18,6 +18,7 @@ import {
   recordKey,
   stampDecks,
   stampEvents,
+  stampSettings,
   type CloudDoc,
   type SyncState,
 } from './merge';
@@ -161,5 +162,31 @@ describe('push planning', () => {
     const meta = stampDecks(emptyMeta('d', true), null, data, 100);
     const plan = planPush(state({ data, meta }), isSyncableReview);
     expect(plan.items.map((i) => (i.kind === 'record' ? i.key.split('~')[0] : 'bucket'))).toEqual(['subject', 'deck', 'card']);
+  });
+});
+
+describe('hidden appearance prefs survive sync', () => {
+  it('merges a remote settings record with hidden prefs unchanged, without re-stamping it', () => {
+    const remote: AppearanceSettings = { ...DEFAULT_SETTINGS, cardStyle: 'paper', font: 'serif', gradientIntensity: 'subtle', gradientBackground: true };
+    const doc: CloudDoc = {
+      id: 'settings~appearance',
+      srv: 1,
+      data: { c: 'settings', id: 'appearance', u: 2_000_000, dev: 'dev-b', h: hashValue(remote), d: remote as unknown as Record<string, unknown> },
+    };
+    const res = mergePulled(state(), { records: [doc], reviews: [] }, { full: false, isSyncable: isSyncableReview });
+    expect(res.changed.settings).toBe(true);
+    expect(res.state.settings).toEqual(remote);
+    const meta = res.state.meta;
+    const h = meta.records['settings~appearance'].h;
+    expect(h).toBe(hashValue(remote));
+
+    // Load it under the new code (render applies forced values) and save: same hash, so no re-stamp.
+    const mem = new Map<string, string>();
+    const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    saveSettings(res.state.settings!, storage);
+    const loaded = loadSettings(storage);
+    applyAppearance(loaded, false, { dataset: {} } as unknown as HTMLElement);
+    expect(hashValue(loaded)).toBe(h);
+    expect(stampSettings(meta, loaded, 3_000_000)).toBe(meta);
   });
 });

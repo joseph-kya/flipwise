@@ -271,7 +271,7 @@ export function ImportPage({
               <SectionHeader title="Advanced" />
               <Group ariaLabel="Create decks with AI">
                 <NavRow
-                  href="#/ai-guide"
+                  href="#/add/advanced"
                   title="Make decks with AI (coding agents & Obsidian)"
                   subtitle="Portable Python skill for Obsidian vaults or lecture notes"
                 />

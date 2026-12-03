@@ -8,7 +8,6 @@ import { queue, queueCounts, replay } from './scheduler';
 import { secondsPerAnswer } from './answerTime';
 import {
   applyDemoStudy,
-  applyPresetToAll,
   loadDemoStudy,
   queueLimits,
   saveDemoStudy,
@@ -61,11 +60,10 @@ import {
   NavRow,
   NotesTabIcon,
   PageHeader,
+  PlusIcon,
   SectionHeader,
-  Segmented,
   SettingsTabIcon,
   SlidersIcon,
-  SparklesIcon,
   SubjectTile,
   subjectColor,
   SubjectsTabIcon,
@@ -82,15 +80,17 @@ import {
   shouldKeepSubjectsSnapshot,
   type SubjectsReturnSnapshot,
 } from './subjectsState';
+import { canonicalize, resolve as resolveRoute } from './routes';
+import { usesBundledNotes } from './notes/bundled';
 import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, peekNoteDocument, prefetchNoteDocument, type NoteOpenTarget } from './notes/sourceLink';
 
 const loadNotesApp = () => import('./notes/NotesApp');
 const loadStudySession = () => import('./study/StudySession');
 const loadStudyOptionsSheet = () => import('./study/StudyOptionsSheet');
-const loadCalendarPage = () => import('./calendar/CalendarPage');
+const loadProgressPage = () => import('./progress/ProgressPage');
 const loadInsightsRoute = () => import('./insights/InsightsRoute');
 const loadCatchupPage = () => import('./CatchupPage');
-const loadAppearancePage = () => import('./AppearancePage');
+const loadSettingsScreen = () => import('./settingsPages');
 const loadImportPage = () => import('./anki/ImportPage');
 const loadAiGuidePage = () => import('./AiGuidePage');
 const loadAiImportSheet = () => import('./ai-import/AiImportSheet');
@@ -130,10 +130,10 @@ const NotesApp = preloadableLazy(loadNotesApp);
 const NotesOverlay = preloadableLazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
 const StudySession = preloadableLazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
 const StudyOptionsSheet = preloadableLazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
-const CalendarPage = preloadableLazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
+const ProgressPage = preloadableLazy(() => loadProgressPage().then((m) => ({ default: m.ProgressPage })));
 const InsightsRoute = preloadableLazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
 const CatchupPage = preloadableLazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
-const AppearancePage = preloadableLazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
+const SettingsScreen = preloadableLazy(() => loadSettingsScreen().then((m) => ({ default: m.SettingsScreen })));
 const ImportPage = preloadableLazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
 const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
 const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ default: m.AiImportSheet })));
@@ -208,7 +208,7 @@ export function App() {
     [media],
   );
 
-  const [hash, setHash] = useState(location.hash || '#/');
+  const [hash, setHash] = useState(() => canonicalHashNow());
   // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
   const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
@@ -444,33 +444,6 @@ export function App() {
     });
   };
 
-  const applyGlobalPace = (preset: 'slow' | 'medium' | 'aggressive') => {
-    const { globalNew, pace, bySubject } = applyPresetToAll(subjects, preset, unseenBySubject, previewAt);
-    const cur = importedRef.current;
-    const importedIds = new Set(cur?.subjects.map((s) => s.id) ?? []);
-    if (cur && cur.subjects.length > 0) {
-      const updated: ImportedData = {
-        ...cur,
-        subjects: cur.subjects.map((s) => {
-          const study = bySubject.get(s.id);
-          return study ? { ...s, study } : s;
-        }),
-      };
-      persistImportedDecks(updated);
-    }
-    const demoEntries = [...bySubject.entries()].filter(([id]) => !importedIds.has(id));
-    if (demoEntries.length > 0) {
-      setDemoStudy((prev) => {
-        const courses = { ...prev.courses };
-        for (const [id, study] of demoEntries) courses[id] = study;
-        const updated = { ...prev, courses };
-        saveDemoStudy(updated);
-        return updated;
-      });
-    }
-    updateSettings({ newPerDay: globalNew, pace });
-  };
-
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -486,9 +459,9 @@ export function App() {
       void fetchNotesIndex();
       void NotesApp.preload();
       void StudySession.preload();
-      void CalendarPage.preload();
+      void ProgressPage.preload();
       void InsightsRoute.preload();
-      void AppearancePage.preload();
+      void SettingsScreen.preload();
       void StudyOptionsSheet.preload();
     };
     if (typeof window.requestIdleCallback === 'function') {
@@ -557,7 +530,7 @@ export function App() {
     };
 
     const onHashChange = () => {
-      const nextHash = location.hash || '#/';
+      const nextHash = canonicalHashNow();
       if (nextHash === hash) return;
       // When warm data is already in memory and the StudySession chunk is still resolving,
       // keep the current screen (e.g. lecture list) painted instead of flashing a skeleton,
@@ -591,6 +564,15 @@ export function App() {
 
   const inOnboardingFlow = onboardingOpen || (!storageReady && likelyOnboarding);
   const parts = hash.replace(/^#\//, '').split('/');
+  const route = useMemo(() => resolveRoute(hash), [hash]);
+  const back = route.parent(prevHash);
+  // Notes earns a tab only when imported decks link to the bundled lecture notes (or while on it).
+  const bundledNotes = useMemo(() => usesBundledNotes(imported?.subjects ?? []), [imported]);
+  const showNotesTab = bundledNotes || route.tab === 'notes';
+  // #/add/ai opens the "Import with your AI" sheet over Add cards on arrival.
+  useEffect(() => {
+    if (hash === '#/add/ai' && storageReady && !onboardingOpen) openAiSheet();
+  }, [hash, storageReady, onboardingOpen, openAiSheet]);
 
   // Preload StudySession + StudyOptionsSheet as soon as user enters Today/Subjects/Study.
   useEffect(() => {
@@ -652,8 +634,8 @@ export function App() {
     [subjects, settings, unseenBySubject, previewAt],
   );
   const secPerAnswer = useMemo(
-    () => (studySheet || parts[0] === 'settings' ? secondsPerAnswer(log) : 8),
-    [studySheet, parts[0], log],
+    () => (studySheet ? secondsPerAnswer(log) : 8),
+    [studySheet, log],
   );
   const logSignature = `${log.length}:${log.at(-1)?.id ?? ''}`;
   const isStudyRoute = parts[0] === 'study';
@@ -676,13 +658,23 @@ export function App() {
   const cards = storageReady ? available : [];
   const routeSubject = subjects.find((s) => s.id === parts[1]);
   const routeLecture = routeSubject?.lectures.find((l) => l.id === parts[2]);
+  // Today: one queue() pass gives both the hero counts and the per-course due rows.
+  const todayQueue = useMemo(
+    () => (inOnboardingFlow || parts[0] !== '' ? [] : queue(catalog, studyLog, previewAt, limits)),
+    [inOnboardingFlow, parts[0], catalog, studyLog, previewAt, limits],
+  );
   const todayCounts = useMemo(
     () =>
-      inOnboardingFlow || parts[0] !== ''
+      todayQueue.length === 0
         ? { total: 0, new: 0, review: 0, learning: 0 }
-        : queueCounts(queue(catalog, studyLog, previewAt, limits), log, states),
-    [inOnboardingFlow, parts[0], catalog, studyLog, log, states, previewAt, limits],
+        : queueCounts(todayQueue, log, states),
+    [todayQueue, log, states],
   );
+  const dueBySubject = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of todayQueue) map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
+    return map;
+  }, [todayQueue]);
   const backlog = useMemo(
     () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt, states) : 0),
     [inOnboardingFlow, parts[0], catalog, studyLog, states, previewAt],
@@ -699,8 +691,8 @@ export function App() {
   );
 
   const demoReviewCount = useMemo(
-    () => (parts[0] === 'settings' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
-    [parts[0], log],
+    () => (route.screen === 'settings' && route.params[0] === 'data' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
+    [route, log],
   );
 
   const clearDemoHistory = async () => {
@@ -715,25 +707,6 @@ export function App() {
       }
     }
   };
-
-  const calendarModeControl = (
-    <div className="cal-mode-switch">
-      <Segmented
-        ariaLabel="Calendar or Insights"
-        options={[
-          { value: 'calendar', label: 'Calendar' },
-          { value: 'insights', label: 'Insights' },
-        ]}
-        value={parts[0] === 'insights' ? 'insights' : 'calendar'}
-        onChange={(next) => {
-          const target = next === 'insights' ? '#/insights' : '#/calendar';
-          if (location.hash !== target) {
-            location.hash = target;
-          }
-        }}
-      />
-    </div>
-  );
 
   const accountSnapshot = useSyncExternalStore(
     accountRef.current?.subscribe ?? noSubscribe,
@@ -757,15 +730,15 @@ export function App() {
     : undefined;
   const washColor = washSubject ? subjectColor(washSubject.id, washSubject.name) : notesWashColor;
   const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !noteOverlay;
-  const isTopTabRoute =
-    !parts[1] &&
-    (parts[0] === '' || parts[0] === 'subjects' || parts[0] === 'notes' || parts[0] === 'calendar' || parts[0] === 'settings');
+  const isTopTabRoute = route.isTabRoot;
   const routeScreenKey =
     parts[0] === 'notes'
       ? `notes:${notesRoute.courseSlug ?? ''}:${notesRoute.noteSlug ?? ''}`
       : isStudyRoute
         ? `study:${studySessionKey}`
-        : parts.slice(0, 3).join('/') || 'today';
+        : route.screen === 'add'
+          ? 'add'
+          : parts.slice(0, 3).join('/') || 'today';
 
   if (!storageReady && likelyOnboarding) {
     return <div className="onboarding" aria-busy="true" />;
@@ -855,7 +828,6 @@ export function App() {
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
       <div className="app" aria-hidden={Boolean(noteOverlay)}>
-        <div className="app-wash" aria-hidden="true" />
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">
@@ -865,37 +837,37 @@ export function App() {
             <a
               className="nav-link"
               href="#/"
-              aria-current={parts[0] === '' ? 'page' : undefined}>
+              aria-current={route.tab === 'today' ? 'page' : undefined}>
                 Today
             </a>
             <a
               className="nav-link"
               href="#/subjects"
-              aria-current={parts[0] === 'subjects' ? 'page' : undefined}
+              aria-current={route.tab === 'subjects' ? 'page' : undefined}
             >
               Subjects
             </a>
-            <a
-              className="nav-link"
-              href="#/notes"
-              aria-current={parts[0] === 'notes' ? 'page' : undefined}
-            >
-              Notes
-            </a>
-            <a
-              className="nav-link"
-              href="#/calendar"
-              aria-current={
-                  parts[0] === 'calendar' || parts[0] === 'insights' ? 'page' : undefined
-                }
+            {showNotesTab && (
+              <a
+                className="nav-link"
+                href="#/notes"
+                aria-current={route.tab === 'notes' ? 'page' : undefined}
               >
-              Calendar
+                Notes
+              </a>
+            )}
+            <a
+              className="nav-link"
+              href="#/progress"
+              aria-current={route.tab === 'progress' ? 'page' : undefined}
+              >
+              Progress
             </a>
             <a
               className="icon-btn nav-settings-btn"
               href="#/settings"
               aria-label="Settings"
-              aria-current={parts[0] === 'settings' ? 'page' : undefined}
+              aria-current={route.tab === 'settings' ? 'page' : undefined}
             >
               <SettingsTabIcon size={20} />
             </a>
@@ -910,7 +882,7 @@ export function App() {
         )}
         <main
         id="main"
-        className={`main${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
+        className={`main${showTabBar ? ' main-above-tabbar' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
@@ -967,23 +939,19 @@ export function App() {
               </Group>
             )}
 
-            <section aria-label="Subjects">
-              <SectionHeader
-                title="Subjects"
-                action={
-                  <Button variant="plain" className="btn-compact" href="#/subjects">
-                    See all
-                  </Button>
-                }
-              />
-              <SubjectGroup
-                log={log}
-                openIds={openSubjectIds}
-                onToggle={toggleSubjectOpen}
-                preloadStudy={preloadStudy}
-                onOpenAiImport={openAiSheet}
-              />
-            </section>
+            {(subjects.length === 0 || dueBySubject.size > 0) && (
+              <section aria-label="Due today">
+                {dueBySubject.size > 0 && <SectionHeader title="Due today" />}
+                <SubjectGroup
+                  log={log}
+                  openIds={openSubjectIds}
+                  onToggle={toggleSubjectOpen}
+                  preloadStudy={preloadStudy}
+                  onOpenAiImport={openAiSheet}
+                  only={dueBySubject}
+                />
+              </section>
+            )}
           </div>
         ) : parts[0] === 'subjects' && !parts[1] ? (
           <div className="section-stack">
@@ -991,15 +959,8 @@ export function App() {
               title="Subjects"
               trailing={
                 <div className="subjects-head-actions">
-                  <Button variant="plain" className="btn-compact" href="#/import">
-                    Import
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    className="btn-compact subjects-ai-btn"
-                    onClick={openAiSheet}
-                  >
-                    <SparklesIcon size={15} />
+                  <Button variant="secondary" className="btn-compact subjects-ai-btn" href="#/add">
+                    <PlusIcon size={15} />
                     Add cards
                   </Button>
                 </div>
@@ -1045,9 +1006,6 @@ export function App() {
                   </div>
                 </div>
                 <div className="due-row-actions">
-                  <Button variant="secondary" href={`#/catchup/${routeSubject.id}/all`}>
-                    Catch up
-                  </Button>
                   <Button
                     variant="primary"
                     href={`#/study/${routeSubject.id}/all`}
@@ -1142,25 +1100,29 @@ export function App() {
               motion={effectiveMotion}
             />
           </Suspense>
-        ) : parts[0] === 'calendar' ? (
-          <Suspense fallback={<div className="section-stack"><PageHeader title="Calendar" trailing={calendarModeControl} /></div>}>
-            <CalendarPage
-              events={log}
+        ) : route.screen === 'progress' ? (
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Progress" /></div>}>
+            <ProgressPage
+              log={log}
+              subjects={subjects}
+              settings={settings}
+              states={states}
+              unseenBySubject={unseenBySubject}
+              today={previewAt}
               motion={effectiveMotion}
-              headerAccessory={calendarModeControl}
+              onOpenStudySheet={(subjectId) => openStudySheet({ subjectId })}
             />
           </Suspense>
-        ) : parts[0] === 'insights' ? (
-          <Suspense fallback={<div className="section-stack"><PageHeader title="Insights" trailing={calendarModeControl} /></div>}>
+        ) : route.screen === 'stats' ? (
+          <Suspense fallback={<div className="section-stack"><PageHeader backHref="#/progress" backLabel="Progress" title="More stats" /></div>}>
             <InsightsRoute
-              chartId={parts[1]}
+              chartId={route.params[1]}
               log={log}
               subjects={subjects}
               retention={settings.retention}
               range={insightsRange}
               subjectId={insightsSubject}
               motion={effectiveMotion}
-              headerAccessory={calendarModeControl}
               onRangeChange={setInsightsRange}
               onSubjectChange={setInsightsSubject}
             />
@@ -1180,23 +1142,35 @@ export function App() {
               onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
             />
           </Suspense>
-        ) : parts[0] === 'ai-guide' ? (
+        ) : parts[0] === 'intro' ? (
+          <div className="section-stack">
+            <PageHeader
+              backHref={back?.href}
+              backLabel={back?.label}
+              title="Intro walkthrough"
+            />
+            <Suspense fallback={<div className="section-stack" />}>
+              <HowItWorksPage />
+            </Suspense>
+          </div>
+        ) : route.screen === 'addAdvanced' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
-            <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />
+            <AiGuidePage back={back ?? undefined} />
           </Suspense>
-        ) : parts[0] === 'import' ? (
+        ) : route.screen === 'add' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Add cards" /></div>}>
             <ImportPage
               existing={imported}
               events={log}
               onCommit={commitImport}
               onOpenAiImport={openAiSheet}
-              back={backTo(prevHash, ['#/subjects', '#/settings'], '#/subjects')}
+              back={back ?? undefined}
             />
           </Suspense>
-        ) : parts[0] === 'settings' ? (
+        ) : route.screen === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
-            <AppearancePage
+            <SettingsScreen
+              area={route.params[0]}
               settings={settings}
               effectiveMotion={effectiveMotion}
               osReducedMotion={osReducedMotion}
@@ -1213,18 +1187,11 @@ export function App() {
               }
               showDemo={showDemo}
               onShowDemo={setShowDemo}
-              onShowWelcome={() => {
-                if (location.hash !== '#/intro') location.hash = '#/intro';
-              }}
               demoReviewCount={demoReviewCount}
               onClearDemoHistory={() => void clearDemoHistory()}
               account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}
-              states={states}
               unseenBySubject={unseenBySubject}
-              logSignature={logSignature}
-              secPerAnswer={secPerAnswer}
               today={previewAt}
-              onApplyPresetAll={applyGlobalPace}
               onOpenCourseOptions={(subjectId) => openStudySheet({ subjectId })}
             />
           </Suspense>
@@ -1243,18 +1210,12 @@ export function App() {
       </main>
 
       {showTabBar && (
-        <footer className={`app-footer${showTabBar ? ' app-footer-above-tabbar' : ''}`}>
-          {accountSnapshot?.phase === 'signedIn' ? 'Saved on this device and synced to your account' : 'Saved locally on this device'}
-        </footer>
-      )}
-
-      {showTabBar && (
         <nav className="tabbar" aria-label="Tab navigation">
           <div className="tabbar-inner">
             <a
               className="tab-item"
               href="#/"
-              aria-current={parts[0] === '' ? 'page' : undefined}>
+              aria-current={route.tab === 'today' ? 'page' : undefined}>
                 <span className="tab-icon">
                 <TodayTabIcon />
               </span>
@@ -1263,39 +1224,39 @@ export function App() {
             <a
               className="tab-item"
               href="#/subjects"
-              aria-current={parts[0] === 'subjects' ? 'page' : undefined}
+              aria-current={route.tab === 'subjects' ? 'page' : undefined}
             >
               <span className="tab-icon">
                 <SubjectsTabIcon />
               </span>
               <span>Subjects</span>
             </a>
+            {showNotesTab && (
+              <a
+                className="tab-item"
+                href="#/notes"
+                aria-current={route.tab === 'notes' ? 'page' : undefined}
+              >
+                <span className="tab-icon">
+                  <NotesTabIcon />
+                </span>
+                <span>Notes</span>
+              </a>
+            )}
             <a
               className="tab-item"
-              href="#/notes"
-              aria-current={parts[0] === 'notes' ? 'page' : undefined}
-            >
-              <span className="tab-icon">
-                <NotesTabIcon />
-              </span>
-              <span>Notes</span>
-            </a>
-            <a
-              className="tab-item"
-              href="#/calendar"
-              aria-current={
-                  parts[0] === 'calendar' || parts[0] === 'insights' ? 'page' : undefined
-                }
+              href="#/progress"
+              aria-current={route.tab === 'progress' ? 'page' : undefined}
               >
               <span className="tab-icon">
                   <CalendarTabIcon />
               </span>
-              <span>Calendar</span>
+              <span>Progress</span>
             </a>
             <a
               className="tab-item"
               href="#/settings"
-              aria-current={parts[0] === 'settings' ? 'page' : undefined}
+              aria-current={route.tab === 'settings' ? 'page' : undefined}
             >
               <span className="tab-icon">
                 <SettingsTabIcon />
@@ -1350,14 +1311,21 @@ export function App() {
         <Suspense fallback={null}>
           <AiImportSheet
             open={aiSheetOpen}
-            onClose={() => setAiSheetOpen(false)}
+            onClose={() => {
+              setAiSheetOpen(false);
+              // Arrived via #/add/ai: closing the sheet leaves plain #/add (no extra history entry).
+              if (hash === '#/add/ai') {
+                history.replaceState(history.state, '', '#/add');
+                setHash('#/add');
+              }
+            }}
             onExited={() => setRetainedAiSheet(false)}
             existing={imported}
             events={log}
             onCommit={commitImport}
             onOpenApkg={() => {
               setAiSheetOpen(false);
-              if (location.hash !== '#/import') location.hash = '#/import';
+              if (location.hash !== '#/add') location.hash = '#/add';
             }}
           />
         </Suspense>
@@ -1389,11 +1357,12 @@ export function App() {
   );
 }
 
-/** Back target for a page with several parents: the screen we came from if it is one of them. */
-function backTo(prev: string | null, parents: readonly string[], fallback: string): { href: string; label: string } {
-  const href = prev && parents.includes(prev) ? prev : fallback;
-  const labels: Record<string, string> = { '#/subjects': 'Subjects', '#/settings': 'Settings', '#/import': 'Import' };
-  return { href, label: labels[href] ?? 'Back' };
+/** The current hash in canonical form; an alias is rewritten in place (no history entry, no hashchange). */
+function canonicalHashNow(): string {
+  const raw = location.hash;
+  const canonical = canonicalize(raw || '#/');
+  if (raw && raw !== canonical) history.replaceState(history.state, '', canonical);
+  return canonical;
 }
 
 installPageVisibility();

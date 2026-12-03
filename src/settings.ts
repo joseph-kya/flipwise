@@ -162,11 +162,21 @@ export function resolveGradientMotion(setting: GradientMotion, effectiveMotion: 
   return setting === 'animated' && effectiveMotion === 'full' ? 'animated' : 'still';
 }
 
+/**
+ * What the app renders. Card style, font, app background and gradient intensity are no longer
+ * offered: their stored (and synced) values are kept untouched and simply render as these defaults.
+ * Gradient motion is still respected (an accessibility preference).
+ */
+export function renderedAppearance(settings: AppearanceSettings): AppearanceSettings {
+  return { ...settings, cardStyle: 'classic', font: 'system', gradientBackground: false, gradientIntensity: 'bold' };
+}
+
 export function applyAppearance(
-  settings: AppearanceSettings,
+  stored: AppearanceSettings,
   prefersReducedMotion: boolean,
   root: HTMLElement = document.documentElement,
 ): EffectiveMotion {
+  const settings = renderedAppearance(stored);
   const effectiveMotion = resolveMotion(settings.motion, prefersReducedMotion);
   root.dataset.accent = settings.accent;
   root.dataset.theme = settings.theme;

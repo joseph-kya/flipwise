@@ -100,8 +100,8 @@ export function InsightDetailPage({
   return (
     <div className="section-stack insights-stack">
       <PageHeader
-        backHref="#/insights"
-        backLabel="Insights"
+        backHref="#/progress/stats"
+        backLabel="More stats"
         title={meta.title}
         subtitle={`${meta.subtitle}${showRange ? ` · ${range}` : ''} · ${subjectLabel}`}
       />

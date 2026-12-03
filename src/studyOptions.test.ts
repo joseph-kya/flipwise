@@ -6,7 +6,7 @@ import type { ReviewEvent } from './reviewLog';
 import { DEFAULT_LIMITS, queue, replay, retrievability, STUDY_CONFIG, type QueueCard } from './scheduler';
 import { DEFAULT_SETTINGS } from './settings';
 import {
-  DEFAULT_GLOBAL, applyDemoStudy, applyPreset, applyPresetToAll, courseDefaultNew, editLimits, effectiveCap,
+  DEFAULT_GLOBAL, applyDemoStudy, applyPreset, courseDefaultNew, editLimits, effectiveCap,
   loadDemoStudy, presetLimits, queueLimits, resetLimits, resolveCourse, resolveLecture, saveDemoStudy, setExamDate,
   solveExam, type GlobalStudy,
 } from './studyOptions';
@@ -74,17 +74,6 @@ describe('presets', () => {
     const medium = applyPreset(undefined, 'medium', 904, today);
     expect(medium).toEqual({ preset: 'medium', newPerDay: 20, reviewsPerDay: 200 });
     expect(editLimits(medium, { newPerDay: 22 })).toEqual({ preset: 'custom', newPerDay: 22, reviewsPerDay: 200 });
-  });
-  it('applies a preset to all courses and scales the combined global cap', () => {
-    const list = [subject('r', 'Robotics'), subject('p', 'Physics 1'), subject('a', 'Analysis 1'), subject('pr', 'Programming 1')];
-    const unseen = new Map([['r', 904], ['p', 756], ['a', 696], ['pr', 212]]);
-    const slow = applyPresetToAll(list, 'slow', unseen, today);
-    expect(slow.pace).toBe('slow');
-    expect(slow.bySubject.get('r')).toEqual({ preset: 'slow', newPerDay: 10, reviewsPerDay: 100 });
-    expect(slow.globalNew).toBe(10 + 9 + 8 + 5);
-    const agg = applyPresetToAll(list, 'aggressive', unseen, today);
-    expect(agg.pace).toBe('aggressive');
-    expect(agg.globalNew).toBe(40 + 36 + 34 + 30);
   });
 });
 

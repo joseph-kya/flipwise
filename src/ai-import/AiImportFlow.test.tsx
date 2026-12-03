@@ -164,4 +164,10 @@ describe('AiImportFlow', () => {
     expect(flow.el.textContent).not.toContain('Fix automatically');
     expect(flow.el.textContent).toContain('Found 1 card across 1 lecture');
   });
+
+  it('links the other ways in to the one Add cards home', () => {
+    const flow = mountFlow();
+    const hrefs = Array.from(flow.el.querySelectorAll('.ai-advanced-disclosure a')).map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(['#/add', '#/add/advanced']);
+  });
 });

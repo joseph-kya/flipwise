@@ -847,3 +847,73 @@ export function computeInsights(
     },
   };
 }
+
+export interface WeakLesson {
+  subjectId: string;
+  subjectName: string;
+  lessonId: string;
+  title: string;
+  reviews: number;
+  accuracy: number; // 0..100
+}
+
+export interface WeakSpots {
+  lessons: WeakLesson[];
+  leeches: HardCardItem[];
+}
+
+/**
+ * Progress › Weak spots: the lessons answered worst lately and the worst leeches. One pass over the
+ * recent log plus one over the cards, using already-replayed FSRS states (no replay here).
+ */
+export function weakSpots(
+  events: readonly ReviewEvent[],
+  subjects: readonly Subject[],
+  states: ReadonlyMap<string, Card>,
+  today: Date = new Date(),
+  { days = 30, minReviews = 5, maxAccuracy = 85, lessonCount = 5, leechCount = 3 } = {},
+): WeakSpots {
+  const since = today.getTime() - days * 86_400_000;
+  const byLesson = new Map<string, { total: number; correct: number }>();
+  for (const e of events) {
+    if (Date.parse(e.at) < since) continue;
+    const key = `${e.subjectId}/${e.lessonId}`;
+    const ok = e.rating === 'good' || e.rating === 'easy' ? 1 : 0;
+    const b = byLesson.get(key);
+    if (b) { b.total++; b.correct += ok; } else byLesson.set(key, { total: 1, correct: ok });
+  }
+
+  const lessons: WeakLesson[] = [];
+  const leeches: HardCardItem[] = [];
+  for (const s of subjects) {
+    for (const l of s.lectures) {
+      const stat = byLesson.get(`${s.id}/${l.id}`);
+      if (stat && stat.total >= minReviews) {
+        const accuracy = Math.round((stat.correct / stat.total) * 100);
+        if (accuracy < maxAccuracy) {
+          lessons.push({ subjectId: s.id, subjectName: s.name, lessonId: l.id, title: l.title, reviews: stat.total, accuracy });
+        }
+      }
+      for (const c of l.cards) {
+        const cardId = stableCardId(s.id, l.id, c);
+        const card = states.get(cardId);
+        if (!card || !isLeech(card)) continue;
+        leeches.push({
+          cardId,
+          subjectId: s.id,
+          subjectName: s.name,
+          collectionLabel: s.collectionLabel,
+          lessonId: l.id,
+          lessonTitle: l.title,
+          front: c.front,
+          lapses: card.lapses,
+          difficulty: Math.round(card.difficulty * 10) / 10,
+          isLeech: true,
+        });
+      }
+    }
+  }
+  lessons.sort((a, b) => a.accuracy - b.accuracy || b.reviews - a.reviews || a.title.localeCompare(b.title));
+  leeches.sort((a, b) => b.lapses - a.lapses || b.difficulty - a.difficulty || a.cardId.localeCompare(b.cardId));
+  return { lessons: lessons.slice(0, lessonCount), leeches: leeches.slice(0, leechCount) };
+}

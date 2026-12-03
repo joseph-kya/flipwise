@@ -1,10 +1,9 @@
 /* ---------- Ambient gradient system ----------
    One palette set, one component (<Ambient>), one renderer. Settings → Appearance → Gradients:
      html[data-gradient]            on | off      surfaces (heroes, sheet bands)
-     html[data-gradient-bg]         on | off      the whole-app background layer
      html[data-gradient-motion]     animated | still (still under any reduced motion)
      html[data-gradient-palette]    ocean | dusk | ember
-     html[data-gradient-intensity]  bold | subtle */
+   (data-gradient-bg and data-gradient-intensity are still written, always off/bold: no longer options.) */
 
 /* Palettes: g0 deepest → g3 lightest; g4 the colour of the drifting pockets. */
 :root, :root[data-gradient-palette="ocean"] {
@@ -25,13 +24,7 @@
   --g-pullback: 0%;   /* the CSS fallback's equivalent */
   --g-band: .6;       /* band opacity, light */
   --g-band-dark: .62;
-  --wash-scale: 1;
 }
-:root[data-gradient-intensity="subtle"] {
-  --g-intensity: .55; --g-pullback: 45%; --g-band: .38; --g-band-dark: .4; --wash-scale: .6;
-  --grain-opacity: .14;
-}
-
 /* Fine film grain: grayscale fractal noise, static, blended into the colour underneath. */
 :root {
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -81,7 +74,6 @@
 /* Allow vertical page scroll while letting horizontal/diagonal touches flow the gradient. */
 :root[data-gradient="on"] .hero-surface,
 :root[data-gradient="on"] .notes-hero,
-:root[data-gradient="on"] .cal-summary,
 :root[data-gradient="on"] .caught-up,
 :root[data-gradient="on"] .complete-sheet,
 :root[data-gradient="on"] .ui-sheet {
@@ -120,6 +112,12 @@
   background: #fff; color: var(--g0); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .45);
 }
 :root[data-gradient="on"] .subject-hero-surface .row-title { color: #fff; }
+/* Progress › On track? */
+:root[data-gradient="on"] .progress-hero { color: #fff; }
+:root[data-gradient="on"] .progress-hero .progress-track-sub,
+:root[data-gradient="on"] .progress-hero .progress-stat-label,
+:root[data-gradient="on"] .progress-hero .progress-stat-sub { color: rgba(255, 255, 255, .82); }
+:root[data-gradient="on"] .progress-hero .progress-behind { color: #fff; font-weight: 600; }
 :root[data-gradient="on"] .subject-hero-surface .row-sub { color: rgba(255, 255, 255, .82); }
 :root[data-gradient="on"] .subject-hero-surface .btn-secondary {
   background: color-mix(in srgb, var(--g0) 68%, transparent);
@@ -247,75 +245,16 @@
 :root[data-gradient="on"] .notes-hero .page-eyebrow,
 :root[data-gradient="on"] .notes-hero .page-sub { color: rgba(255, 255, 255, .82); }
 
-/* 3 · Sheet headers, 4 · session complete, 5 · Calendar stats hero & caught-up empty state: bands. */
+/* 3 · Sheet headers, 4 · session complete, 5 · caught-up empty state: bands. */
 .ui-sheet { position: relative; isolation: isolate; }
 .complete-sheet { isolation: isolate; --ambient-h: 230px; }
-.cal-summary { position: relative; isolation: isolate; --ambient-h: 72px; }
-.cal-summary .ambient[data-variant="band"] {
-  -webkit-mask-image: linear-gradient(#000 0%, rgba(0, 0, 0, .42) 22%, rgba(0, 0, 0, .14) 56%, transparent 100%);
-  mask-image: linear-gradient(#000 0%, rgba(0, 0, 0, .42) 22%, rgba(0, 0, 0, .14) 56%, transparent 100%);
-  opacity: calc(var(--g-band) * .6);
-}
-:root[data-theme="dark"] .cal-summary .ambient[data-variant="band"],
-:root[data-theme="black"] .cal-summary .ambient[data-variant="band"] {
-  opacity: calc(var(--g-band-dark) * .72);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="auto"] .cal-summary .ambient[data-variant="band"] {
-    opacity: calc(var(--g-band-dark) * .72);
-  }
-}
 .caught-up { position: relative; isolation: isolate; --ambient-h: 120px; }
 :root[data-gradient="on"] .complete-head::before { display: none; }
 :root[data-gradient="on"] .complete-sheet .sheet-handle,
 :root[data-gradient="on"] .ui-sheet[data-band="on"] .sheet-handle { background: rgba(255, 255, 255, .55); }
 
-/* 5 · App background (optional, off by default): one fixed CSS layer for the whole app, no
-   WebGL. The same palette, toned well down so text on the page stays readable. Only the
-   colour layer drifts, on the compositor; the grain stays still. Paused when still and in a
-   hidden tab. */
 .app { position: relative; isolation: isolate; }
-.app-wash { display: none; }
-:root[data-gradient-bg="on"] .app-wash {
-  display: block; position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
-  --wash-a: calc(9% * var(--wash-scale)); --wash-b: calc(11% * var(--wash-scale)); --wash-c: calc(14% * var(--wash-scale));
-  --wash-grain: .05;
-}
-:root[data-gradient-bg="on"][data-theme="dark"] .app-wash,
-:root[data-gradient-bg="on"][data-theme="black"] .app-wash {
-  --wash-a: calc(14% * var(--wash-scale)); --wash-b: calc(7% * var(--wash-scale)); --wash-c: calc(8% * var(--wash-scale));
-  --wash-grain: .07;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-gradient-bg="on"][data-theme="auto"] .app-wash {
-    --wash-a: calc(14% * var(--wash-scale)); --wash-b: calc(7% * var(--wash-scale)); --wash-c: calc(8% * var(--wash-scale));
-    --wash-grain: .07;
-  }
-}
-.app-wash::before {
-  content: ''; position: absolute; inset: -10%;
-  background:
-    radial-gradient(42% 36% at 18% 12%, color-mix(in srgb, var(--g1) var(--wash-a), transparent), transparent 72%),
-    radial-gradient(40% 34% at 78% 22%, color-mix(in srgb, var(--g2) var(--wash-b), transparent), transparent 72%),
-    radial-gradient(46% 40% at 88% 78%, color-mix(in srgb, var(--g2) var(--wash-a), transparent), transparent 72%),
-    radial-gradient(44% 38% at 14% 86%, color-mix(in srgb, var(--g3) var(--wash-c), transparent), transparent 72%);
-  will-change: transform;
-}
-.app-wash::after {
-  content: ''; position: absolute; inset: 0;
-  background-image: var(--grain); background-size: 180px; mix-blend-mode: overlay; opacity: var(--wash-grain);
-}
-:root[data-gradient-bg="on"][data-gradient-motion="animated"] .app-wash::before {
-  animation: app-wash-drift 48s ease-in-out infinite alternate;
-}
-:root[data-page-hidden] .app-wash::before { animation-play-state: paused; }
-@keyframes app-wash-drift {
-  from { transform: translate3d(-5%, -3%, 0) rotate(-2deg); }
-  to { transform: translate3d(5%, 3%, 0) rotate(2deg); }
-}
 
-/* Settings: the motion row when Reduce Motion locks gradients to still. */
-.gradient-locked { font-size: var(--text-sm); color: var(--label-secondary); }
 
 /* 6 · Subject marks: a static gradient orb per subject, in a 40px slot so rows keep their rhythm.
    Same palette tokens and grain as the surfaces; no canvas, no animation. */

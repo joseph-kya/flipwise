@@ -93,7 +93,7 @@
   --chart-heat-3: color-mix(in srgb, var(--accent) 72%, transparent);
   --chart-heat-4: var(--accent);
 
-  /* Card surface tokens (swapped via [data-card-style]) */
+  /* Card surface tokens */
   --card-bg: var(--surface);
   --card-border: var(--separator);
   --card-shadow: none;
@@ -170,31 +170,6 @@
   --surface: #121214;
   --surface-subtle: #1c1c1e;
   --chrome: rgba(10, 10, 12, 0.88);
-}
-
-:root[data-card-style="glass"] {
-  --card-bg: color-mix(in srgb, var(--surface) 88%, color-mix(in srgb, var(--accent) 8%, transparent));
-  --card-border: color-mix(in srgb, var(--label) 12%, transparent);
-  --card-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 8%, transparent), inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.08));
-}
-
-:root[data-card-style="paper"] {
-  --card-bg: light-dark(#faf6ed, #1e1c18);
-  --card-border: light-dark(rgba(110, 88, 56, 0.16), rgba(214, 195, 160, 0.18));
-  --card-shadow: 0 2px 10px light-dark(rgba(78, 58, 30, 0.06), rgba(0, 0, 0, 0.28));
-  --table-head-bg: light-dark(rgba(110, 88, 56, 0.06), rgba(255, 244, 224, 0.06));
-  --card-pattern: repeating-linear-gradient(
-    0deg,
-    transparent 0 27px,
-    light-dark(rgba(120, 96, 62, 0.035), rgba(255, 244, 224, 0.025)) 27px 28px
-  );
-}
-
-:root[data-font="rounded"] {
-  --font-active: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-}
-:root[data-font="serif"] {
-  --font-active: ui-serif, "New York", Georgia, "Times New Roman", serif;
 }
 
 :root[data-text-size="sm"] {
@@ -302,12 +277,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 
 /* Shell, glass ambient backdrop, desktop top bar & phone bottom tab bar */
 .app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--label); overflow-x: clip; }
-:root[data-card-style="glass"] .app {
-  background:
-    radial-gradient(640px 420px at 22% 8%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%),
-    radial-gradient(540px 380px at 84% 24%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 74%),
-    var(--bg);
-}
 
 .topbar {
   display: none;
@@ -340,7 +309,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   border-top: 1px solid var(--separator);
   padding: 6px var(--spacing-2) calc(6px + env(safe-area-inset-bottom));
 }
-.tabbar-inner { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 560px; margin: 0 auto; }
+.tabbar-inner { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 560px; margin: 0 auto; }
 .tab-item {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   min-height: 46px; border-radius: var(--radius-sm);
@@ -371,6 +340,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   padding: calc(var(--spacing-5) + env(safe-area-inset-top)) var(--page-pad) var(--spacing-6);
 }
 .main-has-mobile-bar { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+/* Clear the fixed tab bar (it hides from 768px, where the .main padding below wins). */
+.main-above-tabbar { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 
 .back-link {
   display: inline-flex; align-items: center; gap: var(--spacing-1);
@@ -946,12 +917,23 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .streak-flame { color: var(--accent); }
 
 /* Calendar with FLIP moving selection ring & week-by-week entrance */
-.cal-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.cal-summary-cell { padding: var(--spacing-4); display: flex; flex-direction: column; gap: 2px; }
-.cal-summary-cell:nth-child(even) { border-left: 1px solid var(--separator); }
-.cal-summary-cell:nth-child(n + 3) { border-top: 1px solid var(--separator); }
-.cal-summary-label, .cal-summary-sub { font-size: var(--text-xs); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
-.cal-summary-value { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+/* Progress: On track? hero, then weak spots, activity and More stats. */
+.progress-hero-body {
+  position: relative; z-index: 1; max-width: 440px;
+  padding: var(--spacing-5); display: flex; flex-direction: column; gap: var(--spacing-3);
+}
+.progress-hero-title { margin: 0; font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.02em; }
+.progress-tracks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--spacing-2); }
+.progress-track { display: flex; flex-direction: column; gap: 1px; }
+.progress-track-name { font-weight: 600; }
+.progress-track-sub { font-size: var(--text-sm); color: var(--label-secondary); }
+.progress-behind { color: var(--sem-orange); font-weight: 600; }
+.progress-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4); }
+.progress-stat { display: flex; flex-direction: column; gap: 2px; }
+.progress-stat-label, .progress-stat-sub { font-size: var(--text-xs); color: var(--label-secondary); }
+.progress-stat-value { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.02em; }
+.progress-leech-front { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress-weak-pending .row-title { color: var(--label-secondary); }
 
 .cal-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-5); align-items: start; }
 .cal-board-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); padding: var(--spacing-3) var(--spacing-3) var(--spacing-3) var(--spacing-4); border-bottom: 1px solid var(--separator); }
@@ -1069,13 +1051,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 }
 .segmented-btn[aria-checked="true"] { color: var(--label); font-weight: 600; }
 
-.app-footer {
-  max-width: var(--container-max); width: 100%; margin: 0 auto;
-  padding: 0 var(--page-pad) var(--spacing-6);
-  font-size: var(--text-xs); color: var(--label-secondary);
-}
-.app-footer-above-tabbar { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-
 /* Keyframes (transform & opacity only) */
 @keyframes screen-enter { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes card-enter { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
@@ -1128,12 +1103,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   .topbar { display: block; }
   .tabbar { display: none; }
   .main { padding: var(--spacing-6) var(--page-pad) var(--spacing-8); }
-  .app-footer, .app-footer-above-tabbar { padding: 0 var(--page-pad) var(--spacing-8); }
   .study-card { padding: var(--spacing-8); }
   .preview-card { padding: var(--spacing-5); }
-  .cal-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .cal-summary-cell:nth-child(n + 3) { border-top: 0; }
-  .cal-summary-cell + .cal-summary-cell { border-left: 1px solid var(--separator); }
   .cal-grid-wrap { padding: var(--spacing-4); }
   .cal-weekdays, .cal-grid { gap: 8px 4px; }
   .sheet-backdrop { align-items: center; padding: var(--spacing-6); }
@@ -1281,7 +1252,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   flex-direction: column;
   gap: var(--spacing-3);
 }
-.cal-mode-switch { width: 100%; }
 
 /* Insights filters (sticky under large title on phone, under topbar on desktop) */
 .insights-stack { gap: var(--spacing-5); }
@@ -1744,7 +1714,6 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
     align-items: center;
     justify-content: space-between;
   }
-  .cal-mode-switch { width: 220px; }
   .insights-filters {
     flex-direction: row;
     align-items: center;
@@ -2868,6 +2837,17 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 
 /* ---------- Study pace, options sheet & live forecast ---------- */
 .study-head-actions { display: flex; align-items: center; gap: var(--spacing-2); flex-shrink: 0; }
+.catchup-offer {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2);
+  margin-bottom: var(--spacing-3); padding: 4px 4px 4px var(--spacing-4);
+  border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--separator);
+  font-size: var(--text-sm); color: var(--label-secondary);
+}
+.catchup-offer-link { color: var(--accent); font-weight: 600; }
+.catchup-offer-dismiss {
+  width: 36px; height: 36px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-circle); color: var(--label-tertiary);
+}
 .caught-up-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-3); margin-top: var(--spacing-2); }
 
 /* Lesson row with sibling per-lecture options button */
@@ -2893,15 +2873,12 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 }
 
 /* Two-column split on desktop, stacked on phone */
-.pace-sheet-grid,
-.study-settings-split {
+.pace-sheet-grid {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-4); align-items: start;
 }
 @media (min-width: 860px) {
   .pace-sheet-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr); gap: var(--spacing-5); }
-  .study-settings-split { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: var(--spacing-5); }
-  .pace-forecast-col,
-  .study-settings-forecast { position: sticky; top: var(--spacing-2); }
+  .pace-forecast-col { position: sticky; top: var(--spacing-2); }
 }
 
 .pace-controls { display: flex; flex-direction: column; gap: var(--spacing-3); min-width: 0; }
@@ -3263,7 +3240,8 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   border-top: 0;
   padding-top: 0;
 }
-.ai-disclosure-summary {
+.ai-disclosure-summary,
+.disclosure-summary {
   list-style: none;
   cursor: pointer;
   min-height: 44px;
@@ -3275,9 +3253,15 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   font-weight: 500;
   color: var(--label-secondary);
 }
-.ai-disclosure-summary::-webkit-details-marker { display: none; }
-.ai-disclosure-chevron { transition: transform var(--dur-fast) var(--ease-out); }
-details[open] > .ai-disclosure-summary .ai-disclosure-chevron { transform: rotate(90deg); }
+.ai-disclosure-summary::-webkit-details-marker,
+.disclosure-summary::-webkit-details-marker { display: none; }
+.ai-disclosure-chevron,
+.disclosure-chevron { transition: transform var(--dur-fast) var(--ease-out); }
+details[open] > .ai-disclosure-summary .ai-disclosure-chevron,
+details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90deg); }
+/* Settings disclosure (Data › Advanced): the summary lines up with section headers. */
+.disclosure-summary { padding-inline: var(--spacing-4); }
+.disclosure[open] > .disclosure-summary { margin-bottom: var(--spacing-2); }
 .ai-prompt-preview {
   margin: var(--spacing-2) 0 0;
   padding: var(--spacing-3);

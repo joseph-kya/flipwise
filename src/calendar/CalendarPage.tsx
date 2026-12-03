@@ -1,6 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Ambient } from '../gradient/Ambient';
-import { plural } from '../plural';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { ReviewEvent } from '../reviewLog';
 import type { EffectiveMotion } from '../settings';
 import {
@@ -10,16 +8,13 @@ import {
   formatDuration,
   formatPercent,
   heatmapLevel,
-  monthSummary,
   parseDateKey,
   shiftDateKey,
-  streak,
   toStudyDateKey,
-  weekSummary,
   weekdayMondayFirst,
 } from './dailyStats';
 import { DayDetailPanel } from './DayDetailPanel';
-import { Button, ChevronLeft, ChevronRight, IconButton, PageHeader } from '../ui';
+import { Button, ChevronLeft, ChevronRight, IconButton } from '../ui';
 
 const WEEKDAYS = [
   { short: 'Mon', full: 'Monday' },
@@ -36,15 +31,13 @@ export interface CalendarPageProps {
   today?: Date;
   timeZone?: string;
   motion?: EffectiveMotion;
-  headerAccessory?: ReactNode;
+  /** Day aggregates already computed by the caller (Progress), to avoid a second pass. */
+  byDay?: ReturnType<typeof aggregateByDay>;
 }
 
 const monthTitleFmt = new Intl.DateTimeFormat('en-GB', {
   month: 'long',
   year: 'numeric',
-});
-const monthShortFmt = new Intl.DateTimeFormat('en-GB', {
-  month: 'long',
 });
 const fullDayFmt = new Intl.DateTimeFormat('en-GB', {
   weekday: 'long',
@@ -57,9 +50,6 @@ function formatMonthTitle(year: number, monthIndex: number): string {
   return monthTitleFmt.format(new Date(year, monthIndex, 1, 12, 0, 0));
 }
 
-function formatMonthShort(year: number, monthIndex: number): string {
-  return monthShortFmt.format(new Date(year, monthIndex, 1, 12, 0, 0));
-}
 
 function buildDayAriaLabel(
   dateKey: string,
@@ -76,7 +66,7 @@ function buildDayAriaLabel(
   return `${prefix}, ${stats.cardsStudied} ${stats.cardsStudied === 1 ? 'card' : 'cards'} studied, ${formatDuration(stats.durationMs)}, ${formatPercent(stats.accuracy)} accuracy`;
 }
 
-export function CalendarPage({ events, today, timeZone, motion = 'full', headerAccessory }: CalendarPageProps) {
+export function CalendarPage({ events, today, timeZone, motion = 'full', byDay: byDayProp }: CalendarPageProps) {
   const todayKey = useMemo(
     () => toStudyDateKey(today ?? new Date(), timeZone),
     [today, timeZone],
@@ -96,25 +86,13 @@ export function CalendarPage({ events, today, timeZone, motion = 'full', headerA
   const gridRef = useRef<HTMLDivElement>(null);
   const ringReadyRef = useRef(false);
 
-  const byDay = useMemo(() => aggregateByDay(events, timeZone), [events, timeZone]);
-  const visibleMonthSummary = useMemo(
-    () => monthSummary(byDay, viewYear, viewMonth),
-    [byDay, viewYear, viewMonth],
-  );
+  const byDay = useMemo(() => byDayProp ?? aggregateByDay(events, timeZone), [byDayProp, events, timeZone]);
 
   const isCurrentMonth = viewYear === todayParts.year && viewMonth === todayParts.monthIndex;
-  const weekAnchor = isCurrentMonth ? todayKey : selectedKey;
-  const activeWeekSummary = useMemo(
-    () => weekSummary(byDay, weekAnchor),
-    [byDay, weekAnchor],
-  );
-
-  const streakStats = useMemo(() => streak(byDay, todayKey), [byDay, todayKey]);
 
   const leadingBlanks = weekdayMondayFirst(viewYear, viewMonth, 1);
   const totalDays = daysInMonth(viewYear, viewMonth);
   const monthTitle = formatMonthTitle(viewYear, viewMonth);
-  const monthName = formatMonthShort(viewYear, viewMonth);
 
   const monthDays = useMemo(() => {
     const items: Array<{ day: number; dateKey: string; week: number }> = [];
@@ -246,54 +224,7 @@ export function CalendarPage({ events, today, timeZone, motion = 'full', headerA
   const selectedIsFuture = selectedKey > todayKey;
 
   return (
-    <div className="section-stack">
-      <PageHeader title="Calendar" trailing={headerAccessory} />
-
-      <section className="group cal-summary" aria-label="Study summary">
-        <div className="cal-summary-cell">
-          <span className="cal-summary-label">Streak</span>
-          <strong className="cal-summary-value">
-            {streakStats.current} {streakStats.current === 1 ? 'day' : 'days'}
-          </strong>
-          <span className="cal-summary-sub">
-            {streakStats.longest > 0 ? `Best ${streakStats.longest}d` : 'No streak yet'}
-          </span>
-        </div>
-
-        <div className="cal-summary-cell">
-          <span className="cal-summary-label">{monthName}</span>
-          <strong className="cal-summary-value">
-            {formatDuration(visibleMonthSummary.durationMs)}
-          </strong>
-          <span className="cal-summary-sub">
-            {plural(visibleMonthSummary.cardsStudied, 'card')} · {visibleMonthSummary.activeDays}d
-          </span>
-        </div>
-
-        <div className="cal-summary-cell">
-          <span className="cal-summary-label">
-            {isCurrentMonth ? 'This week' : 'Selected week'}
-          </span>
-          <strong className="cal-summary-value">{plural(activeWeekSummary.cardsStudied, 'card')}</strong>
-          <span className="cal-summary-sub">
-            {formatDuration(activeWeekSummary.durationMs)} · {activeWeekSummary.newCardsLearned} new
-          </span>
-        </div>
-
-        <div className="cal-summary-cell">
-          <span className="cal-summary-label">Accuracy</span>
-          <strong className="cal-summary-value">
-            {visibleMonthSummary.cardsStudied > 0
-              ? formatPercent(visibleMonthSummary.accuracy)
-              : '—'}
-          </strong>
-          <span className="cal-summary-sub">
-            {visibleMonthSummary.newCardsLearned} new learned
-          </span>
-        </div>
-        <Ambient variant="band" />
-      </section>
-
+    <div className="cal-embedded">
       <div className="cal-layout">
         <section className="group" aria-label={`Calendar for ${monthTitle}`}>
           <div className="cal-board-head">

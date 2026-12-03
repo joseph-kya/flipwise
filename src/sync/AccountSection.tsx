@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Group, Row, SectionFooter, SectionHeader } from '../ui';
+import { Button, Group, Row, SectionFooter } from '../ui';
 import { plural } from '../plural';
 import type { AccountController, AccountSnapshot } from './account';
 import type { SyncStatus } from './engine';
@@ -41,7 +41,6 @@ export function AccountSection({ account, snapshot }: { account: AccountControll
 
   return (
     <section aria-label="Account" className="settings-section">
-      <SectionHeader title="Account" />
       {phase === 'signedIn' && user ? (
         <>
           <Group ariaLabel="Account">
