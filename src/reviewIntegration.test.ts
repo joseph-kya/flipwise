@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { appendReview, loadReviewLog, seedDemoReviewLog, type ReviewEvent } from './reviewLog';
-import { aggregateByDay, toLocalDateKey } from './calendar/dailyStats';
+import { aggregateByDay, toStudyDateKey } from './calendar/dailyStats';
 import { mastery } from './mastery';
 import { sessionStats } from './sessionStats';
 import { subjects } from './demoSubjects';
@@ -11,7 +11,7 @@ it('records a session rating in today’s calendar and lesson mastery through on
   const event: ReviewEvent = { id:'session-review',cardId:'analysis-1/lecture-1/0-0',subjectId:'analysis-1',lessonId:'lecture-1',rating:'easy',at:new Date().toISOString(),durationMs:12345,isNew:true };
   appendReview(event);
   const log = loadReviewLog();
-  expect(aggregateByDay(log).get(toLocalDateKey(event.at))).toMatchObject({cardsStudied:1,correct:1,easy:1,newCardsLearned:1,durationMs:12345});
+  expect(aggregateByDay(log).get(toStudyDateKey(event.at))).toMatchObject({cardsStudied:1,correct:1,easy:1,newCardsLearned:1,durationMs:12345});
   expect(mastery(log,event.subjectId,event.lessonId,[event.cardId])).toEqual({score:1,label:'Aced'});
   expect(sessionStats(log,1)).toMatchObject({done:1,right:1,remaining:0});
 });
