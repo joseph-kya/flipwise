@@ -1,3 +1,4 @@
+import { AiTestRound } from './AiTestRound';
 import { useAiReady } from './useAiReady';
 import { makeAiQuiz } from './aiQuiz';
 import { RatingButtons } from '../study/RatingButtons';
@@ -81,6 +82,7 @@ export function PracticePage({
     [cards, mode, subjectId, lectureId],
   );
   const ready = useAiReady();
+  const [aiTest, setAiTest] = useState(false);
   const [aiQuestions, setAiQuestions] = useState<
     Awaited<ReturnType<typeof makeAiQuiz<(typeof deck)[number]>>>
   >([]);
@@ -133,6 +135,23 @@ export function PracticePage({
     setRevealed(false);
     started.current = Date.now();
   };
+  const saveRating = async (
+    card: (typeof deck)[number],
+    rating: Rating,
+    duration: number,
+  ) => {
+    await onAppend(
+      ratingEvent(
+        card,
+        rating,
+        log,
+        new Date(),
+        duration,
+        retention,
+        crypto.randomUUID(),
+      ),
+    );
+  };
   const rate = async (rating: Rating) => {
     const current = deck[index];
     if (!current || pending.current) return;
@@ -140,17 +159,7 @@ export function PracticePage({
     setBusy(true);
     setError('');
     try {
-      await onAppend(
-        ratingEvent(
-          current,
-          rating,
-          log,
-          new Date(),
-          Date.now() - started.current,
-          retention,
-          crypto.randomUUID(),
-        ),
-      );
+      await saveRating(current, rating, Date.now() - started.current);
       next();
     } catch {
       setError('Could not save your rating. Please try again.');
@@ -224,6 +233,11 @@ export function PracticePage({
           ? 'A quick check from your own cards. Quiz answers do not change your study schedule.'
           : 'Write your answer, reveal the card, then choose your rating. Ratings update your normal study schedule.'}
       </p>
+      {mode === 'test' && ready && !aiTest && deck.length > 0 && (
+        <Button variant="secondary" onClick={() => setAiTest(true)}>
+          Start AI feedback round
+        </Button>
+      )}
       {mode === 'quiz' && ready && deck.length > 0 && (
         <Button
           variant="secondary"
@@ -262,7 +276,14 @@ export function PracticePage({
           </select>
         </label>
       )}
-      {card ? (
+      {aiTest ? (
+        <AiTestRound
+          deck={deck}
+          media={media}
+          onRate={saveRating}
+          onExit={() => setAiTest(false)}
+        />
+      ) : card ? (
         <>
           <p className="row-sub">
             {index + 1} / {mode === 'quiz' ? questions.length : deck.length}
