@@ -679,13 +679,23 @@ export function App() {
   const cards = storageReady ? available : [];
   const routeSubject = subjects.find((s) => s.id === parts[1]);
   const routeLecture = routeSubject?.lectures.find((l) => l.id === parts[2]);
+  // Today: one queue() pass gives both the hero counts and the per-course due rows.
+  const todayQueue = useMemo(
+    () => (inOnboardingFlow || parts[0] !== '' ? [] : queue(catalog, studyLog, previewAt, limits)),
+    [inOnboardingFlow, parts[0], catalog, studyLog, previewAt, limits],
+  );
   const todayCounts = useMemo(
     () =>
-      inOnboardingFlow || parts[0] !== ''
+      todayQueue.length === 0
         ? { total: 0, new: 0, review: 0, learning: 0 }
-        : queueCounts(queue(catalog, studyLog, previewAt, limits), log, states),
-    [inOnboardingFlow, parts[0], catalog, studyLog, log, states, previewAt, limits],
+        : queueCounts(todayQueue, log, states),
+    [todayQueue, log, states],
   );
+  const dueBySubject = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of todayQueue) map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
+    return map;
+  }, [todayQueue]);
   const backlog = useMemo(
     () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt, states) : 0),
     [inOnboardingFlow, parts[0], catalog, studyLog, states, previewAt],
@@ -946,23 +956,19 @@ export function App() {
               </Group>
             )}
 
-            <section aria-label="Subjects">
-              <SectionHeader
-                title="Subjects"
-                action={
-                  <Button variant="plain" className="btn-compact" href="#/subjects">
-                    See all
-                  </Button>
-                }
-              />
-              <SubjectGroup
-                log={log}
-                openIds={openSubjectIds}
-                onToggle={toggleSubjectOpen}
-                preloadStudy={preloadStudy}
-                onOpenAiImport={openAiSheet}
-              />
-            </section>
+            {(subjects.length === 0 || dueBySubject.size > 0) && (
+              <section aria-label="Due today">
+                {dueBySubject.size > 0 && <SectionHeader title="Due today" />}
+                <SubjectGroup
+                  log={log}
+                  openIds={openSubjectIds}
+                  onToggle={toggleSubjectOpen}
+                  preloadStudy={preloadStudy}
+                  onOpenAiImport={openAiSheet}
+                  only={dueBySubject}
+                />
+              </section>
+            )}
           </div>
         ) : parts[0] === 'subjects' && !parts[1] ? (
           <div className="section-stack">

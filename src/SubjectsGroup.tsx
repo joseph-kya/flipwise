@@ -134,6 +134,7 @@ export function SubjectGroup({
   onBeforeStudyNavigate,
   restoreSnapshotRef,
   onOpenAiImport,
+  only,
 }: {
   log: readonly ReviewEvent[];
   openIds: ReadonlySet<string>;
@@ -146,8 +147,14 @@ export function SubjectGroup({
   }) => void;
   restoreSnapshotRef?: MutableRefObject<SubjectsReturnSnapshot | null>;
   onOpenAiImport?: () => void;
+  /** Today: show only these subjects, each with its due count (empty map: render nothing). */
+  only?: ReadonlyMap<string, number>;
 }) {
-  const subjects = useSubjects();
+  const allSubjects = useSubjects();
+  const subjects = useMemo(
+    () => (only ? allSubjects.filter((s) => only.has(s.id)) : allSubjects),
+    [allSubjects, only],
+  );
   const groupRef = useRef<HTMLDivElement>(null);
   // Only subjects toggled explicitly by the user during this mount animate their chevron / opacity.
   // Restored expansions render open on the first commit with zero motion.
@@ -172,6 +179,8 @@ export function SubjectGroup({
     });
     onToggle(id);
   };
+
+  if (allSubjects.length > 0 && subjects.length === 0) return null;
 
   if (subjects.length === 0) {
     return (
@@ -228,7 +237,7 @@ export function SubjectGroup({
                 <span className="row-title">{s.name}</span>
                 <span className="row-sub">{s.collectionLabel ?? SUBJECT_DESCRIPTIONS[s.id]}</span>
               </span>
-              <span className="row-value">{plural(s.total, 'card')}</span>
+              <span className="row-value tabular">{only ? `${only.get(s.id) ?? 0} due` : plural(s.total, 'card')}</span>
               <ChevronDown size={16} className="row-chevron subject-chevron" />
             </button>
             <div id={panelId} className="accordion-shell" aria-hidden={!isOpen}>
