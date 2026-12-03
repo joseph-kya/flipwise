@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { Ambient } from '../gradient/Ambient';
 import { plural } from '../plural';
 import type { ReviewEvent } from '../reviewLog';
 import type { EffectiveMotion } from '../settings';
@@ -38,17 +39,26 @@ export interface CalendarPageProps {
   headerAccessory?: ReactNode;
 }
 
+const monthTitleFmt = new Intl.DateTimeFormat('en-GB', {
+  month: 'long',
+  year: 'numeric',
+});
+const monthShortFmt = new Intl.DateTimeFormat('en-GB', {
+  month: 'long',
+});
+const fullDayFmt = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
 function formatMonthTitle(year: number, monthIndex: number): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(year, monthIndex, 1, 12, 0, 0));
+  return monthTitleFmt.format(new Date(year, monthIndex, 1, 12, 0, 0));
 }
 
 function formatMonthShort(year: number, monthIndex: number): string {
-  return new Intl.DateTimeFormat('en-GB', {
-    month: 'long',
-  }).format(new Date(year, monthIndex, 1, 12, 0, 0));
+  return monthShortFmt.format(new Date(year, monthIndex, 1, 12, 0, 0));
 }
 
 function buildDayAriaLabel(
@@ -57,12 +67,7 @@ function buildDayAriaLabel(
   stats: ReturnType<ReturnType<typeof aggregateByDay>['get']>,
 ): string {
   const { year, monthIndex, day } = parseDateKey(dateKey);
-  const fullDate = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(year, monthIndex, day, 12, 0, 0));
+  const fullDate = fullDayFmt.format(new Date(year, monthIndex, day, 12, 0, 0));
 
   const prefix = isToday ? `${fullDate}, today` : fullDate;
   if (!stats || stats.cardsStudied === 0) {
@@ -286,6 +291,7 @@ export function CalendarPage({ events, today, timeZone, motion = 'full', headerA
             {visibleMonthSummary.newCardsLearned} new learned
           </span>
         </div>
+        <Ambient variant="band" />
       </section>
 
       <div className="cal-layout">

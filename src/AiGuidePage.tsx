@@ -29,7 +29,10 @@ const prompts = [
   },
 ];
 
-export function AiGuidePage({ onImport }: { onImport?: () => void } = {}) {
+export function AiGuidePage({
+  onImport,
+  back,
+}: { onImport?: () => void; back?: { href: string; label: string } } = {}) {
   const [copied, setCopied] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [manual, setManual] = useState('');
@@ -65,6 +68,8 @@ export function AiGuidePage({ onImport }: { onImport?: () => void } = {}) {
   return (
     <div className="section-stack ai-guide">
       <PageHeader
+        backHref={back?.href}
+        backLabel={back?.label}
         title="Make decks with AI"
         subtitle="Give your AI agent a vault, folder or lecture note. The portable skill writes focused flashcards with source links and builds an Anki package using Python 3 while leaving your notes unchanged."
       />

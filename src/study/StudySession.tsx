@@ -198,6 +198,9 @@ export function StudySession({
   );
   const lecture = subject?.lectures.find((l) => l.id === (globalStudy ? card?.lessonId : lectureId));
   const studying = storageReady && (globalStudy || Boolean(subject));
+  // Leaving study returns to where it started: Today for the global queue, else the subject page.
+  const exitHref = globalStudy ? '#/' : subject ? `#/subjects/${subject.id}` : '#/subjects';
+  const exitLabel = globalStudy ? 'Today' : subject?.name ?? 'Subjects';
   const revealed = Boolean(card && revealedCardId === card.cardId);
 
   const activeStudy = studying && Boolean(card);
@@ -577,10 +580,10 @@ export function StudySession({
     return (
       <>
         <PageHeader
-          backHref={`#/subjects/${subject.id}`}
-          backLabel={subject.name}
+          backHref={exitHref}
+          backLabel={exitLabel}
           title={lecture?.title || 'All lessons'}
-          subtitle={subject.collectionLabel}
+          subtitle={globalStudy ? subject.name : subject.collectionLabel}
           trailing={
             <div className="study-head-actions">
               <Button
@@ -766,6 +769,7 @@ export function StudySession({
   if (caughtUp) {
     return (
       <Group divider={false} ariaLabel="Study queue empty" className="caught-up">
+        <Ambient variant="band" />
         <h1 className="page-title">All caught up</h1>
         <p className="caught-up-sub">
           {nextAvailable
@@ -781,8 +785,8 @@ export function StudySession({
               Study options
             </Button>
           )}
-          <Button variant="secondary" href={subject ? `#/subjects/${subject.id}` : '#/subjects'}>
-            Back to subjects
+          <Button variant="secondary" href={exitHref}>
+            Back to {exitLabel}
           </Button>
         </div>
       </Group>
@@ -837,7 +841,7 @@ export function StudySession({
           </Group>
 
           <div className="complete-actions">
-            <Button variant="primary" size="full" href="#/subjects">
+            <Button variant="primary" size="full" href={exitHref}>
               Done
             </Button>
             <Button variant="secondary" size="full" onClick={restart}>

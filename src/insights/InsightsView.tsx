@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { plural } from '../plural';
 import { InlineCardText } from '../anki/content';
 import { useSubjects } from '../contentCatalog';
@@ -109,6 +109,19 @@ export function InsightsView({
   onSubjectChange: (next: SubjectFilter) => void;
 }) {
   const [distTab, setDistTab] = useState<DistTab>('interval');
+  // Paint the top above-the-fold cards on Frame 0, then mount cards 3–12 on the next frame so
+  // switching to Insights stays responsive under 4× CPU throttle without a 75ms+ long task.
+  const [showBelowFold, setShowBelowFold] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const id = requestAnimationFrame(() => {
+      if (!cancelled) setShowBelowFold(true);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(id);
+    };
+  }, []);
 
   const distBins =
     distTab === 'interval'
@@ -212,7 +225,8 @@ export function InsightsView({
           </p>
         </a>
 
-        {/* 3. Daily reviews stacked by rating */}
+        {/* 3. Daily reviews stacked by rating (and remaining below-the-fold cards) */}
+        {showBelowFold && (<>
         <a className="group insight-card" href="#/insights/reviews">
           <div className="insight-card-head">
             <span className="insight-card-title">Daily reviews</span>
@@ -529,6 +543,7 @@ export function InsightsView({
             Ranked by lapses and FSRS difficulty · tap a card to practice its lesson
           </p>
         </article>
+        </>)}
       </div>
     </div>
   );

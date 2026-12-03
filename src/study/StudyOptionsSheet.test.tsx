@@ -167,4 +167,53 @@ describe('StudyOptionsSheet & StudySettingsSection', () => {
     act(() => courseRow.click());
     expect(onOpenCourse).toHaveBeenCalledWith('robotics');
   });
+
+  it('renders Settings and StudyOptionsSheet cleanly between 00:00 and 04:00 with learning and messy history', async () => {
+    const { replay } = await import('../scheduler');
+    const at0340 = new Date(2026, 11, 3, 3, 40, 0);
+    const at0215 = new Date(2026, 11, 3, 2, 15, 0);
+    const future = new Date(2026, 11, 6, 15, 0, 0);
+    const past = new Date(2026, 10, 20, 10, 0, 0);
+    const subj = makeSubject();
+    const messyStates = replay([
+      { id: '1', cardId: 'robotics/l1/c0', subjectId: 'robotics', lessonId: 'l1', rating: 'again', at: at0215.toISOString(), durationMs: 4000, isNew: true, retention: 0.9, fuzz: false },
+      { id: '2', cardId: 'robotics/l1/c1', subjectId: 'robotics', lessonId: 'l1', rating: 'good', at: future.toISOString(), durationMs: 4000, isNew: true, retention: 0.9, fuzz: false },
+      { id: '3', cardId: 'robotics/l1/c1', subjectId: 'robotics', lessonId: 'l1', rating: 'good', at: past.toISOString(), durationMs: 4000, isNew: false, retention: 0.9, fuzz: false },
+    ]);
+
+    const host = render(
+      <>
+        <StudySettingsSection
+          settings={DEFAULT_SETTINGS}
+          subjects={[subj]}
+          states={messyStates}
+          unseenBySubject={new Map([['robotics', 902]])}
+          logSignature="3:3"
+          secPerAnswer={8}
+          today={at0340}
+          onChangeSettings={() => undefined}
+          onApplyPresetAll={() => undefined}
+          onOpenCourse={() => undefined}
+        />
+        <StudyOptionsSheet
+          open
+          onClose={() => undefined}
+          subject={subj}
+          global={DEFAULT_SETTINGS}
+          retention={0.9}
+          states={messyStates}
+          logSignature="3:3"
+          secPerAnswer={8}
+          today={at0340}
+          onSaveCourse={() => undefined}
+          onSaveLecture={() => undefined}
+        />
+      </>,
+    );
+
+    expect(host.textContent).toContain('Forecast');
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain('Study options');
+  });
 });

@@ -43,30 +43,46 @@ export interface StreakStats {
 }
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
+const hourFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
-function getDateKeyFormatter(timeZone?: string): Intl.DateTimeFormat {
-  const cacheKey = timeZone ?? '__local__';
-  const cached = formatterCache.get(cacheKey);
-  if (cached) return cached;
+function getDateKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+  let cached = formatterCache.get(timeZone);
+  if (!cached) {
+    cached = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    formatterCache.set(timeZone, cached);
+  }
+  return cached;
+}
 
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  formatterCache.set(cacheKey, formatter);
-  return formatter;
+function getHourFormatter(timeZone: string): Intl.DateTimeFormat {
+  let cached = hourFormatterCache.get(timeZone);
+  if (!cached) {
+    cached = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+    hourFormatterCache.set(timeZone, cached);
+  }
+  return cached;
 }
 
 /**
  * Formats a Date or ISO timestamp into a local 'YYYY-MM-DD' date key
- * using Intl.DateTimeFormat (never UTC slicing).
+ * (never UTC slicing). Fast-paths local time without Intl construction overhead.
  */
 export function toLocalDateKey(input: string | Date, timeZone?: string): string {
   const date = typeof input === 'string' ? new Date(input) : input;
   if (Number.isNaN(date.getTime())) {
     throw new RangeError(`Invalid date: ${String(input)}`);
+  }
+  if (!timeZone) {
+    return formatDateKey(date.getFullYear(), date.getMonth(), date.getDate());
   }
   const parts = getDateKeyFormatter(timeZone).formatToParts(date);
   let year = '';
@@ -83,7 +99,17 @@ export function toLocalDateKey(input: string | Date, timeZone?: string): string 
 /** Study dates use the local 04:00 boundary, including named time zones. */
 export function toStudyDateKey(input: string | Date, timeZone?: string): string {
   const date = typeof input === 'string' ? new Date(input) : input;
-  const hour = Number(new Intl.DateTimeFormat('en-GB', {timeZone, hour: '2-digit', hourCycle: 'h23'}).format(date));
+  if (Number.isNaN(date.getTime())) {
+    throw new RangeError(`Invalid date: ${String(input)}`);
+  }
+  if (!timeZone) {
+    if (date.getHours() < 4) {
+      const prev = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
+      return formatDateKey(prev.getFullYear(), prev.getMonth(), prev.getDate());
+    }
+    return formatDateKey(date.getFullYear(), date.getMonth(), date.getDate());
+  }
+  const hour = Number(getHourFormatter(timeZone).format(date)) % 24;
   const key = toLocalDateKey(date, timeZone);
   return hour < 4 ? shiftDateKey(key, -1) : key;
 }

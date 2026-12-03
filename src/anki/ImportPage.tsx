@@ -1,8 +1,10 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { Ambient } from '../gradient/Ambient';
 import { plural } from '../plural';
 import type { ReviewEvent } from '../reviewLog';
 import {
   Button,
+  CheckIcon,
   ChevronDown,
   Group,
   NavRow,
@@ -21,12 +23,15 @@ export function ImportPage({
   events,
   onCommit,
   onDone,
+  back,
 }: {
   existing: ImportedData | null;
   events: ReviewEvent[];
   onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
   /** Embedded use (onboarding): replaces "Go to subjects" with a continue action. */
   onDone?: () => void;
+  /** Routed use: where the back link goes (Subjects or Settings, whichever opened Import). */
+  back?: { href: string; label: string };
 }) {
   const [preview, setPreview] = useState<ImportedData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,6 +95,8 @@ export function ImportPage({
   return (
     <div className="section-stack">
       <PageHeader
+        backHref={back?.href}
+        backLabel={back?.label}
         title="Import Anki package"
         subtitle="Add decks or update existing cards while keeping your review progress."
       />
@@ -107,15 +114,23 @@ export function ImportPage({
 
       {done && preview ? (
         <div className="section-stack">
-          <section aria-label="Import complete">
-            <SectionHeader
-              title="Import complete"
-              action={
-                <span className="row-sub tabular">
-                  {plural(preview.notes, 'note')} · {plural(cards, 'card')}
-                </span>
-              }
-            />
+          <Group divider={false} ariaLabel="Import complete" className="hero-surface import-done-hero">
+            <Ambient scrim={0.7} scrimPx={340} />
+            <div className="import-done-body">
+              <span className="import-done-badge" aria-hidden="true">
+                <CheckIcon size={20} />
+              </span>
+              <div className="import-done-text">
+                <h2 className="import-done-title">Import complete</h2>
+                <p className="import-done-sub tabular">
+                  {plural(cards, 'card')} · {plural(preview.subjects.length, 'course')} · {plural(preview.notes, 'note')}
+                </p>
+              </div>
+            </div>
+          </Group>
+
+          <section aria-label="Imported courses">
+            <SectionHeader title="Imported courses" />
             <Group inset="icons" ariaLabel="Imported courses">
               {preview.subjects.map((s) => (
                 <Row

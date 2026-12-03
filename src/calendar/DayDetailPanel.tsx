@@ -15,18 +15,18 @@ import {
   formatSubjectDisplay,
 } from '../ui';
 
+const weekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
+const dayMonthFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
+const dayMonthYearFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
 function formatSelectedHeading(dateKey: string, referenceYear: number): {
   weekday: string;
   dateLine: string;
 } {
   const { year, monthIndex, day } = parseDateKey(dateKey);
   const displayDate = new Date(year, monthIndex, day, 12, 0, 0);
-  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(displayDate);
-  const dateLine = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    ...(year !== referenceYear ? { year: 'numeric' } : {}),
-  }).format(displayDate);
+  const weekday = weekdayFmt.format(displayDate);
+  const dateLine = (year !== referenceYear ? dayMonthYearFmt : dayMonthFmt).format(displayDate);
   return { weekday, dateLine };
 }
 

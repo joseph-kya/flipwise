@@ -1,4 +1,5 @@
 import { State } from 'ts-fsrs';
+import { ErrorBoundary } from './ErrorBoundary';
 import { plural } from './plural';
 import { mediaType } from './anki/mediaType';
 import { ContentContext } from './contentCatalog';
@@ -122,24 +123,24 @@ function preloadableLazy<T extends ComponentType<any>>(
   });
 }
 
-const NotesApp = lazy(loadNotesApp);
-const NotesOverlay = lazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
+const NotesApp = preloadableLazy(loadNotesApp);
+const NotesOverlay = preloadableLazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
 const StudySession = preloadableLazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
-const StudyOptionsSheet = lazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
-const CalendarPage = lazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
-const InsightsRoute = lazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
-const CatchupPage = lazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
-const AppearancePage = lazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
-const ImportPage = lazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
-const AiGuidePage = lazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
-const HowItWorksPage = lazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
+const StudyOptionsSheet = preloadableLazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
+const CalendarPage = preloadableLazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
+const InsightsRoute = preloadableLazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
+const CatchupPage = preloadableLazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
+const AppearancePage = preloadableLazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
+const ImportPage = preloadableLazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
+const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
+const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
+
+const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
+const todayDateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
 
 function formatTodayLabel(): string {
   const today = new Date();
-  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(today);
-  const dateLine = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long',
-  }).format(today);
-  return `${weekday}, ${dateLine}`;
+  return `${todayWeekdayFmt.format(today)}, ${todayDateFmt.format(today)}`;
 }
 
 const preloadStudy = () => {
@@ -149,7 +150,7 @@ const preloadStudy = () => {
 const noSubscribe = () => () => undefined;
 const noSnapshot = () => null;
 
-function App() {
+export function App() {
   const [imported, setImported] = useState<ImportedData | null>(null);
   // Demo decks: an explicit choice wins; otherwise they show only until real decks exist.
   const [showDemoPref, setShowDemoPref] = useState<boolean | null>(() => {
@@ -196,6 +197,8 @@ function App() {
   );
 
   const [hash, setHash] = useState(location.hash || '#/');
+  // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
+  const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
   const subjectsReturnSnapshotRef = useRef<SubjectsReturnSnapshot | null>(null);
   const [subjectsReturning, setSubjectsReturning] = useState(false);
@@ -469,10 +472,12 @@ function App() {
     const warm = () => {
       if (cancelled) return;
       void fetchNotesIndex();
-      void loadNotesApp();
+      void NotesApp.preload();
       void StudySession.preload();
-      void loadCalendarPage();
-      void loadAppearancePage();
+      void CalendarPage.preload();
+      void InsightsRoute.preload();
+      void AppearancePage.preload();
+      void StudyOptionsSheet.preload();
     };
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 1500 });
@@ -527,6 +532,10 @@ function App() {
           setCompletedStudyKey(null);
         }
         setSubjectsReturning(isSubjectsReturn);
+        if (prevRoute !== nextRoute) setPrevHash(hash);
+        // Modals/sheets live in React state; never let them outlive a route change.
+        setNoteOverlay(null);
+        setStudySheet(null);
         setHash(nextHash);
       });
       if (!isNoteAnchorJump && !isSubjectsReturn) {
@@ -577,7 +586,7 @@ function App() {
       void StudySession.preload();
     }
     if (parts[0] === 'study' || parts[0] === 'subjects') {
-      void loadStudyOptionsSheet();
+      void StudyOptionsSheet.preload();
     }
   }, [storageReady, onboardingOpen, parts[0]]);
   const catalog = useMemo(
@@ -658,12 +667,12 @@ function App() {
     () =>
       inOnboardingFlow || parts[0] !== ''
         ? { total: 0, new: 0, review: 0, learning: 0 }
-        : queueCounts(queue(catalog, studyLog, previewAt, limits), log),
-    [inOnboardingFlow, parts[0], catalog, studyLog, log, previewAt, limits],
+        : queueCounts(queue(catalog, studyLog, previewAt, limits), log, states),
+    [inOnboardingFlow, parts[0], catalog, studyLog, log, states, previewAt, limits],
   );
   const backlog = useMemo(
-    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt) : 0),
-    [inOnboardingFlow, parts[0], catalog, studyLog, previewAt],
+    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt, states) : 0),
+    [inOnboardingFlow, parts[0], catalog, studyLog, states, previewAt],
   );
 
   const todayKey = toStudyDateKey(new Date(now));
@@ -872,6 +881,14 @@ function App() {
                     : ''
           }`}
         >
+          <ErrorBoundary
+            scope={`route:${routeScreenKey}`}
+            resetKey={routeScreenKey}
+            variant="route"
+            onGoHome={() => {
+              if (location.hash !== '#/') location.hash = '#/';
+            }}
+          >
           {parts[0] === '' ? (
           <div className="section-stack">
             <PageHeader eyebrow={formatTodayLabel()} title="Today" />
@@ -960,7 +977,8 @@ function App() {
               }
             />
 
-            <Group divider={false}>
+            <Group divider={false} className="hero-surface subject-hero-surface">
+              <Ambient scrim={0.7} scrimPx={360} />
               <div className="due-row">
                 <SubjectTile subjectId={routeSubject.id} name={routeSubject.name} size="lg" />
                 <div className="due-row-main">
@@ -1091,7 +1109,7 @@ function App() {
             />
           </Suspense>
         ) : parts[0] === 'catchup' && storageReady ? (
-          <Suspense fallback={<div className="section-stack" />}>
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Catch up" /></div>}>
             <CatchupPage
               scope={{ subjectId: parts[1] || 'global', lessonId: parts[2] || 'all' }}
               subjects={subjects}
@@ -1113,15 +1131,16 @@ function App() {
             </Suspense>
           </div>
         ) : parts[0] === 'ai-guide' ? (
-          <Suspense fallback={<div className="section-stack" />}>
-            <AiGuidePage />
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
+            <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />
           </Suspense>
         ) : parts[0] === 'import' ? (
-          <Suspense fallback={<div className="section-stack" />}>
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Import" /></div>}>
             <ImportPage
               existing={imported}
               events={log}
               onCommit={commitImport}
+              back={backTo(prevHash, ['#/subjects', '#/settings'], '#/subjects')}
             />
           </Suspense>
         ) : parts[0] === 'settings' ? (
@@ -1166,6 +1185,7 @@ function App() {
             </div>
           </div>
         )}
+          </ErrorBoundary>
         </div>
       </main>
 
@@ -1234,33 +1254,54 @@ function App() {
       )}
       </div>
     {sheetSubject && (
-      <Suspense fallback={null}>
-        <StudyOptionsSheet
-          open={Boolean(studySheet)}
-          onClose={() => setStudySheet(null)}
-          onExited={() => setRetainedStudySheet(null)}
-          subject={sheetSubject}
-          lecture={sheetLecture}
-          global={settings}
-          retention={settings.retention}
-          states={states}
-          logSignature={logSignature}
-          secPerAnswer={secPerAnswer}
-          today={previewAt}
-          onSaveCourse={saveCourseStudy}
-          onSaveLecture={saveLectureStudy}
-        />
-      </Suspense>
+      <ErrorBoundary
+        scope="sheet:study-options"
+        resetKey={`${sheetSubject.id}:${sheetLecture?.id ?? 'course'}:${Boolean(studySheet)}`}
+        variant="sheet"
+        onGoHome={() => {
+          setStudySheet(null);
+          setRetainedStudySheet(null);
+          if (location.hash !== '#/') location.hash = '#/';
+        }}
+      >
+        <Suspense fallback={null}>
+          <StudyOptionsSheet
+            open={Boolean(studySheet)}
+            onClose={() => setStudySheet(null)}
+            onExited={() => setRetainedStudySheet(null)}
+            subject={sheetSubject}
+            lecture={sheetLecture}
+            global={settings}
+            retention={settings.retention}
+            states={states}
+            logSignature={logSignature}
+            secPerAnswer={secPerAnswer}
+            today={previewAt}
+            onSaveCourse={saveCourseStudy}
+            onSaveLecture={saveLectureStudy}
+          />
+        </Suspense>
+      </ErrorBoundary>
     )}
     {noteOverlay && (
-      <Suspense fallback={null}>
-        <NotesOverlay
-          target={noteOverlay}
-          motion={effectiveMotion}
-          onClose={() => setNoteOverlay(null)}
-          onNavigate={(next) => setNoteOverlay(next)}
-        />
-      </Suspense>
+      <ErrorBoundary
+        scope="overlay:notes"
+        resetKey={`${noteOverlay.courseSlug}:${noteOverlay.noteSlug}`}
+        variant="sheet"
+        onGoHome={() => {
+          setNoteOverlay(null);
+          if (location.hash !== '#/') location.hash = '#/';
+        }}
+      >
+        <Suspense fallback={null}>
+          <NotesOverlay
+            target={noteOverlay}
+            motion={effectiveMotion}
+            onClose={() => setNoteOverlay(null)}
+            onNavigate={(next) => setNoteOverlay(next)}
+          />
+        </Suspense>
+      </ErrorBoundary>
     )}
     <UpdatePrompt />
     </NoteOpenContext.Provider>
@@ -1268,5 +1309,19 @@ function App() {
   );
 }
 
+/** Back target for a page with several parents: the screen we came from if it is one of them. */
+function backTo(prev: string | null, parents: readonly string[], fallback: string): { href: string; label: string } {
+  const href = prev && parents.includes(prev) ? prev : fallback;
+  const labels: Record<string, string> = { '#/subjects': 'Subjects', '#/settings': 'Settings', '#/import': 'Import' };
+  return { href, label: labels[href] ?? 'Back' };
+}
+
 installPageVisibility();
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = typeof document !== 'undefined' ? document.getElementById('root') : null;
+if (rootEl) {
+  createRoot(rootEl).render(
+    <ErrorBoundary scope="app" variant="page">
+      <App />
+    </ErrorBoundary>,
+  );
+}

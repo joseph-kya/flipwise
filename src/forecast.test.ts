@@ -114,3 +114,36 @@ describe('performance on the 2,568-card starter set', () => {
     expect(ms).toBeLessThan(250);
   });
 });
+
+describe('forecast midnight-to-rollover & clock-skew resilience', () => {
+  it('handles learning and relearning cards reviewed between 00:00 and 04:00 without throwing', () => {
+    // 03:40 local time: study day is still yesterday, so noonOf(start, 0) is yesterday noon
+    const at0340 = new Date(2026, 11, 3, 3, 40, 0);
+    const at0215 = new Date(2026, 11, 3, 2, 15, 0);
+    const earlier = new Date(2026, 10, 28, 14, 0, 0);
+    const events: ReviewEvent[] = [
+      // Learning-state card reviewed at 02:15 today
+      { id: 'am-learn', cardId: 'c-learn', subjectId: 'A', lessonId: 'l', rating: 'again', at: at0215.toISOString(), durationMs: 5000, isNew: true, retention: 0.9, fuzz: false },
+      // Relearning-state card lapsed at 02:15 today
+      { id: 'am-rev', cardId: 'c-relearn', subjectId: 'A', lessonId: 'l', rating: 'easy', at: earlier.toISOString(), durationMs: 4000, isNew: true, retention: 0.9, fuzz: false },
+      { id: 'am-lapse', cardId: 'c-relearn', subjectId: 'A', lessonId: 'l', rating: 'again', at: at0215.toISOString(), durationMs: 7000, isNew: false, retention: 0.9, fuzz: false },
+    ];
+    const f = forecast(base({ states: replay(events), today: at0340 }));
+    expect(f.days).toHaveLength(56);
+    expect(Number.isFinite(f.firstWeekMinutes)).toBe(true);
+    expect(Number.isFinite(f.busiestWeekMinutes)).toBe(true);
+    expect(total(f)).toBeGreaterThan(0);
+  });
+
+  it('handles future clock-skew cards (both learning and review) without throwing', () => {
+    const now = new Date(2026, 11, 3, 3, 40, 0);
+    const future = new Date(2026, 11, 6, 15, 0, 0);
+    const events: ReviewEvent[] = [
+      { id: 'fut-learn', cardId: 'c1', subjectId: 'A', lessonId: 'l', rating: 'again', at: future.toISOString(), durationMs: 5000, isNew: true, retention: 0.9, fuzz: false },
+      { id: 'fut-rev', cardId: 'c2', subjectId: 'A', lessonId: 'l', rating: 'easy', at: future.toISOString(), durationMs: 4000, isNew: true, retention: 0.9, fuzz: false },
+    ];
+    const f = forecast(base({ states: replay(events), today: now }));
+    expect(f.days).toHaveLength(56);
+    expect(Number.isFinite(f.busiestWeekMinutes)).toBe(true);
+  });
+});

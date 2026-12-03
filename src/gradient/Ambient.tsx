@@ -76,7 +76,19 @@ export function Ambient({
     const el = ref.current;
     if (!on || !el) return;
     let cancelled = false;
-    const mount = () =>
+    let started = false;
+    let idle: number | null = null;
+    let obs: IntersectionObserver | null = null;
+    const target = el.parentElement;
+    const ric = 'requestIdleCallback' in window ? window.requestIdleCallback.bind(window) : null;
+
+    const mount = () => {
+      if (started || cancelled) return;
+      started = true;
+      obs?.disconnect();
+      obs = null;
+      target?.removeEventListener('pointerdown', mount);
+      target?.removeEventListener('pointerenter', mount);
       void loadMesh()
         .then((m) => {
           if (cancelled) return;
@@ -85,13 +97,43 @@ export function Ambient({
         .catch(() => {
           /* CSS fallback stays */
         });
-    // Let the page's own first paint and data work go first; the CSS mesh covers the wait.
-    const ric = 'requestIdleCallback' in window ? window.requestIdleCallback.bind(window) : null;
-    const idle = ric ? ric(mount, { timeout: 900 }) : window.setTimeout(mount, 250);
+    };
+
+    const scheduleMount = () => {
+      if (started || cancelled || idle !== null) return;
+      // Let the page's own first paint and data work go first; the CSS mesh covers the wait.
+      idle = ric ? ric(mount, { timeout: 900 }) : window.setTimeout(mount, 250);
+    };
+
+    target?.addEventListener('pointerdown', mount, { passive: true, once: true });
+    target?.addEventListener('pointerenter', mount, { passive: true, once: true });
+
+    // Defer mounting offscreen surfaces (e.g. below-the-fold Settings preview) until near viewport.
+    if (typeof IntersectionObserver !== 'undefined') {
+      obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            obs?.disconnect();
+            obs = null;
+            scheduleMount();
+          }
+        },
+        { rootMargin: '120px' },
+      );
+      obs.observe(el);
+    } else {
+      scheduleMount();
+    }
+
     return () => {
       cancelled = true;
-      if (ric) window.cancelIdleCallback(idle);
-      else window.clearTimeout(idle);
+      obs?.disconnect();
+      target?.removeEventListener('pointerdown', mount);
+      target?.removeEventListener('pointerenter', mount);
+      if (idle !== null) {
+        if (ric) window.cancelIdleCallback(idle);
+        else window.clearTimeout(idle);
+      }
       handle.current?.destroy();
       handle.current = null;
     };

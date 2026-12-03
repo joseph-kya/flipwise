@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Card } from 'ts-fsrs';
 import { guideUrl } from 'virtual:deck-maker-assets';
 import { DataSettings } from './anki/DataSettings';
+import { Ambient } from './gradient/Ambient';
 import { AccountSection } from './sync/AccountSection';
 import { InstallRow } from './pwa/InstallApp';
 import type { AccountController, AccountSnapshot } from './sync/account';
@@ -285,10 +286,32 @@ export function AppearancePage({
             />
           </Group>
 
+          <Group
+            divider={false}
+            ariaLabel="Gradient preview"
+            className="hero-surface gradient-preview-surface"
+          >
+            <Ambient scrim={0.7} scrimPx={240} />
+            <div className="gradient-preview-body">
+              <div className="gradient-preview-title">
+                {settings.gradientSurfaces
+                  ? `${GRADIENT_PALETTES.find((p) => p.id === settings.gradientPalette)?.label ?? 'Ocean'} · ${settings.gradientIntensity === 'subtle' ? 'Subtle' : 'Bold'}`
+                  : 'Gradients off'}
+              </div>
+              <div className="gradient-preview-sub">
+                {!settings.gradientSurfaces
+                  ? 'Turn on Gradients below to preview'
+                  : gradientMotionLocked || settings.gradientMotion === 'still'
+                    ? 'Still surface · no drift or swirl'
+                    : 'Touch or drag to flow'}
+              </div>
+            </div>
+          </Group>
+
           <Group ariaLabel="Gradients">
             <Row
               title="Gradients"
-              subtitle="Today, Notes, sheets and session complete"
+              subtitle="Heroes, Calendar summary, sheets and celebrations"
               trailing={
                 <Switch
                   ariaLabel="Gradients on cards and sheets"

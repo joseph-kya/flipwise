@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -15,30 +14,33 @@ import type { HeatmapCell, HistogramBin, StackedBucket } from './aggregate';
 /**
  * Keeps 1 SVG user unit === 1 CSS pixel so axis labels stay crisp (11-12px)
  * and chart heights never distort at 390px phone or 1440px wide desktop cards.
+ * Uses a viewport-aware initial estimate + ResizeObserver so mounting 9 charts
+ * never triggers 9 forced synchronous reflows + double-renders in useLayoutEffect.
  */
 function useContainerWidth(ref: RefObject<HTMLDivElement | null>, fallback: number): number {
-  const [width, setWidth] = useState(fallback);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const w = Math.round(el.getBoundingClientRect().width);
-      if (w >= 160) setWidth(w);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
+  const [width, setWidth] = useState(() => {
+    if (typeof window === 'undefined') return fallback;
+    // Phone single-column card inner width ≈ viewport - 64px; avoids layout thrash on mount.
+    return window.innerWidth < 768 ? Math.max(160, Math.round(window.innerWidth - 64)) : fallback;
+  });
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const w = Math.round(el.getBoundingClientRect().width);
-    if (w >= 160 && w !== width) setWidth(w);
-  }, [ref, width]);
+    const apply = (raw: number) => {
+      const w = Math.round(raw);
+      if (w >= 160) setWidth((prev) => (Math.abs(prev - w) >= 2 ? w : prev));
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (entry) apply(entry.contentRect.width);
+      });
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    apply(el.getBoundingClientRect().width);
+  }, [ref]);
 
   return width;
 }
@@ -711,8 +713,9 @@ export function YearHeatmap({
   const [activeCell, setActiveCell] = useState<HeatmapCell | null>(null);
   const draggingRef = useRef(false);
 
-  // Start scrolled to the most recent weeks on narrow screens so recent activity is immediately visible
-  useLayoutEffect(() => {
+  // Start scrolled to the most recent weeks on narrow screens so recent activity is immediately visible.
+  // Use passive useEffect (after paint) to avoid forcing synchronous layout on initial mount.
+  useEffect(() => {
     const el = scrollRef.current;
     if (el && el.scrollWidth > el.clientWidth) {
       el.scrollLeft = el.scrollWidth - el.clientWidth;

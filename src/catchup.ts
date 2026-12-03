@@ -7,6 +7,7 @@
  * - Anything not due (studied-but-not-yet-due, or never studied) is practice only: no event is
  *   written, so its schedule is untouched. FSRS state is always re-derived from the log.
  */
+import type { Card } from 'ts-fsrs';
 import type { Rating, ReviewEvent } from './reviewLog';
 import { isDueState, ratingEvent, replay, type QueueCard } from './scheduler';
 
@@ -26,8 +27,8 @@ export function catchupItems<T extends QueueCard>(cards: readonly T[], events: r
   return [...due.map((card) => ({ card, kind: 'due' as const })), ...(everything ? rest.map((card) => ({ card, kind: 'practice' as const })) : [])];
 }
 
-export function dueCount(cards: readonly QueueCard[], events: readonly ReviewEvent[], at: Date): number {
-  const states = replay(events);
+export function dueCount(cards: readonly QueueCard[], events: readonly ReviewEvent[], at: Date, precomputedStates?: ReadonlyMap<string, Card>): number {
+  const states = precomputedStates ?? replay(events);
   return cards.reduce((n, c) => n + (isDueState(states.get(c.cardId), at) ? 1 : 0), 0);
 }
 

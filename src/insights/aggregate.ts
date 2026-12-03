@@ -220,18 +220,18 @@ export const RANGE_DAYS: Record<RangeKey, number> = {
   '1y': 365,
 };
 
+const shortDayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const shortMonthFmt = new Intl.DateTimeFormat('en-GB', { month: 'short' });
+const localHourFmtCache = new Map<string, Intl.DateTimeFormat>();
+
 function shortDayLabel(dateKey: string): string {
   const { year, monthIndex, day } = parseDateKey(dateKey);
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(
-    new Date(year, monthIndex, day, 12, 0, 0),
-  );
+  return shortDayFmt.format(new Date(year, monthIndex, day, 12, 0, 0));
 }
 
 function shortMonthLabel(dateKey: string): string {
   const { year, monthIndex } = parseDateKey(dateKey);
-  return new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(
-    new Date(year, monthIndex, 1, 12, 0, 0),
-  );
+  return shortMonthFmt.format(new Date(year, monthIndex, 1, 12, 0, 0));
 }
 
 function median(values: number[]): number {
@@ -255,12 +255,16 @@ function getLocalHour(iso: string, timeZone?: string): number {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 12;
   if (!timeZone) return date.getHours();
-  const formatted = new Intl.DateTimeFormat('en-GB', {
-    timeZone,
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).format(date);
-  return Number(formatted) % 24;
+  let fmt = localHourFmtCache.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+    localHourFmtCache.set(timeZone, fmt);
+  }
+  return Number(fmt.format(date)) % 24;
 }
 
 interface ReplayEntry {
@@ -273,13 +277,15 @@ function replayHistory(
   events: readonly ReviewEvent[],
   timeZone?: string,
 ): { states: Map<string, Card>; entries: ReplayEntry[] } {
-  const ordered = [...events].sort((a, b) => a.at.localeCompare(b.at));
+  const ordered = [...events]
+    .map((event, idx) => ({ event, ms: Date.parse(event.at), idx }))
+    .filter((item) => Number.isFinite(item.ms))
+    .sort((a, b) => a.ms - b.ms || a.idx - b.idx);
   const states = new Map<string, Card>();
   const entries: ReplayEntry[] = [];
 
-  for (const event of ordered) {
-    const at = new Date(event.at);
-    if (Number.isNaN(at.getTime())) continue;
+  for (const { event, ms } of ordered) {
+    const at = new Date(ms);
     const prev = states.get(event.cardId);
     const stateBefore = prev ? prev.state : State.New;
     const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);
@@ -643,29 +649,50 @@ export function computeInsights(
     isBest: h.hour === bestHourNum,
   }));
 
-  // 9. Per-subject and per-lesson accuracy table + mastery
+  // 9. Per-subject and per-lesson accuracy table + mastery (pre-indexed in O(events))
   const visibleSubjects =
     filter.subjectId === 'all'
       ? subjects
       : subjects.filter((s) => s.id === filter.subjectId);
 
+  const rangeBySubject = new Map<string, { total: number; correct: number }>();
+  const rangeByLesson = new Map<string, { total: number; correct: number }>();
+  for (const e of rangeEvents) {
+    const ok = e.rating === 'good' || e.rating === 'easy' ? 1 : 0;
+    const sb = rangeBySubject.get(e.subjectId);
+    if (sb) { sb.total++; sb.correct += ok; } else rangeBySubject.set(e.subjectId, { total: 1, correct: ok });
+    const lk = `${e.subjectId}/${e.lessonId}`;
+    const lb = rangeByLesson.get(lk);
+    if (lb) { lb.total++; lb.correct += ok; } else rangeByLesson.set(lk, { total: 1, correct: ok });
+  }
+  const allByLesson = new Map<string, ReviewEvent[]>();
+  for (const e of subjectEvents) {
+    const lk = `${e.subjectId}/${e.lessonId}`;
+    let list = allByLesson.get(lk);
+    if (!list) { list = []; allByLesson.set(lk, list); }
+    list.push(e);
+  }
+
   const subjectRows: SubjectAccuracyRow[] = visibleSubjects.map((s) => {
-    const sEvents = rangeEvents.filter((e) => e.subjectId === s.id);
-    const sCorrect = sEvents.filter((e) => e.rating === 'good' || e.rating === 'easy').length;
+    const sStat = rangeBySubject.get(s.id);
+    const sCount = sStat?.total ?? 0;
+    const sCorrect = sStat?.correct ?? 0;
     const lessons: LessonAccuracyRow[] = s.lectures.map((l) => {
-      const lEvents = sEvents.filter((e) => e.lessonId === l.id);
-      const lCorrect = lEvents.filter((e) => e.rating === 'good' || e.rating === 'easy').length;
+      const lk = `${s.id}/${l.id}`;
+      const lStat = rangeByLesson.get(lk);
+      const lCount = lStat?.total ?? 0;
+      const lCorrect = lStat?.correct ?? 0;
       const m = mastery(
-        subjectEvents as ReviewEvent[],
+        allByLesson.get(lk) ?? [],
         s.id,
         l.id,
-        l.cards.map((c) => stableCardId(s.id,l.id,c)),
+        l.cards.map((c) => stableCardId(s.id, l.id, c)),
       );
       return {
         lessonId: l.id,
         title: l.title,
-        reviews: lEvents.length,
-        accuracy: lEvents.length > 0 ? Math.round((lCorrect / lEvents.length) * 100) : null,
+        reviews: lCount,
+        accuracy: lCount > 0 ? Math.round((lCorrect / lCount) * 100) : null,
         masteryLabel: m.label,
         cardCount: l.cards.length,
       };
@@ -674,8 +701,8 @@ export function computeInsights(
       subjectId: s.id,
       name: s.name,
       collectionLabel: s.collectionLabel,
-      reviews: sEvents.length,
-      accuracy: sEvents.length > 0 ? Math.round((sCorrect / sEvents.length) * 100) : null,
+      reviews: sCount,
+      accuracy: sCount > 0 ? Math.round((sCorrect / sCount) * 100) : null,
       lessons,
     };
   });

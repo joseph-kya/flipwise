@@ -95,3 +95,80 @@ it('offers new cards again at the next local rollover when caps are exhausted',(
  const late=new Date(2026,10,23,23,30);
  expect(nextAvailableAt([{cardId:'fresh',subjectId:'physics-1',lessonId:'a',queuePosition:0}],[],late)).toEqual(new Date(2026,10,24,4));
 });
+
+describe('messy history & negative delta_t resilience', () => {
+  it('schedule clamps timestamps earlier than last_review instead of throwing Invalid delta_t', () => {
+    const t0 = new Date('2026-12-03T02:15:00Z');
+    const learning = schedule(undefined, 'again', t0, 0.9, false);
+    const yesterdayNoon = new Date('2026-12-02T12:00:00Z');
+    const tenDaysEarlier = new Date('2026-11-23T12:00:00Z');
+
+    const a = schedule(learning, 'good', yesterdayNoon, 0.9, false);
+    expect(Number.isFinite(+a.due)).toBe(true);
+    expect(+a.last_review!).toBe(+t0);
+
+    const b = schedule(learning, 'good', tenDaysEarlier, 0.9, false);
+    expect(Number.isFinite(+b.due)).toBe(true);
+    expect(+b.last_review!).toBe(+t0);
+
+    // Also works on a Review-state card with negative delta_t
+    const rev = schedule(undefined, 'easy', t0, 0.9, false);
+    const revNext = schedule(rev, 'good', tenDaysEarlier, 0.9, false);
+    expect(revNext.state).toBe(State.Review);
+    expect(Number.isFinite(+revNext.due)).toBe(true);
+  });
+
+  it('replay handles out-of-order, same-ms duplicates, future clock skew, and invalid dates without mutating input', () => {
+    const t1 = new Date('2026-11-20T10:00:00Z');
+    const t2 = new Date('2026-11-25T10:00:00Z');
+    const t3 = new Date('2026-12-01T10:00:00Z');
+    const tFuture = new Date('2026-12-10T15:00:00Z');
+
+    const messy: ReviewEvent[] = [
+      // Out of order (t3 before t1)
+      { ...event('c-ooo', 'good', t3), id: 'ooo-late' },
+      { ...event('c-ooo', 'easy', t1), id: 'ooo-early' },
+      { ...event('c-ooo', 'good', t2), id: 'ooo-mid' },
+      // Same-ms duplicate events
+      { ...event('c-dup', 'good', t2), id: 'dup-1' },
+      { ...event('c-dup', 'good', t2), id: 'dup-2' },
+      // Future clock skew before past event
+      { ...event('c-skew', 'easy', tFuture), id: 'skew-future' },
+      { ...event('c-skew', 'good', t1), id: 'skew-past' },
+      // Invalid timestamp mixed in
+      { ...event('c-bad', 'good', t1), id: 'bad-ts', at: 'not-a-date' },
+    ];
+    const snapshot = messy.map((e) => ({ ...e }));
+
+    const states = replay(messy);
+    // Input array was not mutated or reordered
+    expect(messy).toEqual(snapshot);
+
+    // Out-of-order card matches chronologically sorted replay
+    const sortedExpected = replay([messy[1], messy[2], messy[0]]).get('c-ooo');
+    expect(states.get('c-ooo')).toEqual(sortedExpected);
+    expect(states.get('c-dup')?.reps).toBe(2);
+    expect(states.get('c-skew')?.reps).toBe(2);
+    expect(states.has('c-bad')).toBe(false);
+  });
+
+  it('queue handles messy out-of-order and future logs without throwing', () => {
+    const cards = [
+      { cardId: 'c-ooo', subjectId: 'physics-1', lessonId: 'a', queuePosition: 0 },
+      { cardId: 'c-dup', subjectId: 'physics-1', lessonId: 'a', queuePosition: 1 },
+      { cardId: 'c-fresh', subjectId: 'physics-1', lessonId: 'a', queuePosition: 2 },
+    ];
+    const tEarly = new Date('2026-11-20T10:00:00Z');
+    const tLate = new Date('2026-12-01T10:00:00Z');
+    const tFuture = new Date('2026-12-05T10:00:00Z');
+    const messy: ReviewEvent[] = [
+      { ...event('c-ooo', 'good', tLate), id: 'q-late' },
+      { ...event('c-ooo', 'again', tEarly), id: 'q-early' },
+      { ...event('c-dup', 'again', tFuture), id: 'q-dup-1' },
+      { ...event('c-dup', 'good', tFuture), id: 'q-dup-2' },
+    ];
+    const q = queue(cards, messy, new Date('2026-12-03T03:40:00Z'));
+    expect(q.length).toBeGreaterThan(0);
+    expect(q.some((c) => c.cardId === 'c-fresh')).toBe(true);
+  });
+});
