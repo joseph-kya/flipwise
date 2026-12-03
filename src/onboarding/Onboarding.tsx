@@ -229,7 +229,7 @@ export function Onboarding({
             <ChevronRight size={18} className="ai-entry-chevron" />
           </button>
 
-          <Group ariaLabel="Other ways to start" className="ob-choices">
+          <Group ariaLabel="Other ways to start" className="ob-choices ob-enter-card" style={{ '--i': 1 } as CSSProperties}>
             <Row
               title="I have an Anki deck (.apkg)"
               subtitle="Import an Anki package or Flipwise .txt file"

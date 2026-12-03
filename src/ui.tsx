@@ -815,6 +815,7 @@ export function Group({
   overflowVisible = false,
   ariaLabel,
   className,
+  style,
   children,
 }: {
   as?: 'section' | 'div';
@@ -824,6 +825,7 @@ export function Group({
   overflowVisible?: boolean;
   ariaLabel?: string;
   className?: string;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
   const cls = [
@@ -839,13 +841,13 @@ export function Group({
 
   if (as === 'div') {
     return (
-      <div className={cls} aria-label={ariaLabel}>
+      <div className={cls} aria-label={ariaLabel} style={style}>
         {children}
       </div>
     );
   }
   return (
-    <section className={cls} aria-label={ariaLabel}>
+    <section className={cls} aria-label={ariaLabel} style={style}>
       {children}
     </section>
   );

@@ -281,7 +281,9 @@ describe('onboarding screens', () => {
     expect(o.el.querySelectorAll('.onboarding .hero-surface').length).toBe(0);
 
     // Replay intro (#/intro) mounts the same full-screen stage when gradients are on
-    document.documentElement.dataset.gradient = 'on';
+    act(() => {
+      document.documentElement.dataset.gradient = 'on';
+    });
     const el = document.createElement('div');
     document.body.append(el);
     const root = createRoot(el);
@@ -290,5 +292,43 @@ describe('onboarding screens', () => {
     expect(el.querySelectorAll('.onboarding.ob-replay .ambient').length).toBe(1);
     expect(el.querySelectorAll('.onboarding .hero-surface').length).toBe(0);
     expect(el.querySelector('.ob-stage')).not.toBeNull();
+  });
+
+  it('tracks direction-aware step choreography, shared progress pill, and motion=reduced/off modes', () => {
+    document.documentElement.dataset.gradient = 'on';
+    document.documentElement.dataset.motion = 'full';
+
+    const o = mount({ account: null });
+    const progress = () => o.el.querySelector('.ob-progress') as HTMLElement | null;
+    const stepEl = () => o.el.querySelector('.ob-step') as HTMLElement | null;
+
+    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('0');
+    expect(o.el.querySelector('.ob-progress-pill')).not.toBeNull();
+    expect(stepEl()?.classList.contains('ob-step-forward')).toBe(true);
+
+    // Advance forward to start/choose
+    o.click(/^Skip$/);
+    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('3');
+    expect(stepEl()?.classList.contains('ob-step-forward')).toBe(true);
+    expect(o.el.querySelector('.ob-ai-hero')).not.toBeNull();
+    expect(o.el.querySelectorAll('.ob-progress-seg.is-done').length).toBe(3);
+
+    // Navigate back -> direction flips to back
+    act(() => (o.el.querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('2');
+    expect(stepEl()?.classList.contains('ob-step-back')).toBe(true);
+
+    // Motion = reduced and off render cleanly without throwing
+    act(() => {
+      document.documentElement.dataset.motion = 'reduced';
+    });
+    const r = mount({ account: null });
+    expect(r.el.querySelector('.xp')?.getAttribute('data-motion-mode')).toBe('reduced');
+
+    act(() => {
+      document.documentElement.dataset.motion = 'off';
+    });
+    const off = mount({ account: null });
+    expect(off.el.querySelector('.xp')?.getAttribute('data-motion-mode')).toBe('off');
   });
 });

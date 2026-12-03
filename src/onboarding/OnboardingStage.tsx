@@ -19,13 +19,15 @@ export function OnboardingProgress({
       aria-valuemin={1}
       aria-valuemax={total}
       aria-valuenow={clamped + 1}
+      style={{ '--ob-total': total, '--ob-idx': clamped } as CSSProperties}
     >
       {Array.from({ length: total }, (_, i) => (
         <span
           key={i}
-          className={`ob-progress-seg${i <= clamped ? ' is-on' : ''}${i === clamped ? ' is-current' : ''}`}
+          className={`ob-progress-seg${i <= clamped ? ' is-on' : ''}${i < clamped ? ' is-done' : ''}${i === clamped ? ' is-current' : ''}`}
         />
       ))}
+      <span className="ob-progress-pill" aria-hidden="true" />
     </div>
   );
 }
