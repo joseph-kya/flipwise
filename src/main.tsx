@@ -1,3 +1,4 @@
+import { PowerUpPage } from './ai/PowerUpPage';
 import { PracticePage } from './quiz/PracticePage';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -209,7 +210,7 @@ export function App() {
     [media],
   );
 
-  const [hash, setHash] = useState(location.hash || '#/');
+  const [hash, setHash] = useState(() => new URLSearchParams(location.search).has('code') ? '#/settings/ai' : location.hash || '#/');
   // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
   const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
@@ -1190,6 +1191,8 @@ export function App() {
               back={backTo(prevHash, ['#/subjects', '#/settings'], '#/subjects')}
             />
           </Suspense>
+        ) : parts[0] === 'settings' && parts[1] === 'ai' ? (
+          <PowerUpPage />
         ) : parts[0] === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
             <AppearancePage

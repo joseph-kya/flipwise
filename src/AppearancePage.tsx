@@ -143,6 +143,7 @@ export function AppearancePage({
   return (
     <div className="section-stack">
       <PageHeader title="Settings" />
+      <Group><NavRow title="AI power-up" subtitle="Optional quizzes, feedback and chat" href="#/settings/ai" /></Group>
 
       {/* 0. Account (hidden without Firebase config) */}
       {account && <AccountSection account={account.controller} snapshot={account.snapshot} />}
