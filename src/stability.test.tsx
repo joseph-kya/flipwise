@@ -148,6 +148,14 @@ describe('app tab stability under messy history at 03:40 AM', () => {
       }
     }
 
-    expect(errSpy).not.toHaveBeenCalled();
+    const unexpected = errSpy.mock.calls.filter((call) => {
+      const text = call.map(String).join(' ');
+      // Firebase Auth logs this in jsdom/CI; it is unrelated to scheduling.
+      return !text.includes('INTERNAL ASSERTION FAILED: Expected a class definition');
+    });
+    expect(unexpected, `unexpected console.error calls: ${JSON.stringify(unexpected)}`).toEqual([]);
+    const allErrors = errSpy.mock.calls.map((call) => call.map(String).join(' ')).join('\n');
+    expect(allErrors).not.toMatch(/delta_t|Invalid delta_t/i);
+    expect(allErrors).not.toMatch(/scheduler/i);
   }, 20000);
 });
