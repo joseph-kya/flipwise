@@ -49,11 +49,11 @@ export function DataSettings({
       ? subject
       : 'all';
 
-  const download = async (format: 'apkg' | 'json') => {
+  const download = async () => {
     setBusy(true);
     setError('');
     try {
-      const { exportPackage, exportFlipwise } = await import('./package');
+      const { exportPackage } = await import('./package');
       const scopedData: ImportedData =
         activeSubject === 'all'
           ? data
@@ -61,36 +61,11 @@ export function DataSettings({
               ...data,
               subjects: data.subjects.filter((s) => s.id === activeSubject),
             };
-
-      let bytes: Uint8Array;
-      let filename: string;
-
-      if (format === 'apkg') {
-        bytes = exportPackage(scopedData, await (await import('./sql')).loadSQL());
-        filename = 'Flipwise.apkg';
-      } else if (activeSubject === 'all') {
-        const payload =
-          data.subjects.length === 1
-            ? exportFlipwise(data, data.subjects[0].id)
-            : {
-                format: 'flipwise-collection',
-                version: 1,
-                subjects: data.subjects.map((s) => exportFlipwise(data, s.id)),
-              };
-        bytes = new TextEncoder().encode(JSON.stringify(payload, null, 2));
-        filename = 'Flipwise.flipwise.json';
-      } else {
-        bytes = new TextEncoder().encode(
-          JSON.stringify(exportFlipwise(data, activeSubject), null, 2),
-        );
-        filename = 'Flipwise.flipwise.json';
-      }
+      const bytes = exportPackage(scopedData, await (await import('./sql')).loadSQL());
+      const filename = 'Flipwise.apkg';
 
       const url = URL.createObjectURL(
-        new Blob([new Uint8Array(bytes)], {
-          type:
-            format === 'apkg' ? 'application/octet-stream' : 'application/json',
-        }),
+        new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }),
       );
       const a = document.createElement('a');
       a.href = url;
@@ -136,13 +111,7 @@ export function DataSettings({
             title="Export Anki package (.apkg)"
             tone="accent"
             disabled={!canExport}
-            onClick={() => void download('apkg')}
-          />
-          <Row
-            title="Export Flipwise JSON"
-            tone="accent"
-            disabled={!canExport}
-            onClick={() => void download('json')}
+            onClick={() => void download()}
           />
         </Group>
 
