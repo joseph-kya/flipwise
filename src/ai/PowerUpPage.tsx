@@ -11,6 +11,7 @@ import {
   setKey,
   writeLocal,
   type AiSettings,
+  type Provider,
   defaultSettings,
 } from './storage';
 import '../quiz/practice.css';
@@ -33,6 +34,11 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
         setError('Could not connect OpenRouter. Try connecting again.'),
       );
   }, []);
+  // The provider requests go to (mirrors resolveProvider): the pick if connected, else the other.
+  const order: Provider[] =
+    settings.provider === 'gemini' ? ['gemini', 'openrouter'] : ['openrouter', 'gemini'];
+  const active =
+    order.find((p) => (p === 'gemini' ? gemini : router)) ?? null;
   const save = async (patch: Partial<AiSettings>) => {
     const next = { ...settings, ...patch };
     try {
@@ -71,7 +77,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
         title="AI power-up"
         backHref="#/settings"
         backLabel="Settings"
-        subtitle="Connect your own AI for quizzes, feedback, and chat."
+        subtitle="Connect OpenRouter (or Gemini) for quizzes, feedback and chat."
       />
       <Group>
         <div className="group-row power-up-toggle">
@@ -84,12 +90,54 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
         </div>
       </Group>
       <p className="row-sub">
-        18+ only. Free-tier Gemini content may be used by Google to improve
-        products. Your keys stay on this device. Requests send selected cards,
-        notes and your answers to the chosen provider.
+        18+ only. Keys stay on this device. Requests send selected cards, notes
+        and your answers to the provider. Free-tier Gemini content may be used
+        by Google to improve products.
       </p>
       <section className="power-up-provider">
+        <h2>OpenRouter</h2>
+        <Group>
+          <div className="practice-content">
+            <p>
+              Recommended. Sign in to use free models; the default is fast and
+              rarely fails. Data policies vary by model.
+            </p>
+            {router ? (
+              <>
+                <strong className="power-up-status">OpenRouter connected</strong>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void setKey('openrouter')
+                      .then(() => setRouter(false))
+                      .catch(() =>
+                        setError('Could not remove the key from this device.'),
+                      )
+                  }
+                >
+                  Disconnect OpenRouter
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  void beginOpenRouter()
+                    .then((url) => location.assign(url))
+                    .catch(() =>
+                      setError('Could not start connection. Please try again.'),
+                    )
+                }
+              >
+                Connect OpenRouter
+              </Button>
+            )}
+          </div>
+        </Group>
+      </section>
+      <section className="power-up-provider">
         <h2>Gemini</h2>
+        <p className="row-sub">Used when OpenRouter isn't connected.</p>
         {gemini ? (
           <Group>
             <div className="practice-content">
@@ -157,47 +205,6 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
           </Group>
         )}
       </section>
-      <section className="power-up-provider">
-        <h2>OpenRouter</h2>
-        <Group>
-          <div className="practice-content">
-            <p>
-              Connect your account to use free models. Provider data policies
-              vary by model.
-            </p>
-            {router ? (
-              <>
-                <strong className="power-up-status">OpenRouter connected</strong>
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    void setKey('openrouter')
-                      .then(() => setRouter(false))
-                      .catch(() =>
-                        setError('Could not remove the key from this device.'),
-                      )
-                  }
-                >
-                  Disconnect OpenRouter
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  void beginOpenRouter()
-                    .then((url) => location.assign(url))
-                    .catch(() =>
-                      setError('Could not start connection. Please try again.'),
-                    )
-                }
-              >
-                Connect OpenRouter
-              </Button>
-            )}
-          </div>
-        </Group>
-      </section>
       <label>
         Provider
         <select
@@ -210,14 +217,16 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
             })
           }
         >
-          <option value="gemini">Gemini</option>
+          <option value="auto">Automatic (OpenRouter, else Gemini)</option>
           <option value="openrouter">OpenRouter</option>
+          <option value="gemini">Gemini</option>
         </select>
       </label>
-      {(settings.provider === 'gemini' ? gemini : router) && (
+      {active && (
         <ModelSettings
-          key={settings.provider}
+          key={active}
           settings={settings}
+          provider={active}
           save={save}
         />
       )}

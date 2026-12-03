@@ -8,7 +8,7 @@ import {
   usage,
   type Usage,
 } from './providers';
-import { getKey, type AiSettings, type Feature } from './storage';
+import { getKey, type AiSettings, type Feature, type Provider } from './storage';
 
 const features: Record<Feature, string> = {
   chat: 'Chat',
@@ -18,12 +18,14 @@ const features: Record<Feature, string> = {
 
 export function ModelSettings({
   settings,
+  provider,
   save,
 }: {
   settings: AiSettings;
+  /** The provider requests go to (Automatic already resolved). */
+  provider: Provider;
   save: (patch: Partial<AiSettings>) => Promise<void>;
 }) {
-  const { provider } = settings;
   const [models, setModels] = useState<AiModel[]>([]);
   const [counts, setCounts] = useState<Record<string, Usage>>({});
   const [status, setStatus] = useState('Loading available models…');

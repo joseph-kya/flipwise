@@ -1,16 +1,19 @@
 export type Provider = 'gemini' | 'openrouter';
+/** 'auto': OpenRouter when it is connected, otherwise Gemini (Gemini's free tier often fails). */
+export type ProviderChoice = Provider | 'auto';
 export type Feature = 'chat' | 'quiz' | 'test';
 export interface AiSettings {
   enabled: boolean;
   embeddings?: boolean;
-  provider: Provider;
+  /** A saved 'gemini' or 'openrouter' is the student's explicit pick and is always kept. */
+  provider: ProviderChoice;
   models: Partial<Record<Feature, string>>;
   /** One-time fixes already applied to these settings. */
   migrated?: string[];
 }
 export const defaultSettings: AiSettings = {
   enabled: false,
-  provider: 'gemini',
+  provider: 'auto',
   models: {},
   // New settings start migrated, so a Lite pick made on a fresh install is never reset.
   migrated: ['lite-to-automatic'],
@@ -59,6 +62,16 @@ export const getKey = (provider: Provider) =>
   readLocal<string>(`key:${provider}`);
 export const setKey = (provider: Provider, key?: string) =>
   writeLocal(`key:${provider}`, key);
+/**
+ * The provider requests go to. Automatic prefers OpenRouter, then Gemini. An explicit pick is kept
+ * whenever its key is there; only a pick with no key falls through to the one that is connected.
+ */
+export async function resolveProvider(choice: ProviderChoice): Promise<Provider> {
+  const order: Provider[] =
+    choice === 'gemini' ? ['gemini', 'openrouter'] : ['openrouter', 'gemini'];
+  for (const provider of order) if (await getKey(provider)) return provider;
+  return order[0];
+}
 /**
  * Lite used to be the automatic pick, and a Lite id could end up saved without the student ever
  * choosing it. Once, reset a saved Flash-Lite choice to Automatic; a Lite pick made after this

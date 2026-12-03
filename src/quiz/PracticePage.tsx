@@ -568,10 +568,7 @@ function SearchView({ subjects }: { subjects: readonly Subject[] }) {
         <span className="practice-entry-icon">
           <ChatIcon />
         </span>
-        <span>
-          <strong>Chat with your cards & notes</strong>
-          <span className="row-sub">Ask a question and get an answer that links to your cards.</span>
-        </span>
+        <strong>Chat with your cards & notes</strong>
         <ChevronRight size={14} className="row-chevron" />
       </a>
     </div>

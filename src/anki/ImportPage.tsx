@@ -192,7 +192,7 @@ export function ImportPage({
               <span className="ai-entry-copy">
                 <span className="ai-entry-title">Import with your AI</span>
                 <span className="ai-entry-sub">
-                  ChatGPT, Claude or Gemini · turn slide PDFs into cards in minutes
+                  ChatGPT, Claude or Gemini
                 </span>
               </span>
               <ChevronRight size={18} className="ai-entry-chevron" />

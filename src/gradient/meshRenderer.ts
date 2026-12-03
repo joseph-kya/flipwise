@@ -20,6 +20,11 @@ const MAX_W = 480;
 const MAX_PIXELS = 42000; // caps tall/full-screen backing stores so 4x CPU drag stays 60fps
 const FRAME_MS_IDLE = 1000 / 30;
 const FRAME_MS_ACTIVE = 14.5; // ~60fps without skipping frames on 60Hz screens
+/** rAF timestamps jitter by a ms or two; without slack a 33.3ms cap lands on every 2nd or 3rd vsync (~22fps, judder). */
+const FRAME_SLACK_MS = 4;
+/** Pointer glide: the swirl centre eases toward the pointer instead of jumping (1/s, exponential). */
+const PTR_FOLLOW_HOVER = 7;
+const PTR_FOLLOW_DRAG = 16;
 const SPEED = 1.1; // shader seconds per real second (~2x faster drift, full drift ~10s)
 const MAX_FLOW = 1.4;
 const MAX_HOVER_FLOW = 0.55;
@@ -176,8 +181,12 @@ function parseColor(raw: string): Vec3 {
 }
 
 export interface InteractionState {
+  /** Raw pointer position (UV). */
   px: number;
   py: number;
+  /** Smoothed position the shader draws at; glides toward px/py in stepInteraction. */
+  sx: number;
+  sy: number;
   flowX: number;
   flowY: number;
   flowVx: number;
@@ -200,6 +209,8 @@ export function createInteractionState(): InteractionState {
   return {
     px: 0.5,
     py: 0.5,
+    sx: 0.5,
+    sy: 0.5,
     flowX: 0,
     flowY: 0,
     flowVx: 0,
@@ -235,8 +246,13 @@ export function resetInteractionState(st: InteractionState): void {
   st.stillHighlight = 0;
 }
 
+function isGliding(st: InteractionState): boolean {
+  return Math.abs(st.px - st.sx) > 0.002 || Math.abs(st.py - st.sy) > 0.002;
+}
+
 export function isInteractionActive(st: InteractionState): boolean {
   return (
+    (st.touch > 0.008 && isGliding(st)) ||
     st.active ||
     st.hovering ||
     st.touch > 0.008 ||
@@ -249,6 +265,7 @@ export function isInteractionActive(st: InteractionState): boolean {
 /** True only while pointer is active or easing out — keeps idle/parked hover at 30fps. */
 export function needsFastFrame(st: InteractionState): boolean {
   if (st.active || st.ripple > 0) return true;
+  if (st.touch > 0.008 && isGliding(st)) return true;
   if (Math.abs(st.touch - st.touchTarget) > 0.008) return true;
   if (Math.hypot(st.flowX, st.flowY) > 0.006 || Math.hypot(st.flowVx, st.flowVy) > 0.01) return true;
   return false;
@@ -265,6 +282,11 @@ export function applyPointerDown(
   if (st.pointerId !== null && st.pointerId !== pointerId) return false;
   st.px = u;
   st.py = v;
+  // Nothing visible yet: start the eddy under the finger rather than gliding in from elsewhere.
+  if (st.touch < 0.05) {
+    st.sx = u;
+    st.sy = v;
+  }
   st.pointerId = pointerId;
   st.active = true;
   st.hovering = false;
@@ -335,6 +357,10 @@ export function applyPointerMove(
     if (!st.hovering) {
       st.px = u;
       st.py = v;
+      if (st.touch < 0.05) {
+        st.sx = u;
+        st.sy = v;
+      }
       st.hovering = true;
       st.lastMoveAt = now;
       st.touchTarget = 0.34;
@@ -401,6 +427,9 @@ export function applyPointerLeave(st: InteractionState, animate: boolean): boole
 
 export function stepInteraction(st: InteractionState, dtSec: number): boolean {
   const dt = clamp(dtSec, 0, 0.05);
+  const follow = 1 - Math.exp(-dt * (st.active ? PTR_FOLLOW_DRAG : PTR_FOLLOW_HOVER));
+  st.sx += (st.px - st.sx) * follow;
+  st.sy += (st.py - st.sy) * follow;
   if (st.touchTarget > st.touch) {
     st.touch += (st.touchTarget - st.touch) * (1 - Math.exp(-dt * 24));
   } else {
@@ -449,6 +478,8 @@ export function stepInteraction(st: InteractionState, dtSec: number): boolean {
     st.flowY = 0;
     st.flowVx = 0;
     st.flowVy = 0;
+    st.sx = st.px;
+    st.sy = st.py;
   }
   return isInteractionActive(st);
 }
@@ -479,6 +510,7 @@ interface Surface {
   animate: boolean;
   onscreen: boolean;
   dirty: boolean; // needs one still frame
+  ready: boolean; // first frame drawn (canvas faded in)
   lastRender: number;
   rect: DOMRect | null;
   ptr: InteractionState;
@@ -489,6 +521,8 @@ interface Renderer {
   gl: WebGLRenderingContext;
   canvas: HTMLCanvasElement;
   u: Record<string, WebGLUniformLocation | null>;
+  /** uC0…uC4, resolved once so a frame does no string building. */
+  uColors: (WebGLUniformLocation | null)[];
 }
 
 let renderer: Renderer | null = null;
@@ -572,7 +606,7 @@ function initRenderer() {
     for (const name of UNIFORM_NAMES) {
       u[name] = gl.getUniformLocation(prog, name);
     }
-    renderer = { gl, canvas, u };
+    renderer = { gl, canvas, u, uColors: [u.uC0, u.uC1, u.uC2, u.uC3, u.uC4] };
     rendererState = 'ready';
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -597,7 +631,7 @@ function fail() {
 
 function render(s: Surface) {
   if (!renderer) return;
-  const { gl, canvas, u } = renderer;
+  const { gl, canvas, u, uColors } = renderer;
   if (canvas.width !== s.w || canvas.height !== s.h) {
     canvas.width = s.w;
     canvas.height = s.h;
@@ -610,18 +644,21 @@ function render(s: Surface) {
   gl.uniform1f(u.uFull, s.full ? 1 : 0);
   gl.uniform1f(u.uIntensity, s.intensity);
   const touch = s.animate ? s.ptr.touch : s.ptr.stillHighlight;
-  gl.uniform2f(u.uPtr, s.ptr.px, s.ptr.py);
+  gl.uniform2f(u.uPtr, s.ptr.sx, s.ptr.sy);
   gl.uniform2f(u.uFlow, s.animate ? s.ptr.flowX : 0, s.animate ? s.ptr.flowY : 0);
   gl.uniform1f(u.uTouch, touch);
   gl.uniform1f(u.uSwirl, s.animate ? 1 : 0);
   gl.uniform2f(u.uRipplePos, s.ptr.rippleX, s.ptr.rippleY);
   gl.uniform1f(u.uRipple, s.animate ? s.ptr.ripple : 0);
-  s.colors.forEach((c, i) => gl.uniform3fv(u[`uC${i}`], c));
+  for (let i = 0; i < 5; i++) gl.uniform3fv(uColors[i], s.colors[i]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   // Same task as the draw, so the drawing buffer is still intact.
   s.ctx.drawImage(canvas, 0, 0);
   s.dirty = false;
-  if (!s.canvas.classList.contains('is-ready')) s.canvas.classList.add('is-ready');
+  if (!s.ready) {
+    s.ready = true;
+    s.canvas.classList.add('is-ready');
+  }
 }
 
 const pageVisible = () => document.visibilityState === 'visible';
@@ -664,7 +701,7 @@ function tick(now: number) {
       again = true;
       const cap = needsFastFrame(s.ptr) || s.fade ? FRAME_MS_ACTIVE : FRAME_MS_IDLE;
       const dt = s.lastRender ? now - s.lastRender : cap;
-      if (s.dirty || dt >= cap) {
+      if (s.dirty || dt >= cap - FRAME_SLACK_MS) {
         const dtSec = Math.min(dt, 100) / 1000;
         s.lastRender = now;
         s.time += dtSec * SPEED;
@@ -912,6 +949,7 @@ export function mountMesh(
     animate: opts.animate,
     onscreen: true,
     dirty: true,
+    ready: false,
     lastRender: 0,
     rect: null,
     ptr: createInteractionState(),

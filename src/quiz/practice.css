@@ -575,7 +575,7 @@
   color: var(--label);
   transition: transform var(--dur-fast) var(--ease-out);
 }
-.practice-ask-row > span:nth-child(2) {
+.practice-ask-row > strong {
   flex: 1;
   display: grid;
   gap: 2px;
