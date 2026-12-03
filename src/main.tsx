@@ -789,6 +789,18 @@ export function App() {
               <ImportPage existing={imported} events={log} onCommit={commitImport} onDone={onDone} />
             </Suspense>
           )}
+          renderAiImport={(onDone, onAdvanced) => (
+            <Suspense fallback={<div className="section-stack" />}>
+              <AiImportFlow
+                existing={imported}
+                events={log}
+                onCommit={commitImport}
+                onDone={onDone}
+                doneLabel="Continue"
+                onOpenAdvanced={onAdvanced}
+              />
+            </Suspense>
+          )}
           renderAiGuide={(onImport) => (
             <Suspense fallback={<div className="section-stack" />}>
               <AiGuidePage onImport={onImport} />
@@ -1148,9 +1160,13 @@ export function App() {
               onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
             />
           </Suspense>
-        ) : parts[0] === 'how-it-works' ? (
+        ) : parts[0] === 'how-it-works' || parts[0] === 'intro' ? (
           <div className="section-stack">
-            <PageHeader backHref="#/settings" backLabel="Settings" title="How Flipwise works" />
+            <PageHeader
+              backHref="#/settings"
+              backLabel="Settings"
+              title={parts[0] === 'intro' ? 'Intro walkthrough' : 'How Flipwise works'}
+            />
             <Suspense fallback={<div className="section-stack" />}>
               <HowItWorksPage />
             </Suspense>
@@ -1188,7 +1204,9 @@ export function App() {
               }
               showDemo={showDemo}
               onShowDemo={setShowDemo}
-              onShowWelcome={() => setOnboardingOpen(true)}
+              onShowWelcome={() => {
+                if (location.hash !== '#/intro') location.hash = '#/intro';
+              }}
               demoReviewCount={demoReviewCount}
               onClearDemoHistory={() => void clearDemoHistory()}
               account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}

@@ -1889,6 +1889,31 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 }
 .ob-back { color: var(--accent); }
 .ob-back-spacer { width: 44px; height: 44px; }
+.ob-skip {
+  min-width: 44px; min-height: 44px; padding: 0 var(--spacing-2);
+  display: inline-flex; align-items: center; justify-content: flex-end;
+  font-size: var(--text-sm); font-weight: 600; color: var(--label-secondary);
+  background: transparent; border: 0; cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: color var(--dur-fast) ease, opacity var(--dur-fast) ease;
+}
+.ob-skip:hover { color: var(--label); }
+.ob-skip:active { opacity: 0.7; }
+.ob-done-badge-anim {
+  animation: ob-badge-pop 200ms var(--ease-out) both;
+}
+.ob-done-check {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: xp-draw 280ms var(--ease-out) 180ms both;
+}
+@keyframes ob-badge-pop {
+  from { opacity: 0; transform: scale(0.9); }
+}
+:root[data-motion="reduced"] .ob-done-badge-anim,
+:root[data-motion="off"] .ob-done-badge-anim,
+:root[data-motion="reduced"] .ob-done-check,
+:root[data-motion="off"] .ob-done-check { animation: none !important; }
 .ob-progress { display: flex; gap: 6px; }
 .ob-progress-seg { position: relative; flex: 1; height: 4px; border-radius: var(--radius-pill); background: var(--fill); overflow: hidden; }
 .ob-progress-seg::after {
@@ -2008,26 +2033,33 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .catchup-summary-actions { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-2); }
 :root[data-motion="off"] .catchup-swipe { will-change: auto; }
 
-/* ---------- Explainer (How Flipwise works) ---------- */
-.xp { display: flex; flex-direction: column; gap: var(--spacing-3); }
-.xp-viewport { overflow: hidden; touch-action: pan-y; margin: 0 calc(-1 * var(--page-pad)); }
-.xp-track { display: flex; }
+/* ---------- Explainer (How Flipwise works / Onboarding steps 1–3) ---------- */
+.xp { display: flex; flex-direction: column; gap: var(--spacing-3); width: 100%; max-width: 560px; margin: 0 auto; }
+.xp-stage { overflow: hidden; }
+.xp-viewport { overflow: hidden; touch-action: pan-y; }
+.xp-track { display: flex; align-items: stretch; }
 .xp.is-dragging .xp-track { will-change: transform; }
 .xp-panel {
-  flex: 0 0 100%; min-width: 0; box-sizing: border-box; padding: 0 var(--page-pad);
-  display: flex; flex-direction: column; gap: var(--spacing-5);
+  flex: 0 0 100%; min-width: 0; box-sizing: border-box;
+  padding: var(--spacing-5);
+  display: flex; flex-direction: column; gap: var(--spacing-4);
   overflow: clip; contain: layout style;
   transition: opacity var(--dur-press) var(--ease-out);
 }
 .xp:not(.is-dragging) .xp-panel:not(.is-active) { opacity: 0; pointer-events: none; }
-.xp-svg { width: 100%; max-width: 460px; height: auto; overflow: hidden; margin-top: var(--spacing-1); }
-.xp-forget { stroke: var(--sem-red-dot); stroke-width: 1.5; stroke-dasharray: 3 5; opacity: 0.6; }
+.xp-title { font-size: clamp(1.375rem, 1.1rem + 1.4vw, 1.6875rem); }
+.xp-lead { font-size: var(--text-sm); max-width: 44ch; }
+
+/* Panel 1: Forgetting curve + lifting flashcard chips */
+.xp-svg { width: 100%; max-width: 460px; height: auto; overflow: visible; margin: var(--spacing-1) auto 0; }
+.xp-forget { stroke: var(--sem-red-dot); stroke-width: 1.5; stroke-dasharray: 3 5; opacity: 0.65; }
 .xp-forget-label { font-size: 11px; fill: var(--sem-red); text-anchor: end; }
 .xp-axis-label { font-size: 11px; fill: var(--label-tertiary); }
 .xp-axis { stroke: var(--separator); stroke-width: 1.5; }
 .xp-decay, .xp-rise { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
 .xp-catch { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
 .xp-start { fill: var(--accent); }
+.xp-chip { fill: var(--accent); opacity: 0; }
 .xp-tick { stroke: var(--label-tertiary); stroke-width: 1.5; }
 .xp-gap { font-size: 11.5px; font-weight: 600; fill: var(--label-secondary); text-anchor: middle; }
 .xp-glyph rect { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
@@ -2035,43 +2067,174 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .xp-panel.is-active .xp-draw { animation-name: xp-draw; animation-timing-function: var(--ease-out); animation-fill-mode: both; }
 .xp-panel.is-active .xp-rise { animation-timing-function: var(--ease-out); }
 .xp-panel.is-active .xp-catch { animation: xp-pop var(--dur-base) var(--ease-out) both; }
+.xp-panel.is-active .xp-chip { animation: xp-chip-lift 360ms var(--ease-out) both; }
 .xp-panel.is-active .xp-tick, .xp-panel.is-active .xp-gap, .xp-panel.is-active .xp-rate-gap { animation: xp-rise-in var(--dur-fast) var(--ease-out) both; }
-.xp-panel.is-active .xp-rate-bar { animation: xp-grow 320ms var(--ease-out) both; }
-.xp-panel.is-active .xp-day { animation: xp-day-in var(--dur-fast) var(--ease-out) both; }
+.xp-panel.is-active .xp-rate-buttons { animation: xp-buttons-in 200ms var(--ease-out) 480ms both; }
+.xp-panel.is-active .xp-rate-bar { animation: xp-grow 300ms var(--ease-out) both; }
+.xp-panel.is-active .xp-rate-bar.is-pulsing { animation: xp-bar-pulse 150ms var(--ease-out) both !important; }
+.xp-panel.is-active .xp-sort-chip { animation: xp-sort-in 480ms var(--ease-move) both; }
+.xp-panel.is-active .xp-course-head { animation: xp-head-in 240ms var(--ease-out) both; }
+.xp-panel.is-active .xp-today-pill { animation: xp-today-pop 260ms var(--ease-out) 540ms both; }
+
 @keyframes xp-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes xp-pop { from { opacity: 0; transform: scale(0.75); } }
+@keyframes xp-chip-lift {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0); }
+  35% { opacity: 0.95; transform: translate3d(0, -6px, 0); }
+  100% { opacity: 0; transform: translate3d(0, -10px, 0); }
+}
 @keyframes xp-rise-in { from { opacity: 0; transform: translate3d(0, 4px, 0); } }
+@keyframes xp-buttons-in { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
 @keyframes xp-grow { from { transform: scaleX(0.02); } }
-@keyframes xp-day-in { from { opacity: 0; transform: scale(0.85); } }
+@keyframes xp-bar-pulse {
+  0% { transform: scaleX(var(--f)) scaleY(1); }
+  50% { transform: scaleX(calc(var(--f) * 1.03)) scaleY(1.18); }
+  100% { transform: scaleX(var(--f)) scaleY(1); }
+}
+@keyframes xp-sort-in {
+  from { opacity: 0.3; transform: translate3d(var(--px, 0px), var(--py, 0px), 0) rotate(var(--pr, 0deg)); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes xp-head-in { from { opacity: 0; transform: translate3d(0, -4px, 0); } }
+@keyframes xp-today-pop {
+  0% { opacity: 0; transform: scale(0.92); }
+  65% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* Panel 2: Demo card flip + 4 rating buttons + meaning chips + bars */
+.xp-ratings-wrap { display: flex; flex-direction: column; gap: var(--spacing-3); }
+.xp-demo-stage {
+  width: 100%; border: 0; padding: 0; background: transparent; cursor: pointer; text-align: left;
+  perspective: 900px; min-height: 92px;
+}
+.xp-demo-flipper {
+  display: grid; position: relative; width: 100%; min-height: 92px;
+  transform-style: preserve-3d;
+  transition: transform 420ms var(--ease-move);
+}
+.xp-demo-stage.is-flipped .xp-demo-flipper { transform: rotateY(180deg); }
+.xp-demo-face {
+  grid-area: 1 / 1;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--separator);
+  display: flex; flex-direction: column; justify-content: center; gap: 4px;
+}
+.xp-demo-back { transform: rotateY(180deg); }
+.xp-demo-kicker {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--label-tertiary);
+}
+.xp-demo-text { font-size: var(--text-sm); font-weight: 600; line-height: 1.35; color: var(--label); }
 
 .xp-ratings { display: flex; flex-direction: column; gap: var(--spacing-3); }
-.xp-rate-row { display: grid; grid-template-columns: 88px 1fr 44px; align-items: center; gap: var(--spacing-3); transition: opacity 200ms ease; }
-.xp-rate-row:not(.is-picked) { opacity: 0.5; }
-.xp-rate-btn { min-height: 44px; flex-direction: row; }
-.xp-rate-track { height: 10px; border-radius: var(--radius-pill); background: var(--fill); overflow: hidden; }
+.xp-rate-buttons {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+}
+.xp-rate-choice {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  transition: opacity 150ms ease;
+}
+.xp-rate-choice:not(.is-picked) { opacity: 0.72; }
+.xp-rate-btn-compact {
+  width: 100%; min-height: 44px; padding: 0 4px;
+  flex-direction: row; font-size: var(--text-xs); font-weight: 700;
+}
+.xp-rate-meaning {
+  font-size: 11px; line-height: 1.2; color: var(--label-secondary); text-align: center;
+}
+
+.xp-bars { display: flex; flex-direction: column; gap: 8px; }
+.xp-bar-row {
+  display: grid; grid-template-columns: 46px 1fr 38px; align-items: center; gap: var(--spacing-2);
+  transition: opacity 150ms ease;
+}
+.xp-bar-row:not(.is-picked) { opacity: 0.55; }
+.xp-bar-name { font-size: var(--text-xs); font-weight: 600; color: var(--label-secondary); }
+.xp-rate-track { height: 9px; border-radius: var(--radius-pill); background: var(--fill); overflow: hidden; }
 .xp-rate-bar { display: block; height: 100%; width: 100%; border-radius: inherit; transform-origin: left center; transform: scaleX(var(--f)); }
 .xp-rate-again { background: var(--sem-red-dot); }
 .xp-rate-hard { background: var(--sem-orange-dot); }
 .xp-rate-good { background: var(--sem-yellow-dot); }
 .xp-rate-easy { background: var(--sem-green-dot); }
-.xp-rate-gap { font-size: var(--text-sm); font-weight: 600; color: var(--label-secondary); text-align: right; }
-.xp-rate-caption { margin: var(--spacing-1) 0 0; font-size: var(--text-sm); line-height: 1.45; color: var(--label-secondary); min-height: 2.9em; }
+.xp-rate-gap { font-size: var(--text-xs); font-weight: 700; color: var(--label-secondary); text-align: right; }
+.xp-rate-caption { margin: 0; font-size: var(--text-sm); line-height: 1.4; color: var(--label-secondary); min-height: 2.8em; }
 .xp-rate-caption strong { color: var(--label); }
 
-.xp-streak { display: flex; flex-direction: column; gap: var(--spacing-3); }
-.xp-streak-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; max-width: 252px; }
-.xp-day { aspect-ratio: 1; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) calc(38% + var(--k) * 62%), transparent); }
-.xp-streak-count { margin: 0; font-size: var(--text-base); font-weight: 600; color: var(--label); }
-.xp-streak-count .tabular { display: inline-block; min-width: 2ch; margin-right: 0.15em; text-align: right; font-size: var(--text-lg); color: var(--accent); }
-.xp-habit { margin-top: var(--spacing-1); }
+/* Panel 3: Self-sorting courses & lectures */
+.xp-courses { display: flex; flex-direction: column; gap: var(--spacing-3); }
+.xp-courses-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end;
+}
+.xp-course-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.xp-course-head-wrap {
+  display: flex; flex-direction: column; align-items: stretch; gap: 5px;
+  min-height: 52px; justify-content: flex-end;
+}
+.xp-today-pill {
+  align-self: center;
+  padding: 2px 9px; border-radius: var(--radius-pill);
+  background: var(--accent); color: #fff;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+}
+.xp-course-head {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  border: 1px solid var(--separator);
+  color: var(--label);
+  font-size: 12px; font-weight: 700; min-width: 0;
+}
+.xp-course-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: var(--col-hue, var(--accent));
+}
+.xp-course-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.xp-course-chips { display: flex; flex-direction: column; gap: 6px; }
+.xp-sort-chip {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 8px; border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+  border: 1px solid var(--separator);
+  font-size: 11px; font-weight: 600; color: var(--label);
+  min-width: 0;
+}
+.xp-sort-bar {
+  width: 3px; height: 14px; border-radius: 2px; flex-shrink: 0;
+  background: var(--col-hue, var(--accent));
+}
+.xp-sort-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-courses-foot {
+  margin: 0; font-size: var(--text-xs); line-height: 1.4; color: var(--label-secondary);
+}
+
+/* Replay page actions */
+.xp-replay { align-items: center; }
+.xp-replay-actions {
+  width: 100%; max-width: 560px; display: flex; gap: var(--spacing-2);
+}
 
 .xp-dots { display: flex; justify-content: center; gap: 0; }
 .xp-dot { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; color: inherit; }
 .xp-dot span { display: block; width: 7px; height: 7px; border-radius: var(--radius-circle); background: var(--label-tertiary); opacity: 0.45; transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 .xp-dot.is-on span { background: var(--accent); opacity: 1; transform: scale(1.35); }
 
-:root[data-motion="reduced"] .xp .xp-anim, :root[data-motion="off"] .xp .xp-anim { animation: none !important; opacity: 1 !important; }
+:root[data-motion="reduced"] .xp .xp-anim, :root[data-motion="off"] .xp .xp-anim { animation: none !important; opacity: 1 !important; transform: none; }
+:root[data-motion="reduced"] .xp .xp-chip, :root[data-motion="off"] .xp .xp-chip { opacity: 0 !important; }
+:root[data-motion="reduced"] .xp .xp-rate-bar, :root[data-motion="off"] .xp .xp-rate-bar { transform: scaleX(var(--f)) !important; }
+:root[data-motion="reduced"] .xp-demo-flipper, :root[data-motion="off"] .xp-demo-flipper { transition: none !important; }
 :root[data-motion="reduced"] .xp-track, :root[data-motion="off"] .xp-track { will-change: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .xp .xp-chip { opacity: 0 !important; }
+  .xp .xp-sort-chip { transform: none !important; }
+  .xp-demo-flipper { transition: none !important; }
+  .ob-done-badge-anim, .ob-done-check { animation: none !important; }
+}
 
 /* Catch-up: exit layer, drag tints, summary */
 .catchup-stage { position: relative; }

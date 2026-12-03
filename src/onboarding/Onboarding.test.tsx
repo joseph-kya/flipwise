@@ -4,13 +4,25 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AccountController, AccountSnapshot } from '../sync/account';
 import { card, deck } from '../sync/testkit';
+import { isOnboardingComplete, markOnboardingComplete } from './flow';
+import { HowItWorksPage } from './HowItWorksPage';
 import { Onboarding, type OnboardingProps } from './Onboarding';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 window.scrollTo = () => undefined;
 
-const snap = (over: Partial<AccountSnapshot> = {}): AccountSnapshot =>
-  ({ phase: 'signedOut', authSettled: true, authTimedOut: false, failures: 0, user: null, status: { kind: 'idle' }, pending: 0, error: '', confirmSignOut: null, ...over });
+const snap = (over: Partial<AccountSnapshot> = {}): AccountSnapshot => ({
+  phase: 'signedOut',
+  authSettled: true,
+  authTimedOut: false,
+  failures: 0,
+  user: null,
+  status: { kind: 'idle' },
+  pending: 0,
+  error: '',
+  confirmSignOut: null,
+  ...over,
+});
 
 const roots: ReturnType<typeof createRoot>[] = [];
 function mount(props: Partial<OnboardingProps>) {
@@ -19,16 +31,31 @@ function mount(props: Partial<OnboardingProps>) {
   const root = createRoot(el);
   roots.push(root);
   const finished: string[] = [];
-  const render = (p: Partial<OnboardingProps>) => act(() => root.render(
-    <Onboarding
-      account={null} online imported={null}
-      onAddStarter={async () => undefined}
-      renderImport={() => <p>import page</p>}
-      renderAiGuide={() => <p>ai guide</p>}
-      onFinish={() => finished.push('done')}
-      {...props} {...p}
-    />,
-  ));
+  const render = (p: Partial<OnboardingProps>) =>
+    act(() =>
+      root.render(
+        <Onboarding
+          account={null}
+          online
+          imported={null}
+          onAddStarter={async () => undefined}
+          renderImport={(onDone) => (
+            <button type="button" onClick={onDone}>
+              mock import done
+            </button>
+          )}
+          renderAiImport={(onDone) => (
+            <button type="button" onClick={onDone}>
+              mock ai import done
+            </button>
+          )}
+          renderAiGuide={() => <p>ai guide</p>}
+          onFinish={() => finished.push('done')}
+          {...props}
+          {...p}
+        />,
+      ),
+    );
   render({});
   const click = (name: RegExp) => {
     const b = Array.from(el.querySelectorAll('button')).find((x) => name.test(x.textContent ?? ''));
@@ -40,80 +67,163 @@ function mount(props: Partial<OnboardingProps>) {
 
 beforeEach(() => {
   const values = new Map<string, string>();
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) } });
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+      removeItem: (k: string) => values.delete(k),
+    },
+  });
 });
-afterEach(() => { act(() => roots.splice(0).forEach((r) => r.unmount())); document.body.innerHTML = ''; });
+afterEach(() => {
+  act(() => roots.splice(0).forEach((r) => r.unmount()));
+  document.body.innerHTML = '';
+});
 
-const account = (s: AccountSnapshot) => ({ controller: { signIn: async () => undefined, preload: async () => null } as unknown as AccountController, snapshot: s });
+const account = (s: AccountSnapshot) => ({
+  controller: {
+    signIn: async () => undefined,
+    preload: async () => null,
+  } as unknown as AccountController,
+  snapshot: s,
+});
 
 describe('onboarding screens', () => {
-  it('requires sign-in when it is possible: no "Continue offline" while configured and online', () => {
-    const o = mount({ account: account(snap()), online: true });
-    o.click(/Get started/);
-    expect(o.el.textContent).toContain('Sign in with Google');
-    expect(o.el.textContent).not.toContain('Continue offline');
+  it('walks all 3 animated explainer panels, supports back, then reaches Bring your lectures in', () => {
+    const o = mount({ account: null });
+    const active = () => o.el.querySelector('.xp-panel.is-active')?.textContent ?? '';
+
+    expect(active()).toContain('right before you’d forget');
+    o.click(/^Next$/);
+    expect(active()).toContain('Your rating sets the next gap');
+    expect(active()).toContain('you’ll see it again in 7 weeks'); // real ts-fsrs number for Good
+
+    // Back returns to step 1
+    act(() => (o.el.querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+    expect(active()).toContain('right before you’d forget');
+
+    o.click(/^Next$/);
+    o.click(/^Next$/);
+    expect(active()).toContain('Your courses, lecture by lecture');
+
+    o.click(/^Continue$/);
+    expect(o.el.textContent).toContain('Bring your lectures in');
+    expect(o.el.textContent).toContain('Make cards from my slides with AI');
+    expect(o.el.textContent).toContain('I have an Anki deck');
+    expect(o.el.textContent).toContain('AI & Robotics starter set');
   });
 
-  it('never dead-ends: offers "Continue offline" when offline or not configured', () => {
-    const offline = mount({ account: account(snap()), online: false });
-    offline.click(/Get started/);
-    expect(offline.el.textContent).toContain('Continue offline');
+  it('Skip jumps straight from explainer to Bring your lectures in', () => {
+    const o = mount({ account: null });
+    o.click(/^Skip$/);
+    expect(o.el.textContent).toContain('Bring your lectures in');
+  });
+
+  it('offers optional sign-in with Not now when Firebase is configured and online, and skips sign-in when offline/unconfigured', () => {
+    const o = mount({ account: account(snap()), online: true });
+    o.click(/^Skip$/);
+    o.click(/Skip for now/);
+    expect(o.el.textContent).toContain('Keep your cards on every device');
+    expect(o.el.textContent).toContain('Sign in with Google');
+    expect(o.el.textContent).toContain('Not now');
+    o.click(/Not now/);
+    expect(o.el.textContent).toContain('You’re set');
+    o.click(/Start studying/);
+    expect(o.finished).toEqual(['done']);
+
+    // Unconfigured / offline skips step 5 straight to Ready
     localStorage.removeItem('flipwise.onboarding-progress.v1');
-    const unconfigured = mount({ account: null, online: true });
-    unconfigured.click(/Get started/);
-    unconfigured.click(/Continue offline/);
-    expect(unconfigured.el.textContent).toContain('Choose your start');
+    const offline = mount({ account: account(snap()), online: false });
+    offline.click(/^Skip$/);
+    offline.click(/Skip for now/);
+    expect(offline.el.textContent).toContain('You’re set');
+  });
+
+  it('opens embedded AI import and Anki import from step 4', () => {
+    const o = mount({ account: null });
+    o.click(/^Skip$/);
+    o.click(/Make cards from my slides with AI/);
+    expect(o.el.textContent).toContain('mock ai import done');
+
+    act(() => (o.el.querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+    o.click(/I have an Anki deck/);
+    expect(o.el.textContent).toContain('mock import done');
+    o.click(/mock import done/);
+    expect(o.el.textContent).toContain('You’re set');
   });
 
   it('a signed-in account whose cloud already has decks skips straight to done', () => {
-    const o = mount({ account: account(snap()), online: true });
-    o.click(/Get started/);
-    o.render({ account: account(snap({ phase: 'signedIn', user: { uid: 'u', name: 'J', email: '', photoURL: null }, status: { kind: 'syncing' } })) });
-    expect(o.el.textContent).toContain('Checking your decks');
-    o.render({ imported: deck([card(1), card(2)]), account: account(snap({ phase: 'signedIn', user: { uid: 'u', name: 'J', email: '', photoURL: null }, status: { kind: 'synced', at: 1 } })) });
+    const o = mount({ account: account(snap({ phase: 'loading', authSettled: false })), online: true });
+    expect(o.el.textContent).toContain('Restoring your account');
+    expect(o.el.textContent).not.toContain('right before you’d forget');
 
+    o.render({
+      account: account(
+        snap({
+          phase: 'signedIn',
+          authSettled: true,
+          user: { uid: 'u', name: 'J', email: '', photoURL: null },
+          status: { kind: 'syncing' },
+        }),
+      ),
+    });
+    expect(o.el.textContent).toContain('Checking your decks');
+
+    o.render({
+      imported: deck([card(1), card(2)]),
+      account: account(
+        snap({
+          phase: 'signedIn',
+          authSettled: true,
+          user: { uid: 'u', name: 'J', email: '', photoURL: null },
+          status: { kind: 'synced', at: 1 },
+        }),
+      ),
+    });
     expect(o.finished).toEqual(['done']);
   });
 
-  it('a signed-in user reloading from welcome never sees Welcome and advances past sign-in', () => {
+  it('moves from learn to account on auth timeout and exposes error + Not now', () => {
     const o = mount({ account: account(snap({ phase: 'loading', authSettled: false })), online: true });
     expect(o.el.textContent).toContain('Restoring your account');
-    expect(o.el.textContent).not.toContain('Get started');
-    o.render({ account: account(snap({ phase: 'signedIn', authSettled: true, user: { uid: 'u', name: 'J', email: '', photoURL: null }, status: { kind: 'syncing' } })) });
-    expect(o.el.textContent).toContain('Checking your decks');
-    expect(o.el.textContent).not.toContain('Get started');
-    o.render({ account: account(snap({ phase: 'signedIn', authSettled: true, user: { uid: 'u', name: 'J', email: '', photoURL: null }, status: { kind: 'synced', at: 1 } })) });
-    expect(o.el.textContent).toContain('Choose your start');
-    expect(o.el.textContent).not.toContain('Get started');
-  });
-
-  it('moves from welcome to account on auth timeout and exposes Continue without account', () => {
-    const o = mount({ account: account(snap({ phase: 'loading', authSettled: false })), online: true });
-    expect(o.el.textContent).toContain('Restoring your account');
-    o.render({ account: account(snap({ phase: 'signedOut', authSettled: true, authTimedOut: true, error: 'Sign-in is taking longer than expected. Try again, or continue without an account.' })) });
+    o.render({
+      account: account(
+        snap({
+          phase: 'signedOut',
+          authSettled: true,
+          authTimedOut: true,
+          error: 'Sign-in is taking longer than expected. Try again, or continue without an account.',
+        }),
+      ),
+    });
     expect(o.el.textContent).toContain('Sign-in is taking longer than expected');
-    expect(o.el.textContent).toContain('Continue without account');
-    o.click(/Continue without account/);
-    expect(o.el.textContent).toContain('Choose your start');
+    expect(o.el.textContent).toContain('Not now');
+    o.click(/Not now/);
+    expect(o.el.textContent).toContain('You’re set');
   });
 
-  it('walks the explainer and supports back', () => {
-    const o = mount({ account: null });
-    o.click(/Get started/);
-    o.click(/Continue offline/);
-    o.render({ imported: deck([card(1)]) });
-    o.click(/Continue/);
-    const active = () => o.el.querySelector('.xp-panel.is-active')?.textContent ?? '';
-    expect(active()).toContain('just before you’d forget');
-    o.click(/Next/);
-    expect(active()).toContain('Rate honestly');
-    expect(active()).toContain('you’ll see it again in 7 weeks'); // real ts-fsrs number for Good
-    act(() => (o.el.querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
-    expect(active()).toContain('just before you’d forget');
-    o.click(/Next/);
-    o.click(/Next/);
-    expect(active()).toContain('A little, every day');
-    o.click(/Got it/);
-    expect(o.el.textContent).toContain('You’re all set');
+  it('replaying intro via HowItWorksPage does not reset onboarded flag', () => {
+    markOnboardingComplete();
+    expect(isOnboardingComplete()).toBe(true);
+
+    const el = document.createElement('div');
+    document.body.append(el);
+    const root = createRoot(el);
+    roots.push(root);
+    let doneCount = 0;
+    act(() => root.render(<HowItWorksPage onDone={() => doneCount++} />));
+
+    const clickBtn = (re: RegExp) => {
+      const b = Array.from(el.querySelectorAll('button')).find((x) => re.test(x.textContent ?? ''));
+      if (!b) throw new Error(`no button ${re}`);
+      act(() => b.click());
+    };
+    clickBtn(/^Next$/);
+    clickBtn(/^Next$/);
+    clickBtn(/^Done$/);
+
+    expect(doneCount).toBe(1);
+    expect(isOnboardingComplete()).toBe(true);
   });
 });

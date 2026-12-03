@@ -407,8 +407,16 @@ export function AppearancePage({
         <SectionHeader title="About" />
         <Group ariaLabel="App information">
           <InstallRow />
-          <NavRow href="#/how-it-works" title="How Flipwise works" subtitle="Spaced repetition, ratings and the daily habit" />
-          {onShowWelcome && <Row title="Show welcome again" tone="accent" onClick={onShowWelcome} />}
+          <NavRow
+            href="#/intro"
+            title="Replay intro"
+            subtitle="Spaced repetition, ratings and courses"
+          />
+          <NavRow
+            href="#/how-it-works"
+            title="How Flipwise works"
+            subtitle="Animated walkthrough of the study loop"
+          />
           <Row title="Version" value="0.1.0" />
           <Row title="Storage" value={account?.snapshot.phase === 'signedIn' ? 'On this device + synced' : 'Saved on this device'} />
           <NavRow
