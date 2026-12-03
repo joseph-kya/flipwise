@@ -62,8 +62,9 @@ import { AnimatedNumber } from './motion';
 import {
   Button,
   CalendarTabIcon,
+  CheckIcon,
+  FlameIcon,
   Group,
-  NavRow,
   NotesTabIcon,
   PageHeader,
   PlusIcon,
@@ -86,7 +87,7 @@ import {
   shouldKeepSubjectsSnapshot,
   type SubjectsReturnSnapshot,
 } from './subjectsState';
-import { canonicalize, resolve as resolveRoute } from './routes';
+import { canonicalize, findByRouteParam, resolve as resolveRoute, safeDecodeParam, splitRouteHash } from './routes';
 import { usesBundledNotes } from './notes/bundled';
 import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, peekNoteDocument, prefetchNoteDocument, type NoteOpenTarget } from './notes/sourceLink';
 
@@ -497,16 +498,20 @@ export function App() {
     });
   }, [storageReady, subjects, realDecks, showDemo]);
 
+  const hashRef = useRef(hash);
+  hashRef.current = hash;
+
   useEffect(() => {
     const commitHash = (nextHash: string) => {
-      const prevRoute = hash.split('/').slice(0, 3).join('/');
+      const currentHash = hashRef.current;
+      const prevRoute = currentHash.split('/').slice(0, 3).join('/');
       const nextRoute = nextHash.split('/').slice(0, 3).join('/');
       const isNoteAnchorJump =
         nextHash.startsWith('#/notes/') &&
-        hash.startsWith('#/notes/') &&
-        hash.split('#').slice(0, 2).join('#') === nextHash.split('#').slice(0, 2).join('#');
+        currentHash.startsWith('#/notes/') &&
+        currentHash.split('#').slice(0, 2).join('#') === nextHash.split('#').slice(0, 2).join('#');
 
-      const leavingSubjects = isSubjectsIndexHash(hash) && !isSubjectsIndexHash(nextHash);
+      const leavingSubjects = isSubjectsIndexHash(currentHash) && !isSubjectsIndexHash(nextHash);
       if (leavingSubjects && shouldKeepSubjectsSnapshot(nextHash) && !subjectsReturnSnapshotRef.current) {
         const mainEl = document.getElementById('main');
         subjectsReturnSnapshotRef.current = {
@@ -519,12 +524,13 @@ export function App() {
       const isSubjectsReturn =
         isSubjectsIndexHash(nextHash) && subjectsReturnSnapshotRef.current !== null;
 
+      hashRef.current = nextHash;
       flushSync(() => {
         if (prevRoute !== nextRoute) {
           setCompletedStudyKey(null);
         }
         setSubjectsReturning(isSubjectsReturn);
-        if (prevRoute !== nextRoute) setPrevHash(hash);
+        if (prevRoute !== nextRoute) setPrevHash(currentHash);
         // Modals/sheets live in React state; never let them outlive a route change.
         setNoteOverlay(null);
         setStudySheet(null);
@@ -536,15 +542,15 @@ export function App() {
       }
     };
 
-    const onHashChange = () => {
+    const syncLocationHash = () => {
       const nextHash = canonicalHashNow();
-      if (nextHash === hash) return;
+      if (nextHash === hashRef.current) return;
       // When warm data is already in memory and the StudySession chunk is still resolving,
       // keep the current screen (e.g. lecture list) painted instead of flashing a skeleton,
       // then paint the real card on the first frame after the chunk resolves.
       if (nextHash.startsWith('#/study/') && storageReadyRef.current && !StudySession.isLoaded()) {
         void StudySession.preload().finally(() => {
-          if ((location.hash || '#/') === nextHash) {
+          if (canonicalize(location.hash || '#/') === nextHash) {
             commitHash(nextHash);
           }
         });
@@ -553,10 +559,10 @@ export function App() {
       // Keep the notes list painted until the lecture document is in memory, then
       // paint the reader with content on the first frame (no empty index or skeleton).
       if (nextHash.startsWith('#/notes/')) {
-        const route = parseNotesHash(nextHash);
-        if (route.courseSlug && route.noteSlug && !peekNoteDocument(route.courseSlug, route.noteSlug)) {
-          void fetchNoteDocument(route.courseSlug, route.noteSlug).finally(() => {
-            if ((location.hash || '#/') === nextHash) {
+        const noteRoute = parseNotesHash(nextHash);
+        if (noteRoute.courseSlug && noteRoute.noteSlug && !peekNoteDocument(noteRoute.courseSlug, noteRoute.noteSlug)) {
+          void fetchNoteDocument(noteRoute.courseSlug, noteRoute.noteSlug).finally(() => {
+            if (canonicalize(location.hash || '#/') === nextHash) {
               commitHash(nextHash);
             }
           });
@@ -565,13 +571,38 @@ export function App() {
       }
       commitHash(nextHash);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, [hash]);
+
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      // Restored from bfcache: re-sync hash and drop any stale transient overlays.
+      setNoteOverlay(null);
+      setStudySheet(null);
+      setAiSheetOpen(false);
+      syncLocationHash();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncLocationHash();
+      }
+    };
+
+    window.addEventListener('hashchange', syncLocationHash);
+    window.addEventListener('popstate', syncLocationHash);
+    window.addEventListener('pageshow', onPageShow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('hashchange', syncLocationHash);
+      window.removeEventListener('popstate', syncLocationHash);
+      window.removeEventListener('pageshow', onPageShow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   const inOnboardingFlow = onboardingOpen || (!storageReady && likelyOnboarding);
-  const parts = hash.replace(/^#\//, '').split('/');
+  const parts = useMemo(() => splitRouteHash(hash), [hash]);
   const route = useMemo(() => resolveRoute(hash), [hash]);
+  const dataReady = storageReady && !(subjects.length === 0 && !realDecks && showDemo);
   const back = route.parent(prevHash);
   // Notes earns a tab only when imported decks link to the bundled lecture notes (or while on it).
   const bundledNotes = useMemo(() => usesBundledNotes(imported?.subjects ?? []), [imported]);
@@ -647,25 +678,44 @@ export function App() {
   const logSignature = `${log.length}:${log.at(-1)?.id ?? ''}`;
   const isStudyRoute = parts[0] === 'study';
   const globalStudy = parts[1] === 'global';
-  const studySessionKey = isStudyRoute ? `${parts[1] ?? ''}/${parts[2] ?? ''}` : '';
+  const routeSubject = useMemo(() => findByRouteParam(subjects, parts[1]), [subjects, parts[1]]);
+  const routeLecture = useMemo(
+    () => findByRouteParam(routeSubject?.lectures, parts[2]),
+    [routeSubject, parts[2]],
+  );
+  const resolvedSubjectId = routeSubject?.id ?? parts[1] ?? '';
+  const resolvedLectureId = routeLecture?.id ?? parts[2] ?? 'all';
+  const studySessionKey = isStudyRoute ? `${resolvedSubjectId}/${resolvedLectureId}` : '';
   const available = useMemo(
     () =>
       !isStudyRoute || inOnboardingFlow
         ? []
         : queue(
             catalog.filter(
-              (c) => globalStudy || (c.subjectId === parts[1] && (parts[2] === 'all' || c.lessonId === parts[2])),
+              (c) =>
+                globalStudy ||
+                (c.subjectId === resolvedSubjectId && (!parts[2] || parts[2] === 'all' || c.lessonId === resolvedLectureId)),
             ),
             studyLog,
             previewAt,
             limits,
           ),
-    [isStudyRoute, inOnboardingFlow, catalog, studyLog, globalStudy, parts[1], parts[2], previewAt, limits],
+    [
+      isStudyRoute,
+      inOnboardingFlow,
+      catalog,
+      studyLog,
+      globalStudy,
+      resolvedSubjectId,
+      parts[2],
+      resolvedLectureId,
+      previewAt,
+      limits,
+    ],
   );
   const cards = storageReady ? available : [];
-  const routeSubject = subjects.find((s) => s.id === parts[1]);
-  const routeLecture = routeSubject?.lectures.find((l) => l.id === parts[2]);
-  // Today: one queue() pass gives both the hero counts and the per-course due rows.
+  const isHomeRoute = parts[0] === '' && !inOnboardingFlow;
+  // Today: one queue() pass gives the due counts for the Home focus canvas.
   const todayQueue = useMemo(
     () => (inOnboardingFlow || parts[0] !== '' ? [] : queue(catalog, studyLog, previewAt, limits)),
     [inOnboardingFlow, parts[0], catalog, studyLog, previewAt, limits],
@@ -677,25 +727,44 @@ export function App() {
         : queueCounts(todayQueue, log, states),
     [todayQueue, log, states],
   );
-  const dueBySubject = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of todayQueue) map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
-    return map;
-  }, [todayQueue]);
   const backlog = useMemo(
     () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt, states) : 0),
     [inOnboardingFlow, parts[0], catalog, studyLog, states, previewAt],
   );
+  const subjectPageQueueCount = useMemo(
+    () =>
+      parts[0] === 'subjects' && routeSubject && !inOnboardingFlow
+        ? queue(catalog.filter((c) => c.subjectId === routeSubject.id), studyLog, previewAt, limits).length
+        : 0,
+    [parts[0], routeSubject, inOnboardingFlow, catalog, studyLog, previewAt, limits],
+  );
+  const subjectPageBacklog = useMemo(
+    () =>
+      parts[0] === 'subjects' && routeSubject && !inOnboardingFlow
+        ? dueCount(catalog.filter((c) => c.subjectId === routeSubject.id), studyLog, previewAt, states)
+        : 0,
+    [parts[0], routeSubject, inOnboardingFlow, catalog, studyLog, previewAt, states],
+  );
 
   const todayKey = toStudyDateKey(new Date(now));
+  const needsStreak = (isStudyRoute || parts[0] === '') && !inOnboardingFlow;
   const dailyAggregate = useMemo(
-    () => (isStudyRoute && !inOnboardingFlow ? aggregateByDay(log) : new Map()),
-    [isStudyRoute, inOnboardingFlow, log],
+    () => (needsStreak ? aggregateByDay(log) : new Map()),
+    [needsStreak, log],
   );
   const streakStats = useMemo(
-    () => (isStudyRoute && !inOnboardingFlow ? streak(dailyAggregate, todayKey) : { current: 0, longest: 0 }),
-    [isStudyRoute, inOnboardingFlow, dailyAggregate, todayKey],
+    () => (needsStreak ? streak(dailyAggregate, todayKey) : { current: 0, longest: 0 }),
+    [needsStreak, dailyAggregate, todayKey],
   );
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isHomeRoute) root.dataset.homeBg = 'on';
+    else delete root.dataset.homeBg;
+    return () => {
+      delete root.dataset.homeBg;
+    };
+  }, [isHomeRoute]);
 
   const demoReviewCount = useMemo(
     () => (route.screen === 'settings' && route.params[0] === 'data' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
@@ -838,7 +907,7 @@ export function App() {
   return (
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
-      <div className={`app${immersive ? ' app-immersive' : ''}`} aria-hidden={Boolean(noteOverlay)}>
+      <div className={`app${immersive ? ' app-immersive' : ''}${isHomeRoute ? ' app-home' : ''}`} aria-hidden={Boolean(noteOverlay)}>
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">
@@ -893,7 +962,7 @@ export function App() {
         )}
         <main
         id="main"
-        className={`main${showTabBar ? ' main-above-tabbar' : ''}${immersive ? ' main-immersive' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
+        className={`main${showTabBar ? ' main-above-tabbar' : ''}${immersive ? ' main-immersive' : ''}${isHomeRoute ? ' main-home' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
@@ -918,52 +987,90 @@ export function App() {
             }}
           >
           {parts[0] === '' ? (
-          <div className="section-stack">
-            <PageHeader eyebrow={formatTodayLabel()} title="Today" />
-
-            <section aria-label="Due summary">
-              <Group divider={false} className="hero-surface">
-                <Ambient scrim={0.7} />
-                <div className="due-row">
-                  <div>
-                    <div className="due-figure"><AnimatedNumber value={todayCounts.total} motion={effectiveMotion} /></div>
-                    <div className="due-label">Cards available</div>
-                    <div className="due-label">
-                      {todayCounts.new} new · {todayCounts.review} review · {todayCounts.learning}{' '}
-                      learning
-                    </div>
-                  </div>
-                  <Button variant="primary" href="#/study/global/all">
-                    Study
+          <section className="home-stage" aria-label="Today">
+            <p className="home-date">{formatTodayLabel()}</p>
+            {(!storageReady || (subjects.length === 0 && !realDecks && showDemo)) ? (
+              <div className="home-center" aria-busy="true">
+                <div className="home-count tabular" aria-hidden="true">—</div>
+                <p className="home-sub">Loading your cards…</p>
+              </div>
+            ) : subjects.length === 0 ? (
+              <div className="home-center">
+                <h1 className="home-headline">Add your first deck</h1>
+                <p className="home-sub">
+                  Turn lecture slides into flashcards with your AI, or import an Anki package.
+                </p>
+                <div className="home-actions">
+                  <Button variant="primary" className="home-cta" onClick={openAiSheet}>
+                    Import with your AI
+                  </Button>
+                  <Button variant="secondary" className="home-secondary" href="#/add">
+                    Import .apkg
                   </Button>
                 </div>
-              </Group>
-            </section>
-
-            {backlog > CATCHUP_BACKLOG && (
-              <Group ariaLabel="Catch up">
-                <NavRow
-                  href="#/catchup/global/all"
-                  title={`Catch up on ${plural(backlog, 'due card')}`}
-                  subtitle="A fast pass: knew it or didn’t, nothing else"
-                />
-              </Group>
+              </div>
+            ) : todayCounts.total === 0 ? (
+              <div className="home-center">
+                <span className="home-done-mark" aria-hidden="true">
+                  <CheckIcon size={26} />
+                </span>
+                <h1 className="home-headline">All caught up</h1>
+                <p className="home-sub">Nothing left to review today.</p>
+                {streakStats.current > 0 && (
+                  <div className="home-streak-pill tabular">
+                    <FlameIcon size={15} />
+                    <span>{plural(streakStats.current, 'day')} streak</span>
+                  </div>
+                )}
+                <div className="home-actions">
+                  <Button variant="secondary" className="home-secondary" href="#/subjects">
+                    Browse subjects
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="home-center">
+                <h1 className="sr-only">Today</h1>
+                <div className="home-count tabular" aria-live="polite">
+                  <AnimatedNumber value={todayCounts.total} motion={effectiveMotion} />
+                </div>
+                <p className="home-label">
+                  {todayCounts.total === 1 ? 'card due today' : 'cards due today'}
+                </p>
+                <p className="home-breakdown tabular">
+                  {[
+                    todayCounts.new > 0 ? `${todayCounts.new} new` : null,
+                    todayCounts.review > 0 ? `${todayCounts.review} review` : null,
+                    todayCounts.learning > 0 ? `${todayCounts.learning} learning` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+                {streakStats.current > 0 && (
+                  <div className="home-streak-pill tabular">
+                    <FlameIcon size={15} />
+                    <span>{plural(streakStats.current, 'day')} streak</span>
+                  </div>
+                )}
+                <div className="home-actions">
+                  <a
+                    className="btn btn-primary home-cta"
+                    href="#/study/global/all"
+                    onPointerEnter={preloadStudy}
+                    onPointerDown={preloadStudy}
+                    onFocus={preloadStudy}
+                  >
+                    Study
+                  </a>
+                  {backlog > CATCHUP_BACKLOG && (
+                    <a className="home-catchup" href="#/catchup/global/all">
+                      Catch up on {plural(backlog, 'due card')}
+                    </a>
+                  )}
+                </div>
+              </div>
             )}
-
-            {(subjects.length === 0 || dueBySubject.size > 0) && (
-              <section aria-label="Due today">
-                {dueBySubject.size > 0 && <SectionHeader title="Due today" />}
-                <SubjectGroup
-                  log={log}
-                  openIds={openSubjectIds}
-                  onToggle={toggleSubjectOpen}
-                  preloadStudy={preloadStudy}
-                  onOpenAiImport={openAiSheet}
-                  only={dueBySubject}
-                />
-              </section>
-            )}
-          </div>
+          </section>
         ) : parts[0] === 'subjects' && !parts[1] ? (
           <div className="section-stack">
             <PageHeader
@@ -971,9 +1078,9 @@ export function App() {
               trailing={
                 <div className="subjects-head-actions">
                   <Button variant="plain" className="btn-compact" href="#/practice/search">Search</Button>
-                  <Button variant="secondary" className="btn-compact subjects-ai-btn" href="#/add">
+                  <Button variant="secondary" className="btn-compact subjects-ai-btn" href="#/add" ariaLabel="Add cards">
                     <PlusIcon size={15} />
-                    Add cards
+                    <span>Add<span className="subjects-add-suffix"> cards</span></span>
                   </Button>
                 </div>
               }
@@ -988,6 +1095,10 @@ export function App() {
               onOpenAiImport={openAiSheet}
               onOpenLectureOptions={(subjectId, lectureId) => openStudySheet({ subjectId, lectureId })}
             />
+          </div>
+        ) : parts[0] === 'subjects' && !routeSubject && !dataReady ? (
+          <div className="section-stack" aria-busy="true">
+            <PageHeader backHref="#/subjects" backLabel="Subjects" title="Loading subject…" />
           </div>
         ) : parts[0] === 'subjects' && routeSubject ? (
           <div className="section-stack">
@@ -1015,13 +1126,23 @@ export function App() {
                 <div className="due-row-main">
                   <div className="row-title">All lessons</div>
                   <div className="row-sub tabular">
-                    {plural(queue(catalog.filter(c=>c.subjectId===routeSubject.id), studyLog, previewAt, limits).length, 'card')} in queue
+                    {subjectPageQueueCount > 0
+                      ? `${plural(subjectPageQueueCount, 'card')} in queue`
+                      : 'All caught up for today'}
                   </div>
                 </div>
                 <div className="due-row-actions">
+                  {subjectPageBacklog > CATCHUP_BACKLOG && (
+                    <Button
+                      variant="secondary"
+                      href={`#/catchup/${encodeURIComponent(routeSubject.id)}/all`}
+                    >
+                      Catch up
+                    </Button>
+                  )}
                   <Button
                     variant="primary"
-                    href={`#/study/${routeSubject.id}/all`}
+                    href={`#/study/${encodeURIComponent(routeSubject.id)}/all`}
                   >
                     Study all
                   </Button>
@@ -1029,7 +1150,11 @@ export function App() {
               </div>
             </Group>
 
-            <PracticeEntries subjectId={routeSubject.id} />
+            <section aria-label="Practice">
+              <SectionHeader title="Practice" />
+              <PracticeEntries subjectId={routeSubject.id} />
+            </section>
+
             <section aria-label="Lessons">
               <SectionHeader title="Lessons" />
               <Group inset="lessons" divider={false}>
@@ -1043,16 +1168,46 @@ export function App() {
             </section>
           </div>
         ) : parts[0] === 'practice' && parts[1] === 'chat' ? (
-          <ChatPage key={hash} subjects={subjects} scope={parseChatRoute(parts.slice(2))} onDraft={draft => {
-            setChatDraft(draft);
-            openAiSheet();
-          }} />
+          (() => {
+            const parsed = parseChatRoute(parts.slice(2));
+            const normalizedScope =
+              parsed.kind === 'subject'
+                ? (() => {
+                    const matchedSubject = findByRouteParam(subjects, parsed.subjectId);
+                    const matchedLecture = findByRouteParam(matchedSubject?.lectures, parsed.lectureId);
+                    return {
+                      kind: 'subject' as const,
+                      subjectId: matchedSubject?.id ?? parsed.subjectId,
+                      lectureId: matchedLecture?.id ?? parsed.lectureId,
+                    };
+                  })()
+                : parsed;
+            return (
+              <ChatPage key={hash} subjects={subjects} scope={normalizedScope} onDraft={draft => {
+                setChatDraft(draft);
+                openAiSheet();
+              }} />
+            );
+          })()
         ) : parts[0] === 'practice' ? (
-          <PracticePage key={hash} subjects={subjects} mode={parts[1] || 'search'} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} lectureId={parts[3] ? decodeURIComponent(parts[3]) : undefined} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+          (() => {
+            const mode = parts[1] || 'search';
+            const practiceSubject = mode === 'card' ? undefined : findByRouteParam(subjects, parts[2]);
+            const practiceLecture = findByRouteParam(practiceSubject?.lectures, parts[3]);
+            const practiceSubjectId =
+              mode === 'card'
+                ? (parts[2] ? safeDecodeParam(parts[2]) : undefined)
+                : (practiceSubject?.id ?? (parts[2] ? safeDecodeParam(parts[2]) : undefined));
+            const practiceLectureId =
+              practiceLecture?.id ?? (parts[3] ? safeDecodeParam(parts[3]) : undefined);
+            return (
+              <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+            );
+          })()
         ) : isStudyRoute ? (
           <Suspense
             fallback={
-              storageReady && cards.length > 0 ? null : (
+              dataReady && cards.length > 0 ? null : (
                 <StudyLoadingPlaceholder
                   globalStudy={globalStudy}
                   routeSubject={routeSubject}
@@ -1063,10 +1218,10 @@ export function App() {
           >
             <StudySession
               key={studySessionKey}
-              storageReady={storageReady}
+              storageReady={dataReady}
               globalStudy={globalStudy}
-              subjectId={parts[1] || ''}
-              lectureId={parts[2] || 'all'}
+              subjectId={resolvedSubjectId}
+              lectureId={resolvedLectureId}
               subjects={subjects}
               catalog={catalog}
               visibleIds={visibleIds}
@@ -1148,10 +1303,17 @@ export function App() {
               onSubjectChange={setInsightsSubject}
             />
           </Suspense>
-        ) : parts[0] === 'catchup' && storageReady ? (
+        ) : parts[0] === 'catchup' && !dataReady ? (
+          <div className="section-stack" aria-busy="true">
+            <PageHeader title="Catch up" />
+          </div>
+        ) : parts[0] === 'catchup' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Catch up" /></div>}>
             <CatchupPage
-              scope={{ subjectId: parts[1] || 'global', lessonId: parts[2] || 'all' }}
+              scope={{
+                subjectId: parts[1] === 'global' || !parts[1] ? 'global' : resolvedSubjectId,
+                lessonId: parts[2] === 'all' || !parts[2] ? 'all' : resolvedLectureId,
+              }}
               subjects={subjects}
               catalog={catalog}
               log={studyLog}
@@ -1209,8 +1371,16 @@ export function App() {
           </Suspense>
           ) : (
           <div className="section-stack">
-            <PageHeader title="Page not found" />
-            <div>
+            <PageHeader
+              backHref="#/"
+              backLabel="Today"
+              title="Page not found"
+              subtitle="This link or screen isn’t available anymore."
+            />
+            <div className="not-found-actions">
+              <Button variant="primary" href="#/">
+                Go to Today
+              </Button>
               <Button variant="secondary" href="#/subjects">
                 Browse subjects
               </Button>
@@ -1220,6 +1390,12 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
+      {isHomeRoute && (
+        <>
+          <Ambient scrim={0.75} scrimPx={4000} className="home-backdrop" />
+          <div className="home-backdrop-scrim" aria-hidden="true" />
+        </>
+      )}
       <PracticeBackdrop active={immersive} />
 
       {showTabBar && (

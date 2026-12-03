@@ -26,6 +26,9 @@ const SCRIM_PX = 300;
 const SURFACES = [
   ['Today hero 390', 358, 148, 0.05, 0.62, 0.15, 0.85],
   ['Today hero 1280', 712, 116, 0.02, 0.21, 0.15, 0.85],
+  // Full-page Home (Today) gradient (src/main.tsx): centred white text over scrim 0.75 + 0.34 radial veil.
+  ['Home backdrop 390', 390, 844, 0.08, 0.92, 0.2, 0.85, 4000, 0.75, 0.34],
+  ['Home backdrop 1280', 1280, 800, 0.25, 0.75, 0.2, 0.85, 4000, 0.75, 0.34],
   // Practice / chat / power-up heroes (src/quiz/practice.css): text kept in the left 82%; their
   // extra 24% shade is left out here, so this checks the stricter, brighter case.
   ['Practice headers 390', 358, 136, 0.045, 0.82, 0.12, 0.9, 900, 0.9],

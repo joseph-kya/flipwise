@@ -42,17 +42,22 @@ function render(over: Partial<SettingsScreenProps> = {}) {
 const rowTitles = (el: Element) => Array.from(el.querySelectorAll('.row-title')).map((n) => n.textContent);
 
 describe('Settings', () => {
-  it('home lists each area with a one-line summary (no Account row without sign-in)', () => {
+  it('home lists each area with an icon, one-line summary, and Redo onboarding (no Account row without sign-in)', () => {
     const { host } = render({ settings: { ...DEFAULT_SETTINGS, theme: 'dark', retention: 0.9, newPerDay: 40 } });
     expect(host.querySelector('.settings-root')).toBeTruthy();
-    const links = Array.from(host.querySelectorAll('a.group-row')).map((a) => [a.getAttribute('href'), a.querySelector('.row-sub')?.textContent]);
+    const rows = Array.from(host.querySelectorAll('a.group-row'));
+    const links = rows.map((a) => [a.getAttribute('href'), a.querySelector('.row-sub')?.textContent]);
     expect(links).toEqual([
       ['#/settings/appearance', 'Dark · Gradients on'],
       ['#/settings/study', '90% retention · 40 new/day'],
       ['#/settings/ai', 'Optional quizzes, feedback and chat'],
       ['#/settings/data', 'Add cards · Export .apkg'],
       ['#/settings/about', 'Version 0.1.0'],
+      ['#/intro', 'Pick a look and replay the intro'],
     ]);
+    for (const row of rows) {
+      expect(row.querySelector('.settings-row-icon svg')).toBeTruthy();
+    }
   });
 
   it('an unknown area falls back to the home list', () => {

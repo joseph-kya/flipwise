@@ -172,6 +172,9 @@
 :root[data-gradient="on"] .hero-surface .btn-primary {
   background: #fff; color: var(--g0); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .45);
 }
+:root[data-gradient="on"] .hero-surface :is(a, button):focus-visible {
+  outline-color: #fff;
+}
 :root[data-gradient="on"] .subject-hero-surface .row-title { color: #fff; }
 /* Progress › On track? */
 :root[data-gradient="on"] .progress-hero { color: #fff; }
@@ -341,3 +344,110 @@
 :root[data-gradient="off"] .subject-orb { background: var(--tile); }
 :root[data-gradient="off"] .subject-orb::after { display: none; }
 @media (prefers-contrast: more) { .subject-orb { background: var(--tile); } .subject-orb::after { display: none; } }
+
+/* 7 · Home (Today) full-bleed gradient canvas */
+.ambient.home-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  border-radius: 0;
+}
+/* Subtle full-viewport veil so centred white text keeps >= 4.5:1 contrast across all 9 palettes. */
+.home-backdrop-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(85% 70% at 50% 48%, color-mix(in srgb, var(--g-deep) 44%, transparent) 0%, color-mix(in srgb, var(--g-deep) 24%, transparent) 100%);
+}
+:root[data-gradient="off"] .home-backdrop-scrim { display: none; }
+:root[data-gradient="on"][data-home-bg="on"] .app-home {
+  background: transparent;
+  color: #fff;
+  touch-action: pan-y;
+}
+:root[data-gradient="on"][data-home-bg="on"] .topbar {
+  background: color-mix(in srgb, var(--g0) 44%, transparent);
+  border-bottom-color: rgba(255, 255, 255, .14);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+:root[data-gradient="on"][data-home-bg="on"] .brand,
+:root[data-gradient="on"][data-home-bg="on"] .nav-link[aria-current="page"],
+:root[data-gradient="on"][data-home-bg="on"] .nav-settings-btn[aria-current="page"] {
+  color: #fff;
+}
+:root[data-gradient="on"][data-home-bg="on"] .nav-link,
+:root[data-gradient="on"][data-home-bg="on"] .nav-settings-btn {
+  color: rgba(255, 255, 255, .78);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-gradient="on"][data-home-bg="on"] .nav-link:hover,
+  :root[data-gradient="on"][data-home-bg="on"] .nav-settings-btn:hover {
+    background: rgba(255, 255, 255, .12);
+    color: #fff;
+  }
+}
+:root[data-gradient="on"][data-home-bg="on"] .tabbar {
+  background: color-mix(in srgb, var(--g0) 58%, transparent);
+  border-top-color: rgba(255, 255, 255, .14);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+}
+:root[data-gradient="on"][data-home-bg="on"] .tab-item {
+  color: rgba(255, 255, 255, .74);
+}
+:root[data-gradient="on"][data-home-bg="on"] .tab-item[aria-current="page"] {
+  color: #fff;
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-date,
+:root[data-gradient="on"][data-home-bg="on"] .home-breakdown,
+:root[data-gradient="on"][data-home-bg="on"] .home-sub {
+  color: rgba(255, 255, 255, .84);
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-count,
+:root[data-gradient="on"][data-home-bg="on"] .home-headline,
+:root[data-gradient="on"][data-home-bg="on"] .home-label {
+  color: #fff;
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-done-mark {
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-streak-pill {
+  background: rgba(255, 255, 255, .15);
+  border: 1px solid rgba(255, 255, 255, .22);
+  color: #fff;
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-cta {
+  background: #fff;
+  color: var(--g0);
+  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, .5);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-gradient="on"][data-home-bg="on"] .home-cta:hover:not(:disabled) {
+    background: rgba(255, 255, 255, .92);
+  }
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-secondary {
+  background: color-mix(in srgb, var(--g0) 64%, transparent);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+:root[data-gradient="on"][data-home-bg="on"] .home-catchup {
+  color: rgba(255, 255, 255, .92);
+  background: rgba(255, 255, 255, .12);
+  border: 1px solid rgba(255, 255, 255, .2);
+}
+:root[data-gradient="on"][data-home-bg="on"] :is(a, button):focus-visible {
+  outline-color: #fff;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-gradient="on"][data-home-bg="on"] .topbar,
+  :root[data-gradient="on"][data-home-bg="on"] .tabbar {
+    background: var(--g0);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

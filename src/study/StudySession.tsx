@@ -880,8 +880,16 @@ export function StudySession({
 
   return (
     <div className="section-stack">
-      <PageHeader title="Page not found" />
-      <div>
+      <PageHeader
+        backHref="#/"
+        backLabel="Today"
+        title="Page not found"
+        subtitle="This study deck or lesson isn’t available anymore."
+      />
+      <div className="not-found-actions">
+        <Button variant="primary" href="#/">
+          Go to Today
+        </Button>
         <Button variant="secondary" href="#/subjects">
           Browse subjects
         </Button>

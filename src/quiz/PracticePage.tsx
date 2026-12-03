@@ -209,8 +209,8 @@ function PracticeRound({
         backHref={
           mode === 'card'
             ? '#/practice/search'
-            : subjectId
-              ? `#/subjects/${encodeURIComponent(subjectId)}`
+            : subject
+              ? `#/subjects/${encodeURIComponent(subject.id)}`
               : '#/subjects'
         }
         backLabel={mode === 'card' ? 'Search' : (subject?.name ?? 'Subjects')}

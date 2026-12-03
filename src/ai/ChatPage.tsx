@@ -193,6 +193,9 @@ export function ChatPage({
     return `${subject?.collectionLabel ?? 'Study'}::${subject?.name ?? 'Chat notes'}::Chat drafts`;
   })();
 
+  const backSubject =
+    routeScope.kind === 'subject' ? subjects.find((s) => s.id === routeScope.subjectId) : undefined;
+
   return (
     <div ref={pageEl} className={`practice section-stack chat-page${ready ? ' chat-active' : ''}`}>
       <PracticeHeader
@@ -200,14 +203,16 @@ export function ChatPage({
         plain
         backHref={
           routeScope.kind === 'subject'
-            ? `#/subjects/${encodeURIComponent(routeScope.subjectId)}`
+            ? backSubject
+              ? `#/subjects/${encodeURIComponent(backSubject.id)}`
+              : '#/subjects'
             : routeScope.kind === 'note'
               ? `#/notes/${routeScope.courseSlug}/${routeScope.noteSlug}`
               : '#/practice/search'
         }
         backLabel={
           routeScope.kind === 'subject'
-            ? (subjects.find((s) => s.id === routeScope.subjectId)?.name ?? 'Subjects')
+            ? (backSubject?.name ?? 'Subjects')
             : routeScope.kind === 'note'
               ? 'Notes'
               : 'Search'

@@ -139,8 +139,58 @@ export function SlidersIcon({ size = 18, className }: IconProps) {
   return (
     <Svg size={size} className={className}>
       <path d="M4 7h16M4 17h16" />
-      <circle cx="9" cy="7" r="2.25" fill="var(--surface, #fff)" />
-      <circle cx="15" cy="17" r="2.25" fill="var(--surface, #fff)" />
+      <circle cx="9" cy="7" r="2.25" fill="var(--icon-surface, var(--surface, #fff))" />
+      <circle cx="15" cy="17" r="2.25" fill="var(--icon-surface, var(--surface, #fff))" />
+    </Svg>
+  );
+}
+
+export function UserIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <circle cx="12" cy="8.25" r="3.5" />
+      <path d="M5 19.5c1.25-3.1 4-4.75 7-4.75s5.75 1.65 7 4.75" />
+    </Svg>
+  );
+}
+
+export function PaletteIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="9.25" cy="9.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="14.75" cy="9.5" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="8.75" cy="14" r="1.1" fill="currentColor" stroke="none" />
+      <circle cx="14.5" cy="14.5" r="1.5" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+export function LayersIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <path d="M12 4 3.5 8.5 12 13l8.5-4.5L12 4Z" />
+      <path d="m3.5 12.5 8.5 4.5 8.5-4.5" />
+      <path d="m3.5 16.5 8.5 4.5 8.5-4.5" />
+    </Svg>
+  );
+}
+
+export function InfoIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5" />
+      <circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+export function ReplayIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <path d="M4.5 9.5a7.75 7.75 0 1 1 1.4 7.7" />
+      <path d="M4.5 4.75v4.75h4.75" />
     </Svg>
   );
 }
@@ -940,7 +990,7 @@ export function NavRow({
   external?: boolean;
   download?: string | boolean;
   className?: string;
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
     <a

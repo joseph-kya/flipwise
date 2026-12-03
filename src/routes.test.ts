@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALIASES, canonicalize, resolve } from './routes';
+import { ALIASES, canonicalize, findByRouteParam, resolve } from './routes';
 
 describe('routes', () => {
   it('maps every alias to its canonical hash, once and idempotently', () => {
@@ -7,6 +7,13 @@ describe('routes', () => {
     expect(canonicalize('#/import')).toBe('#/add');
     expect(canonicalize('#/import/')).toBe('#/add');
     expect(canonicalize('#/ai-guide')).toBe('#/add/advanced');
+    expect(canonicalize('#/welcome')).toBe('#/');
+    expect(canonicalize('#/study')).toBe('#/study/global/all');
+    expect(canonicalize('#/study/')).toBe('#/study/global/all');
+    expect(canonicalize('#subjects')).toBe('#/subjects');
+    expect(canonicalize('#/subjects/')).toBe('#/subjects');
+    expect(canonicalize('#/settings/appearance/')).toBe('#/settings/appearance');
+    expect(canonicalize('#/subjects?tab=1')).toBe('#/subjects');
     expect(canonicalize('#/settings/nope')).toBe('#/settings');
     expect(canonicalize('#/calendar')).toBe('#/progress');
     expect(canonicalize('#/insights')).toBe('#/progress/stats');
@@ -68,5 +75,28 @@ describe('routes', () => {
     expect(resolve('#/add').parent('#/notes')).toEqual({ href: '#/subjects', label: 'Subjects' });
     expect(resolve('#/add').parent(null)).toEqual({ href: '#/subjects', label: 'Subjects' });
     expect(resolve('#/add/advanced').parent('#/settings')).toEqual({ href: '#/add', label: 'Add cards' });
+    expect(resolve('#/intro').parent('#/settings')).toEqual({ href: '#/settings', label: 'Settings' });
+    expect(resolve('#/practice/quiz/analysis-1/all')).toMatchObject({ screen: 'practice', tab: null });
+  });
+
+  it('matches raw, percent-encoded, and double-encoded subject and lecture route params', () => {
+    const subjects = [
+      { id: 'analysis-1', name: 'Analysis 1' },
+      { id: 'anki-Semester%201%3A%3AAnalysis%201', name: 'Analysis 1 (Imported)' },
+    ];
+    expect(findByRouteParam(subjects, 'analysis-1')?.id).toBe('analysis-1');
+    expect(findByRouteParam(subjects, 'anki-Semester%201%3A%3AAnalysis%201')?.id).toBe(
+      'anki-Semester%201%3A%3AAnalysis%201',
+    );
+    // PracticePage / ChatPage encodeURIComponent(subjectId) on already-encoded Anki IDs
+    expect(
+      findByRouteParam(subjects, encodeURIComponent('anki-Semester%201%3A%3AAnalysis%201'))?.id,
+    ).toBe('anki-Semester%201%3A%3AAnalysis%201');
+    // Decoded segment in browser address bar
+    expect(findByRouteParam(subjects, 'anki-Semester 1::Analysis 1')?.id).toBe(
+      'anki-Semester%201%3A%3AAnalysis%201',
+    );
+    // Malformed percent sequence never throws
+    expect(findByRouteParam(subjects, '%E0%A4%A')).toBeUndefined();
   });
 });

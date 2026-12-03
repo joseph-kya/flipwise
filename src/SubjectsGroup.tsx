@@ -249,6 +249,16 @@ export function SubjectGroup({
                 <div className="accordion-inner">
                   {!only && (
                     <div className="subject-practice">
+                      <div className="subject-practice-head">
+                        <span className="subject-practice-kicker">Practice &amp; actions</span>
+                        <a
+                          className="subject-open-link"
+                          href={`#/subjects/${encodeURIComponent(s.id)}`}
+                        >
+                          Open subject
+                          <ChevronRight size={14} />
+                        </a>
+                      </div>
                       <PracticeEntries subjectId={s.id} />
                     </div>
                   )}
