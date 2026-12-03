@@ -273,13 +273,15 @@ function replayHistory(
   events: readonly ReviewEvent[],
   timeZone?: string,
 ): { states: Map<string, Card>; entries: ReplayEntry[] } {
-  const ordered = [...events].sort((a, b) => a.at.localeCompare(b.at));
+  const ordered = [...events]
+    .map((event, idx) => ({ event, ms: Date.parse(event.at), idx }))
+    .filter((item) => Number.isFinite(item.ms))
+    .sort((a, b) => a.ms - b.ms || a.idx - b.idx);
   const states = new Map<string, Card>();
   const entries: ReplayEntry[] = [];
 
-  for (const event of ordered) {
-    const at = new Date(event.at);
-    if (Number.isNaN(at.getTime())) continue;
+  for (const { event, ms } of ordered) {
+    const at = new Date(ms);
     const prev = states.get(event.cardId);
     const stateBefore = prev ? prev.state : State.New;
     const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);

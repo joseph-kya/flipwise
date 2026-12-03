@@ -13,11 +13,49 @@ export function engine(retention = .9, fuzz = true) {
   return cached;
 }
 export function schedule(card: Card | undefined, rating: Rating, at: Date, retention = .9, fuzz = true): Card {
-  return engine(retention, fuzz).next(card ?? createEmptyCard(at), at, grades[rating]).card;
+  const lastMs = card?.last_review instanceof Date ? +card.last_review : NaN;
+  const atMs = at instanceof Date ? +at : NaN;
+  const validAt = Number.isFinite(atMs) ? at : Number.isFinite(lastMs) ? new Date(lastMs) : new Date(0);
+  const safeAt = Number.isFinite(lastMs) && +validAt < lastMs ? new Date(lastMs) : validAt;
+  const safeRetention = Number.isFinite(retention) && retention > 0 && retention < 1 ? retention : .9;
+  const grade = grades[rating] ?? Grade.Good;
+  try {
+    return engine(safeRetention, fuzz).next(card ?? createEmptyCard(safeAt), safeAt, grade).card;
+  } catch {
+    return card ?? createEmptyCard(safeAt);
+  }
 }
+
+/**
+ * Returns events in non-decreasing timestamp order for replay without mutating or rewriting
+ * stored history. Fast-paths in O(n) with zero allocations when already monotonic and valid.
+ */
+function chronologicalEvents(events: readonly ReviewEvent[]): readonly ReviewEvent[] {
+  let prevMs = -Infinity;
+  let sorted = true;
+  for (let i = 0; i < events.length; i++) {
+    const ms = Date.parse(events[i].at);
+    if (!Number.isFinite(ms) || ms < prevMs) {
+      sorted = false;
+      break;
+    }
+    prevMs = ms;
+  }
+  if (sorted) return events;
+  const valid: Array<{ event: ReviewEvent; ms: number; idx: number }> = [];
+  for (let i = 0; i < events.length; i++) {
+    const ms = Date.parse(events[i].at);
+    if (Number.isFinite(ms)) valid.push({ event: events[i], ms, idx: i });
+  }
+  valid.sort((a, b) => a.ms - b.ms || a.idx - b.idx);
+  return valid.map((item) => item.event);
+}
+
 export function replay(events: readonly ReviewEvent[]): Map<string, Card> {
   const states = new Map<string, Card>();
-  for (const e of events) states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(e.at), e.retention ?? .9, e.fuzz ?? true));
+  for (const e of chronologicalEvents(events)) {
+    states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(e.at), e.retention ?? .9, e.fuzz ?? true));
+  }
   return states;
 }
 export function studyDay(at: Date): string {
@@ -60,14 +98,15 @@ function usageToday(events: readonly ReviewEvent[], at: Date) {
   const states = new Map<string, Card>(), seen = new Set<string>();
   const usage = { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>() };
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
-  for (const e of events) {
+  for (const e of chronologicalEvents(events)) {
     const prev = states.get(e.cardId);
-    if (studyDay(new Date(e.at)) === today) {
+    const atDate = new Date(e.at);
+    if (studyDay(atDate) === today) {
       if (!seen.has(e.cardId)) { usage.newTotal++; bump(usage.newBy, e.subjectId); bump(usage.newBy, `${e.subjectId}/${e.lessonId}`); }
       else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
     }
     seen.add(e.cardId);
-    states.set(e.cardId, schedule(prev, e.rating, new Date(e.at), e.retention ?? .9, e.fuzz ?? true));
+    states.set(e.cardId, schedule(prev, e.rating, atDate, e.retention ?? .9, e.fuzz ?? true));
   }
   return { states, usage };
 }
