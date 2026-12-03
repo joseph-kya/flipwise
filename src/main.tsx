@@ -1106,7 +1106,7 @@ export function App() {
             />
           </Suspense>
         ) : parts[0] === 'catchup' && storageReady ? (
-          <Suspense fallback={<div className="section-stack" />}>
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Catch up" /></div>}>
             <CatchupPage
               scope={{ subjectId: parts[1] || 'global', lessonId: parts[2] || 'all' }}
               subjects={subjects}
@@ -1128,11 +1128,11 @@ export function App() {
             </Suspense>
           </div>
         ) : parts[0] === 'ai-guide' ? (
-          <Suspense fallback={<div className="section-stack" />}>
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
             <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />
           </Suspense>
         ) : parts[0] === 'import' ? (
-          <Suspense fallback={<div className="section-stack" />}>
+          <Suspense fallback={<div className="section-stack"><PageHeader title="Import" /></div>}>
             <ImportPage
               existing={imported}
               events={log}
