@@ -2195,9 +2195,15 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .catchup-summary-head { position: relative; isolation: isolate; }
 .catchup-summary-head::before { left: 36px; top: -48px; }
 
-/* Header with a single trailing button stays one row on phones (button aligned to the title). */
-.page-head-split:has(> .btn) { flex-direction: row; align-items: flex-end; justify-content: space-between; }
-.page-head-split > .btn { flex-shrink: 0; margin-bottom: 2px; }
+/* Header with a plain trailing link (e.g. Subjects › Import) stays one row on phones;
+   filled pill buttons (e.g. Study options) sit below the title on narrow screens so long titles never wrap. */
+.page-head-split:has(> .btn-plain) { flex-direction: row; align-items: flex-end; justify-content: space-between; }
+.page-head-split > .btn { flex-shrink: 0; align-self: flex-start; }
+.page-head-split > .btn-plain { align-self: auto; margin-bottom: 2px; }
+@media (min-width: 640px) {
+  .page-head-split > .btn { align-self: center; }
+  .page-head-split > .btn-plain { align-self: auto; }
+}
 
 /* Dark & OLED black: crisp soft tinted fills over elevated surface, no top/edge stripes. */
 :root[data-theme="dark"] .rating-btn,
