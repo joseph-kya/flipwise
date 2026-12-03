@@ -114,6 +114,10 @@
 .practice-hero .ambient {
   z-index: -2;
 }
+/* Text stays in the left 82% of the surface, where the scrim holds 4.5:1 (scripts/gradient-contrast.cjs). */
+.practice-hero > :not(.ambient) {
+  max-width: calc(0.82 * (100% + 40px) - 20px);
+}
 :root[data-gradient='on'] .practice-hero {
   background: var(--g0);
   color: #fff;
@@ -336,6 +340,7 @@
 
 /* ---------- Reveal ---------- */
 .practice-reveal {
+  scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-radius: var(--radius-tile-lg, 20px);
   border-top: 3px solid var(--separator);
@@ -1024,4 +1029,8 @@
   height: 8px;
   border-radius: 50%;
   background: var(--sem-green-dot);
+}
+/* Test me: keep the rating buttons under the revealed answer in view too. */
+.practice-reveal.reveal-compare {
+  scroll-margin-bottom: calc(150px + env(safe-area-inset-bottom));
 }

@@ -16,10 +16,12 @@ const SCRIM = 0.7;
 const SCRIM_PX = 300;
 // [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx]
 const SURFACES = [
-  ['Practice headers 390', 358, 112, 0.045, 0.955, 0.14, 0.86, 900, 0.9, 0.24],
-  ['Practice headers 1280', 760, 112, 0.025, 0.85, 0.14, 0.86, 900, 0.9, 0.24],
   ['Today hero 390', 358, 148, 0.05, 0.62, 0.15, 0.85],
   ['Today hero 1280', 712, 116, 0.02, 0.21, 0.15, 0.85],
+  // Practice / chat / power-up heroes (src/quiz/practice.css): text kept in the left 82%; their
+  // extra 24% shade is left out here, so this checks the stricter, brighter case.
+  ['Practice headers 390', 358, 136, 0.045, 0.82, 0.12, 0.9, 900, 0.9],
+  ['Practice headers 1280', 760, 124, 0.025, 0.82, 0.12, 0.9, 900, 0.9],
   ['Notes hero 390', 358, 168, 0.05, 0.55, 0.4, 0.95],
   ['Notes hero 1280', 712, 130, 0.02, 0.2, 0.4, 0.95],
   ['Subject hero 390', 358, 148, 0.2, 0.76, 0.12, 0.52, 360],
@@ -73,7 +75,7 @@ function pixel(C, k, W, H, end, scrim, u, vv, t) {
 }
 
 let failed = false;
-for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim = SCRIM, shade = 0] of PLACES) {
+for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim = SCRIM] of PLACES) {
   const C = PAL[pal].map(hex);
   const W = Math.round(cssW * 0.5), H = Math.round(cssH * 0.5); // the shader's render size
   const end = Math.min(0.9, scrimPx / cssW);
@@ -82,7 +84,7 @@ for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim
     const crs = [];
     for (let y = Math.floor(y0 * H); y < y1 * H; y++) {
       for (let x = Math.floor(x0 * W); x < x1 * W; x++) {
-        const bg = pixel(C, k, W, H, end, scrim, (x + 0.5) / W, 1 - (y + 0.5) / H, t).map(v => v * (1 - shade));
+        const bg = pixel(C, k, W, H, end, scrim, (x + 0.5) / W, 1 - (y + 0.5) / H, t);
         const fg = bg.map((v) => 0.8 + 0.2 * v);
         crs.push((lum(fg) + 0.05) / (lum(bg) + 0.05));
       }

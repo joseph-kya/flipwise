@@ -169,7 +169,13 @@ export function ChatPage({
               ? `#/notes/${routeScope.courseSlug}/${routeScope.noteSlug}`
               : '#/practice/search'
         }
-        backLabel={routeScope.kind === 'subject' ? 'Course' : routeScope.kind === 'note' ? 'Notes' : 'Search'}
+        backLabel={
+          routeScope.kind === 'subject'
+            ? (subjects.find((s) => s.id === routeScope.subjectId)?.name ?? 'Subjects')
+            : routeScope.kind === 'note'
+              ? 'Notes'
+              : 'Search'
+        }
         subtitle={ready ? undefined : 'Answers come from your own material, with links back to it.'}
       >
         {ready && (
@@ -302,7 +308,7 @@ export function ChatPage({
                 <textarea
                   ref={input}
                   aria-label="Ask a question"
-                  placeholder={page ? 'Ask about this section…' : `Ask about ${label}…`}
+                  placeholder={page ? 'Ask about this section…' : 'Ask a question…'}
                   rows={1}
                   value={question}
                   maxLength={700}

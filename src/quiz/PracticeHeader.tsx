@@ -101,6 +101,8 @@ export function AnswerReveal({
           duration: 150,
           easing: 'ease-out',
         });
+    // On a phone the answer lands below the options: bring it into view (scroll-margin clears the tab bar).
+    el.scrollIntoView?.({ block: 'nearest', behavior: full ? 'smooth' : 'auto' });
     return () => animation.cancel();
   }, []);
   return (
