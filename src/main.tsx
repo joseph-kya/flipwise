@@ -890,7 +890,7 @@ export function App() {
         )}
         <main
         id="main"
-        className={`main${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
+        className={`main${showTabBar ? ' main-above-tabbar' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
@@ -1165,7 +1165,7 @@ export function App() {
             <PageHeader
               backHref="#/settings"
               backLabel="Settings"
-              title={parts[0] === 'intro' ? 'Intro walkthrough' : 'How Flipwise works'}
+              title="Intro walkthrough"
             />
             <Suspense fallback={<div className="section-stack" />}>
               <HowItWorksPage />
@@ -1232,12 +1232,6 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
-
-      {showTabBar && (
-        <footer className={`app-footer${showTabBar ? ' app-footer-above-tabbar' : ''}`}>
-          {accountSnapshot?.phase === 'signedIn' ? 'Saved on this device and synced to your account' : 'Saved locally on this device'}
-        </footer>
-      )}
 
       {showTabBar && (
         <nav className="tabbar" aria-label="Tab navigation">

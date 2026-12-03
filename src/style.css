@@ -362,6 +362,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   padding: calc(var(--spacing-5) + env(safe-area-inset-top)) var(--page-pad) var(--spacing-6);
 }
 .main-has-mobile-bar { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+/* Clear the fixed tab bar (it hides from 768px, where the .main padding below wins). */
+.main-above-tabbar { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 
 .back-link {
   display: inline-flex; align-items: center; gap: var(--spacing-1);
@@ -1060,13 +1062,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 }
 .segmented-btn[aria-checked="true"] { color: var(--label); font-weight: 600; }
 
-.app-footer {
-  max-width: var(--container-max); width: 100%; margin: 0 auto;
-  padding: 0 var(--page-pad) var(--spacing-6);
-  font-size: var(--text-xs); color: var(--label-secondary);
-}
-.app-footer-above-tabbar { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-
 /* Keyframes (transform & opacity only) */
 @keyframes screen-enter { from { opacity: 0; transform: translate3d(0, 6px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes card-enter { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
@@ -1119,7 +1114,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   .topbar { display: block; }
   .tabbar { display: none; }
   .main { padding: var(--spacing-6) var(--page-pad) var(--spacing-8); }
-  .app-footer, .app-footer-above-tabbar { padding: 0 var(--page-pad) var(--spacing-8); }
   .study-card { padding: var(--spacing-8); }
   .preview-card { padding: var(--spacing-5); }
   .cal-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }

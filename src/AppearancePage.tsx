@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { Card } from 'ts-fsrs';
-import { guideUrl } from 'virtual:deck-maker-assets';
 import { DataSettings } from './anki/DataSettings';
 import { Ambient } from './gradient/Ambient';
 import { AccountSection } from './sync/AccountSection';
@@ -412,19 +411,8 @@ export function AppearancePage({
             title="Replay intro"
             subtitle="Spaced repetition, ratings and courses"
           />
-          <NavRow
-            href="#/how-it-works"
-            title="How Flipwise works"
-            subtitle="Animated walkthrough of the study loop"
-          />
           <Row title="Version" value="0.1.0" />
           <Row title="Storage" value={account?.snapshot.phase === 'signedIn' ? 'On this device + synced' : 'Saved on this device'} />
-          <NavRow
-            href={guideUrl}
-            title="Deck maker guide"
-            subtitle="Documentation for creating decks from notes"
-            external
-          />
         </Group>
       </section>
     </div>
