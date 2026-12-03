@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
@@ -47,6 +47,66 @@ export function extractMath(text: string): { text: string; math: MathPart[] } {
   return { text: replaced, math };
 }
 
+/**
+ * A formula that is wider than its line scrolls sideways in its own box, with a fade on the side
+ * that has more, so it is never clipped silently. Inline math stays inline (KaTeX breaks it
+ * between terms); only one that still can't fit becomes such a box.
+ */
+function ScrollBox({ html, display }: { html: string; display: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setEdges((old) => (old.left === left && old.right === right ? old : { left, right }));
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [html]);
+  const overflowing = edges.left || edges.right;
+  return (
+    <span
+      ref={ref}
+      className={`rt-math-scroll${display ? ' rt-math-display' : ''}`}
+      data-more-left={edges.left || undefined}
+      data-more-right={edges.right || undefined}
+      tabIndex={overflowing ? 0 : undefined}
+      aria-label={overflowing ? 'Formula, scroll sideways to see all of it' : undefined}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+function Formula({ tex, display }: { tex: string; display: boolean }) {
+  const html = mathHtml(tex, display);
+  const ref = useRef<HTMLSpanElement>(null);
+  const [tooWide, setTooWide] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const line = el?.parentElement;
+    if (display || !el || !line) return;
+    // Wider than its paragraph even after KaTeX's own line breaks: give it a scroll box.
+    const check = () => {
+      const width = line.clientWidth;
+      if (width > 0 && el.getBoundingClientRect().width > width + 1) setTooWide(true);
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, [html, display]);
+  if (display || tooWide) return <ScrollBox html={html} display={display} />;
+  return <span ref={ref} className="rt-math" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 const INLINE = new RegExp(
   `(${OPEN}\\d+${CLOSE}|\\*\\*[^*]+\\*\\*|__[^_]+__|\`[^\`]+\`|\\[\\d+(?:\\s*,\\s*\\d+)*\\]|(?<![\\w*])\\*(?![\\s*])[^*\\n]+?\\*(?!\\w))`,
   'g',
@@ -62,11 +122,7 @@ function inline(text: string, math: MathPart[], cite?: Cite, key = ''): ReactNod
     if (placeholder) {
       const item = math[Number(placeholder[1])];
       return (
-        <span
-          key={k}
-          className={item.display ? 'rt-math rt-math-display' : 'rt-math'}
-          dangerouslySetInnerHTML={{ __html: mathHtml(item.tex, item.display) }}
-        />
+        <Formula key={k} tex={item.tex} display={item.display} />
       );
     }
     if ((part.startsWith('**') && part.endsWith('**')) || (part.startsWith('__') && part.endsWith('__')))
@@ -131,7 +187,7 @@ function blocks(text: string, math: MathPart[], cite?: Cite): ReactNode[] {
       if (paragraph.length === 1 && DISPLAY_ONLY.test(paragraph[0])) {
         const n = Number(paragraph[0].trim().slice(1, -1));
         out.push(
-          <div key={key} className="rt-math rt-math-display" dangerouslySetInnerHTML={{ __html: mathHtml(math[n].tex, true) }} />,
+          <Formula key={key} tex={math[n].tex} display />,
         );
         continue;
       }

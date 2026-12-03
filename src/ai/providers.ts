@@ -130,7 +130,7 @@ export async function cachedModels(
  */
 const preferences: Record<Provider, Record<Feature, string[]>> = {
   gemini: {
-    chat: ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-4-hydrogen'],
+    chat: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen'],
     quiz: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
     test: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'],
   },
@@ -316,10 +316,14 @@ export function parseJson(text: string): unknown {
  * Models that reject either are remembered and asked again without it.
  */
 const noThinking = new Set<string>();
+/** Listed models that answer 404 / "not available" for this key (e.g. paid-only): skipped this session. */
+const unavailableModels = new Set<string>();
 function thinkingConfig(model: string) {
   if (noThinking.has(model)) return undefined;
   const version = Number(/gemini-(\d+(?:\.\d+)?)/.exec(model)?.[1] ?? NaN);
-  if (version >= 3) return { thinkingLevel: 'low' };
+  // Flash-Lite's lowest level is "minimal"; 3.8 Flash rejects "minimal", so the rest get "low"
+  // (docs/ai-research.md §1).
+  if (version >= 3) return { thinkingLevel: /flash-lite/.test(model) ? 'minimal' : 'low' };
   if (version >= 2.5 && /flash/.test(model)) return { thinkingBudget: 0 };
   return undefined;
 }
@@ -472,6 +476,7 @@ async function run(
   let attempts = 0;
   for (const model of chain) {
     if (attempts >= 3) break;
+    if (unavailableModels.has(model.id)) continue;
     const current = await usage(provider, model.id);
     const shared =
       provider === 'openrouter' ? await usage(provider, 'all') : undefined;
@@ -520,12 +525,26 @@ async function run(
         earliest = new Date(Math.min(+earliest, until));
         continue;
       }
-      if (response.status === 401 || response.status === 403)
-        throw new AiError(
-          'key',
-          `${name} rejected your key. Reconnect it in Settings → AI.`,
-        );
       if (!response.ok) {
+        const detail = await response.clone().text().catch(() => '');
+        if (
+          response.status === 401 ||
+          /API_KEY_INVALID|API key not valid|invalid api key|No auth credentials/i.test(detail)
+        )
+          throw new AiError(
+            'key',
+            `${name} rejected your key. Reconnect it in Settings → AI.`,
+          );
+        // This model isn't usable with this key: try the next one without spending an attempt.
+        if (
+          response.status === 404 ||
+          response.status === 403 ||
+          /NOT_FOUND|not found|not supported|not available/i.test(detail)
+        ) {
+          unavailableModels.add(model.id);
+          attempts--;
+          continue;
+        }
         hadError = true;
         continue;
       }

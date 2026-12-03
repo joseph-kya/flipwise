@@ -6,9 +6,12 @@
  *   node scripts/capture-ai-overhaul.cjs [--url http://127.0.0.1:4411/] [--out artifacts/ai-overhaul]
  *
  * Captures, at 390×844 and 1280×900:
- *   chat-<w>.png      a streamed chat answer with inline + display math, a citation chip and a
- *                     long message (wrapping text, a long formula scrolling inside the bubble)
- *   testme-<w>.png    Test me after "Check my answer": AI verdict + feedback before rating
+ *   chat-top-<w>.png      the header on the gradient (back pill, title, scope, intro line)
+ *   chat-<w>.png          scrolled to the end: the citation chip clear of the composer
+ *   chat-formula-<w>.png  the long display formula, scrolled a little, fade edges visible
+ *   chat-full-<w>.png     the whole conversation (wrapping text, inline and display math)
+ *   testme-<w>.png    Test me after "Check my answer": question, card answer and AI feedback,
+ *                     all with rendered math, before rating
  *   testme-error-<w>.png  the same with the AI call failing (clear error, no skip)
  *
  * Seeds a small Analysis deck and AI settings straight into IndexedDB, marks onboarding done,
@@ -132,6 +135,14 @@ async function seed(page) {
   }, { subject });
 }
 
+/** Waits for the practice gradient to be fully in (white header text switches on after the fade). */
+async function settle(page) {
+  await page
+    .waitForFunction(() => document.documentElement.dataset.practiceBg === 'on', null, { timeout: 4000 })
+    .catch(() => console.warn('  (gradient backdrop not on: Gradients may be off in this profile)'));
+  await page.waitForTimeout(400);
+}
+
 async function shoot(browser, width, height) {
   const tag = width;
   {
@@ -145,8 +156,22 @@ async function shoot(browser, width, height) {
     await box.fill('what is analysis even about?');
     await box.press('Enter');
     await page.locator('.chat-answer-foot').first().waitFor({ timeout: 15000 });
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(OUT, `chat-${tag}.png`), fullPage: true });
+    await settle(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, `chat-top-${tag}.png`) });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, `chat-${tag}.png`) });
+    const formula = page.locator('.chat-reply .rt-math-scroll').last();
+    await formula.evaluate((el) => {
+      el.scrollLeft = 60;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await formula.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    await page.locator('.chat-answer').last().screenshot({ path: path.join(OUT, `chat-formula-${tag}.png`) });
+    await page.screenshot({ path: path.join(OUT, `chat-full-${tag}.png`), fullPage: true });
     await context.close();
   }
   for (const failGrade of [false, true]) {
@@ -160,7 +185,7 @@ async function shoot(browser, width, height) {
     await field.fill('The terms get close to L eventually.');
     await page.getByRole('button', { name: /Check my answer/ }).click();
     await page.locator(failGrade ? '.ai-feedback.is-error' : '.ai-feedback.is-partial').waitFor({ timeout: 15000 });
-    await page.waitForTimeout(300);
+    await settle(page);
     await page.screenshot({
       path: path.join(OUT, `testme${failGrade ? '-error' : ''}-${tag}.png`),
       fullPage: true,

@@ -300,7 +300,7 @@ function PracticeRound({
                 <RichInline text={question.stem} />
               </p>
             ) : (
-              <CardContent card={card} side="front" media={media} />
+              <CardContent card={card} side="front" media={media} math />
             )}
           </article>
           {mode === 'quiz' && question ? (
@@ -341,7 +341,7 @@ function PracticeRound({
                 <AnswerReveal status className={correct ? 'is-correct' : 'is-wrong'}>
                   <h2 className="reveal-title">{correct ? 'Correct' : 'Not quite'}</h2>
                   <div className="reveal-answer">
-                    <CardContent card={card} side="back" media={media} />
+                    <CardContent card={card} side="back" media={media} math />
                   </div>
                   <div className="practice-answer-actions">
                     {!correct && (
@@ -400,7 +400,7 @@ function PracticeRound({
                   <AnswerReveal className="reveal-compare">
                     <h2 className="reveal-label">Card answer</h2>
                     <div className="reveal-answer">
-                      <CardContent card={card} side="back" media={media} />
+                      <CardContent card={card} side="back" media={media} math />
                     </div>
                     <p className="row-sub">
                       {feedback?.status === 'done' ? 'Rate it, then the next card comes up.' : 'How well did your answer match?'}

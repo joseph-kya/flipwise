@@ -5,11 +5,15 @@ export interface AiSettings {
   embeddings?: boolean;
   provider: Provider;
   models: Partial<Record<Feature, string>>;
+  /** One-time fixes already applied to these settings. */
+  migrated?: string[];
 }
 export const defaultSettings: AiSettings = {
   enabled: false,
   provider: 'gemini',
   models: {},
+  // New settings start migrated, so a Lite pick made on a fresh install is never reset.
+  migrated: ['lite-to-automatic'],
 };
 /** Separate device-only database. Never enters deck, settings-sync or review payloads. */
 export async function database(): Promise<IDBDatabase> {
@@ -55,7 +59,20 @@ export const getKey = (provider: Provider) =>
   readLocal<string>(`key:${provider}`);
 export const setKey = (provider: Provider, key?: string) =>
   writeLocal(`key:${provider}`, key);
-export const getAiSettings = async () => ({
-  ...defaultSettings,
-  ...(await readLocal<AiSettings>('settings')),
-});
+/**
+ * Lite used to be the automatic pick, and a Lite id could end up saved without the student ever
+ * choosing it. Once, reset a saved Flash-Lite choice to Automatic; a Lite pick made after this
+ * migration is respected.
+ */
+const liteReset = 'lite-to-automatic';
+export async function getAiSettings(): Promise<AiSettings> {
+  const stored = await readLocal<AiSettings>('settings');
+  const settings: AiSettings = { ...defaultSettings, ...stored };
+  if (!stored || stored.migrated?.includes(liteReset)) return settings;
+  const models = Object.fromEntries(
+    Object.entries(settings.models ?? {}).filter(([, id]) => !/flash-lite/.test(id ?? '')),
+  ) as AiSettings['models'];
+  const migrated = { ...settings, models, migrated: [...(stored.migrated ?? []), liteReset] };
+  await writeLocal('settings', migrated);
+  return migrated;
+}

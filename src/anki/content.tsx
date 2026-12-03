@@ -4,6 +4,7 @@ import renderMathInElement from "katex/contrib/auto-render";
 import "katex/dist/katex.min.css";
 import type { DemoCard } from "../demoSubjects";
 import { Markdown } from "../markdown";
+import { RichText } from "../ai/RichText";
 import { parseVaultSource, resolveCardSource, useNotesIndex, useOpenNote } from "../notes/sourceLink";
 export const MATH_DELIMITERS = [
   { left: "$$", right: "$$", display: true },
@@ -156,10 +157,13 @@ export function CardContent({
   card,
   side,
   media = {},
+  math = false,
 }: {
   card: DemoCard;
   side: "front" | "back";
   media?: Record<string, string>;
+  /** Render $…$ / \(…\) in Markdown cards with KaTeX (practice screens). Tables keep Markdown. */
+  math?: boolean;
 }) {
   const text = card[side];
   const html = useMemo(
@@ -191,6 +195,8 @@ export function CardContent({
           className="anki-content"
           dangerouslySetInnerHTML={{ __html: html }}
         />
+      ) : math && hasMath(text) && !/^\s*\|?\s*:?-{3,}/m.test(text) ? (
+        <RichText className="card-rich" text={text} />
       ) : (
         <Markdown text={text} />
       )}

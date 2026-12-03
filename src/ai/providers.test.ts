@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AiError, availableModels, generate, modelChain, nextReset, streamReply, usage } from './providers';
-import { setKey, writeLocal } from './storage';
+import { getAiSettings, readLocal, setKey, writeLocal } from './storage';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -188,7 +188,12 @@ it('names the failure: rejected key, unreachable network, no setup', async () =>
     vi
       .fn()
       .mockImplementationOnce(geminiList(['gemini-3.8-flash']))
-      .mockResolvedValueOnce(Response.json({}, { status: 403 })),
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } },
+          { status: 400 },
+        ),
+      ),
   );
   await expect(generate('chat', 'hi')).rejects.toMatchObject({ kind: 'key' });
 
@@ -233,4 +238,37 @@ it('falls through models that are already out for today', async () => {
     .mockResolvedValueOnce(Response.json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }));
   vi.stubGlobal('fetch', fetch);
   expect((await generate('chat', 'hi')).model).toBe('gemini-2.9-flash-lite');
+});
+
+it('skips a preferred model that 404s and answers with the next one', async () => {
+  await useGemini();
+  const ok = () => Response.json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] });
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(geminiList(['gemini-5.1-flash', 'gemini-5.0-flash', 'gemini-4.9-flash', 'gemini-4.8-flash-lite']))
+    .mockResolvedValueOnce(Response.json({ error: { status: 'NOT_FOUND' } }, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ error: { message: 'model not available on free tier' } }, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ error: { status: 'NOT_FOUND' } }, { status: 404 }))
+    .mockImplementationOnce(ok)
+    .mockImplementationOnce(ok);
+  vi.stubGlobal('fetch', fetch);
+  // Three unusable models don't use up the three attempts.
+  expect((await generate('chat', 'hi')).model).toBe('gemini-4.8-flash-lite');
+  // And they are not asked again this session.
+  expect((await generate('chat', 'again')).model).toBe('gemini-4.8-flash-lite');
+  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(JSON.parse(fetch.mock.calls[4][1].body).generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'minimal' });
+});
+
+it('resets a saved Flash-Lite choice to Automatic once, then respects new choices', async () => {
+  await writeLocal('settings', {
+    enabled: true,
+    provider: 'gemini',
+    models: { chat: 'gemini-3.5-flash-lite', quiz: 'gemini-3.1-flash-lite', test: 'gemini-4-hydrogen' },
+  });
+  expect((await getAiSettings()).models).toEqual({ test: 'gemini-4-hydrogen' });
+  const saved = await readLocal<{ migrated: string[] }>('settings');
+  expect(saved?.migrated).toContain('lite-to-automatic');
+  await writeLocal('settings', { ...saved, models: { chat: 'gemini-3.5-flash-lite' } });
+  expect((await getAiSettings()).models).toEqual({ chat: 'gemini-3.5-flash-lite' });
 });
