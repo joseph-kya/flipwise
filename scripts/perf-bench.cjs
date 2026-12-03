@@ -354,10 +354,12 @@ async function clickText(page, text) {
     const goSubjects = async () => {
       await page.goto(`${U}#/subjects`);
       await page.waitForTimeout(500);
-      const subj = page.getByText('Analysis 1', { exact: true }).first();
-      if (await subj.isVisible().catch(() => false)) {
-        await subj.click();
-        await page.waitForTimeout(700);
+      const trigger = page.locator('button.subject-trigger', { hasText: 'Analysis 1' }).first();
+      if (await trigger.isVisible().catch(() => false)) {
+        if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+          await trigger.click();
+          await page.waitForTimeout(700);
+        }
       } else {
         await page.goto(`${U}#/subjects/anki-Semester%201%3A%3AAnalysis%201`);
         await page.waitForTimeout(700);
