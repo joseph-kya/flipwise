@@ -72,12 +72,41 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
-.chat-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-reply a { text-decoration: underline; }
+.chat-reply {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-reply a {
+  text-decoration: underline;
+}
 .practice .ratings-bar {
   position: static;
   padding: 0;
   background: transparent;
   border: 0;
   animation: none;
+}
+.practice p a,
+.practice li a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.practice .power-up-toggle {
+  justify-content: space-between;
+}
+.power-up-provider {
+  display: grid;
+  gap: 8px;
+}
+.power-up-provider ol {
+  margin: 0;
+  padding-inline-start: 1.4em;
+  list-style: decimal;
+}
+.power-up-provider li + li {
+  margin-block-start: 6px;
+}
+.practice-options .btn.practice-correct {
+  color: var(--accent);
+  opacity: 1;
 }

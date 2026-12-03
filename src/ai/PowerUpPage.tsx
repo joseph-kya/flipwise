@@ -84,7 +84,7 @@ export function PowerUpPage() {
         </div>
       </Group>
       <Group>
-        <div className="group-row">
+        <div className="group-row power-up-toggle">
           <span>AI power-up</span>
           <Switch
             checked={settings.enabled}
@@ -98,7 +98,7 @@ export function PowerUpPage() {
         products. Your keys stay on this device. Requests send selected cards,
         notes and your answers to the chosen provider.
       </p>
-      <section>
+      <section className="power-up-provider">
         <h2>Gemini</h2>
         {gemini ? (
           <Group>
@@ -167,7 +167,7 @@ export function PowerUpPage() {
           </Group>
         )}
       </section>
-      <section>
+      <section className="power-up-provider">
         <h2>OpenRouter</h2>
         <Group>
           <div className="practice-content">
@@ -211,6 +211,7 @@ export function PowerUpPage() {
       <label>
         Provider
         <select
+          aria-label="Provider"
           value={settings.provider}
           onChange={(e) =>
             void save({

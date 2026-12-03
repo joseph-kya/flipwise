@@ -12,7 +12,15 @@ vi.mock('../search/documents', () => ({
   cardDocuments: () => [
     { id: '1', href: '#/card', title: 'First', text: 'Answer', kind: 'card' },
   ],
-  noteDocuments: async () => [],
+  noteDocuments: async () => [
+    {
+      id: 'note:1',
+      href: '#/notes/subject/lecture',
+      title: 'Lecture notes',
+      text: 'First principle',
+      kind: 'note',
+    },
+  ],
 }));
 const subjects = [
   {
@@ -82,9 +90,20 @@ it('test me reveals before normal rating event is appended', async () => {
   await act(async () => root.unmount());
   host.remove();
 });
-it('renders search input without a key', async () => {
+it('links matched cards and notes using keyword search without a key', async () => {
   const { host, root } = await mount('search');
-  expect(host.querySelector('input')).not.toBeNull();
+  const input = host.querySelector('input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(input, 'first');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const resultLinks = Array.from(host.querySelectorAll('.group-row[href]')).map(
+    (link) => link.getAttribute('href'),
+  );
+  expect(resultLinks).toEqual(['#/card', '#/notes/subject/lecture']);
   await act(async () => root.unmount());
   host.remove();
 });
