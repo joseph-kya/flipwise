@@ -178,7 +178,7 @@ export function ImportPage({
               className="group hero-surface ai-entry-hero"
               onClick={onOpenAiImport}
             >
-              <Ambient scrim={0.7} scrimPx={420} />
+              <Ambient scrim={0.78} scrimPx={540} />
               <span className="ai-entry-badge" aria-hidden="true">
                 <SparklesIcon size={20} />
               </span>

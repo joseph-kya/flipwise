@@ -2139,6 +2139,9 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   transition: opacity 150ms ease;
 }
 .xp-rate-choice:not(.is-picked) { opacity: 0.72; }
+.xp-rate-choice.is-picked .xp-rate-btn-compact {
+  box-shadow: 0 0 0 2px currentColor;
+}
 .xp-rate-btn-compact {
   width: 100%; min-height: 44px; padding: 0 4px;
   flex-direction: row; font-size: var(--text-xs); font-weight: 700;
@@ -2360,7 +2363,8 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 
 /* Header with a plain trailing link (e.g. Subjects › Import) stays one row on phones;
    filled pill buttons (e.g. Study options) sit below the title on narrow screens so long titles never wrap. */
-.page-head-split:has(> .btn-plain) { flex-direction: row; align-items: flex-end; justify-content: space-between; }
+.page-head-split:has(> .btn-plain),
+.page-head-split:has(> .subjects-head-actions) { flex-direction: row; align-items: flex-end; justify-content: space-between; }
 .page-head-split > .btn { flex-shrink: 0; align-self: flex-start; }
 .page-head-split > .btn-plain { align-self: auto; margin-bottom: 2px; }
 @media (min-width: 640px) {
@@ -2698,13 +2702,14 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .subjects-head-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--spacing-2);
+  gap: 4px;
   flex-shrink: 0;
 }
 .subjects-ai-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding-inline: 12px;
 }
 
 .ai-entry-hero {

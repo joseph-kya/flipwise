@@ -39,6 +39,7 @@
 
 .ambient {
   position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  border-radius: inherit;
   /* Static CSS mesh: the look while the shader chunk loads, and the fallback without WebGL. */
   background:
     linear-gradient(color-mix(in srgb, var(--g-deep) var(--g-pullback), transparent) 0 0),
@@ -59,7 +60,7 @@
     var(--g0);
 }
 .ambient::after {
-  content: ''; position: absolute; inset: 0; z-index: 2;
+  content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit;
   background-image: var(--grain); background-size: var(--grain-size);
   mix-blend-mode: overlay; opacity: var(--grain-opacity);
 }
@@ -72,6 +73,7 @@
 }
 .ambient-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  border-radius: inherit;
   opacity: 0; transition: opacity 600ms var(--ease-out);
 }
 .ambient-canvas.is-ready { opacity: 1; }
@@ -106,6 +108,7 @@
   /* No border: a transparent one let the deep base colour show as a dark 1px ring.
      The edge is a faint inner highlight drawn above the gradient (see ::after below). */
   background: var(--g0); border: 0; color: #fff;
+  overflow: hidden;
   box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--g0) 55%, transparent);
   user-select: none; -webkit-user-select: none;
 }
@@ -357,7 +360,7 @@
 .caught-up { position: relative; isolation: isolate; --ambient-h: 120px; }
 :root[data-gradient="on"] .complete-head::before { display: none; }
 :root[data-gradient="on"] .complete-sheet .sheet-handle,
-:root[data-gradient="on"] .ui-sheet .sheet-handle { background: rgba(255, 255, 255, .55); }
+:root[data-gradient="on"] .ui-sheet[data-band="on"] .sheet-handle { background: rgba(255, 255, 255, .55); }
 
 /* 5 · App background (optional, off by default): one fixed CSS layer for the whole app, no
    WebGL. The same palette, toned well down so text on the page stays readable. Only the

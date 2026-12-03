@@ -274,7 +274,7 @@ function RatingsVisual({ active, motion }: { active: boolean; motion: Motion }) 
 // ---------------------------------------------------------------------------
 // Panel 3: Courses & lectures — 9 card chips self-sort into 3 course columns.
 
-const DEFAULT_COURSES = ['Biology', 'Economics', 'Programming'] as const;
+const DEFAULT_COURSES = ['Biology', 'Economics', 'Physics'] as const;
 const COURSE_HUES = ['var(--hue-analysis)', 'var(--hue-robotics)', 'var(--hue-physics)'] as const;
 
 // Scatter offsets (in px / deg) from each chip's final column slot back to a loose central pile.
@@ -299,7 +299,7 @@ const CHIP_SCATTER: ReadonlyArray<ReadonlyArray<{ x: number; y: number; r: numbe
 const LECTURE_LABELS = [
   ['L01 Cells', 'L02 ATP', 'L03 DNA'],
   ['L01 Supply', 'L02 Demand', 'L03 Prices'],
-  ['L01 Loops', 'L02 Trees', 'L03 Graphs'],
+  ['L01 Motion', 'L02 Forces', 'L03 Optics'],
 ] as const;
 
 function CoursesVisual({ courseNames }: { courseNames: readonly string[] }) {
@@ -533,7 +533,7 @@ export function Explainer({
     >
       {/* Shared persistent gradient stage behind all 3 panels (single WebGL surface, never remounts) */}
       <div className="group hero-surface xp-stage">
-        <Ambient scrim={0.7} scrimPx={460} />
+        <Ambient scrim={0.82} scrimPx={520} />
         <div
           className="xp-viewport"
           onPointerDown={down}

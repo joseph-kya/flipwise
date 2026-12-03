@@ -1379,6 +1379,7 @@ export function Sheet({
       <section
         ref={sheetRef}
         className={`ui-sheet${wide ? ' ui-sheet-wide' : ''}${exiting ? ' is-exiting' : ''}`}
+        data-band={band ? 'on' : 'off'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

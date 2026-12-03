@@ -176,7 +176,7 @@ export function SubjectGroup({
   if (subjects.length === 0) {
     return (
       <section className="group hero-surface empty-decks-hero" aria-label="No courses yet">
-        <Ambient scrim={0.7} scrimPx={420} />
+        <Ambient scrim={0.78} scrimPx={520} />
         <div className="empty-decks-body">
           <span className="empty-decks-badge" aria-hidden="true">
             <SparklesIcon size={20} />

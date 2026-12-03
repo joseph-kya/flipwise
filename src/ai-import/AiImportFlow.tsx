@@ -323,7 +323,7 @@ export function AiImportFlow({
     <div className="section-stack ai-import-flow">
       {/* Gradient hero box with animated 3-step explainer */}
       <section className="group hero-surface ai-import-hero" aria-label="How AI import works">
-        <Ambient scrim={0.7} scrimPx={460} />
+        <Ambient scrim={0.82} scrimPx={800} />
         <div className="ai-hero-head">
           <span className="ai-hero-badge" aria-hidden="true">
             <SparklesIcon size={18} />
