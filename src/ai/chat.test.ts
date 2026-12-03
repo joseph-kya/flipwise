@@ -48,3 +48,32 @@ it('creates an editable single-card draft for the existing import flow', () => {
     'Both are true.',
   );
 });
+
+it('pins the asked-about page first and falls back to a narrow scope', async () => {
+  vi.mocked(generate).mockClear();
+  vi.mocked(generate).mockResolvedValue({
+    text: 'From the page [1].',
+    provider: 'gemini',
+    model: 'test',
+    used: 1,
+  });
+  const page = {
+    id: 'page',
+    href: '#/notes/logic/basics',
+    title: 'Boolean operators',
+    text: 'AND is true when both inputs are true.',
+    kind: 'note' as const,
+  };
+  const card = {
+    id: 'c',
+    href: '#/practice/card/c',
+    title: 'Negation',
+    text: 'Flips the truth value.',
+    kind: 'card' as const,
+  };
+  const pinned = await askCards('Explain this simply', [card], [], { pinned: page });
+  expect(pinned?.sources[0]).toBe(page);
+  const narrow = await askCards('Summarise it', [card], [], { narrow: true });
+  expect(narrow?.sources).toEqual([card]);
+  await expect(askCards('Summarise it', [card])).resolves.toBeNull();
+});

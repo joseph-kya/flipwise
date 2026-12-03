@@ -68,9 +68,13 @@ it('quiz reveals a miss and offers study without scheduling', async () => {
   const { host, root, append } = await mount('quiz');
   await click(host, 'Other');
   expect(host.textContent).toContain('Not quite');
-  expect(host.querySelector('.practice-wrong')?.textContent).toContain(
-    '✕ Incorrect',
-  );
+  const wrong = host.querySelector('.practice-wrong')!;
+  // Not colour alone: the tapped wrong option gets a cross icon and the word "Incorrect".
+  expect(wrong.getAttribute('aria-pressed')).toBe('true');
+  expect(wrong.querySelector('.option-key svg')).not.toBeNull();
+  expect(wrong.textContent).toContain('Incorrect');
+  expect(host.querySelector('.practice-correct .option-key svg')).not.toBeNull();
+  expect(host.querySelectorAll('.practice-option:disabled')).toHaveLength(2);
   expect(host.querySelector('.practice-wrong')?.textContent).toContain('Other');
   expect(host.querySelector('.practice-correct')?.textContent).toContain(
     'Answer',
@@ -123,6 +127,29 @@ it('marks a correct tap without marking another choice incorrect', async () => {
   ).not.toBeNull();
   expect(host.querySelector('.practice-wrong')).toBeNull();
   expect(append).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it('counts the score and offers another round at the end of a quiz', async () => {
+  const { host, root } = await mount('quiz');
+  await click(host, 'Answer');
+  await click(host, 'Next question');
+  await click(host, 'Answer');
+  await click(host, 'See result');
+  expect(host.textContent).toContain('Round complete');
+  expect(host.textContent).toMatch(/You got [12] of 2 right/);
+  await click(host, 'Quiz again');
+  expect(host.textContent).toContain('Question 1 of 2');
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+it('softly points to the power-up without blocking the no-key quiz', async () => {
+  const { host, root } = await mount('quiz');
+  const hint = host.querySelector<HTMLAnchorElement>('.practice-locked');
+  expect(hint?.getAttribute('href')).toBe('#/settings/ai');
+  expect(host.querySelectorAll('.practice-option')).toHaveLength(2);
   await act(async () => root.unmount());
   host.remove();
 });

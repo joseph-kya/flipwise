@@ -48,6 +48,10 @@ export async function askCards(
   question: string,
   documents: readonly SearchDocument[],
   history: readonly { question: string; answer: string }[] = [],
+  {
+    pinned,
+    narrow = false,
+  }: { pinned?: SearchDocument; narrow?: boolean } = {},
 ) {
   const semantic = await semanticSearch(documents, question).catch(() => []);
   const keyword = retrieveSources(documents, question);
@@ -56,9 +60,19 @@ export async function askCards(
     keyword.length || !recent
       ? keyword
       : retrieveSources(documents, recent.question);
+  // A narrow scope (one lecture or page) with no word overlap still has an obvious context.
+  const fallback =
+    narrow && !semantic.length && !grounded.length
+      ? documents.slice(0, 5)
+      : [];
   const sources = [
     ...new Map(
-      [...semantic.map((result) => result.document), ...grounded].map(
+      [
+        ...(pinned ? [pinned] : []),
+        ...semantic.map((result) => result.document),
+        ...grounded,
+        ...fallback,
+      ].map(
         (source) => [source.href, source],
       ),
     ).values(),

@@ -25,6 +25,7 @@ import {
 } from '../studyOptions';
 import { Button, DatePicker, Group, Sheet, Slider, SubjectTile, Switch, subjectColor } from '../ui';
 import { ForecastPanel } from './ForecastPanel';
+import { PracticeEntries } from '../ai/AskEntry';
 import { useForecast } from './useForecast';
 
 const fullDateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -254,6 +255,7 @@ export function StudyOptionsSheet({
     >
       <div className="pace-sheet-grid" style={{ '--subject': color } as CSSProperties}>
         <div className="pace-controls">
+          {isLecture && <PracticeEntries subjectId={subject.id} lectureId={lecture!.id} onNavigate={onClose} />}
           {!isLecture && (
             <Group ariaLabel="Pace preset">
               <div className="pace-block">

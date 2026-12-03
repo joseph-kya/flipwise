@@ -93,7 +93,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
         {gemini ? (
           <Group>
             <div className="practice-content">
-              <strong>Gemini connected</strong>
+              <strong className="power-up-status">Gemini connected</strong>
               <p>Key saved on this device.</p>
               <Button
                 variant="secondary"
@@ -167,7 +167,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
             </p>
             {router ? (
               <>
-                <strong>OpenRouter connected</strong>
+                <strong className="power-up-status">OpenRouter connected</strong>
                 <Button
                   variant="secondary"
                   onClick={() =>

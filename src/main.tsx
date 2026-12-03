@@ -1,4 +1,6 @@
 import { ChatPage } from './ai/ChatPage';
+import { PracticeEntries } from './ai/AskEntry';
+import { parseChatRoute } from './ai/chatScope';
 import { PowerUpPage } from './ai/PowerUpPage';
 import { PracticePage } from './quiz/PracticePage';
 import { State } from 'ts-fsrs';
@@ -1043,7 +1045,7 @@ export function App() {
               </div>
             </Group>
 
-            <div className="practice-actions"><Button variant="secondary" href={`#/practice/quiz/${routeSubject.id}/all`}>Quick quiz</Button><Button variant="secondary" href={`#/practice/test/${routeSubject.id}/all`}>Test me</Button><Button variant="plain" href="#/practice/search">Search cards and notes</Button><Button variant="plain" href={`#/practice/chat/${encodeURIComponent(routeSubject.id)}`}>Chat with cards</Button></div>
+            <PracticeEntries subjectId={routeSubject.id} />
             <section aria-label="Lessons">
               <SectionHeader title="Lessons" />
               <Group inset="lessons" divider={false}>
@@ -1057,7 +1059,7 @@ export function App() {
             </section>
           </div>
         ) : parts[0] === 'practice' && parts[1] === 'chat' ? (
-          <ChatPage key={hash} subjects={subjects} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} onDraft={draft => {
+          <ChatPage key={hash} subjects={subjects} scope={parseChatRoute(parts.slice(2))} onDraft={draft => {
             setChatDraft(draft);
             openAiSheet();
           }} />

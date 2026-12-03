@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Ambient } from '../gradient/Ambient';
+import { AskAboutPage } from '../ai/AskEntry';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import type { EffectiveMotion } from '../settings';
@@ -894,6 +895,7 @@ export function NoteReader({
           </a>
         )}
 
+        {!onNavigateNote && <AskAboutPage courseSlug={doc.courseSlug} noteSlug={doc.slug} title={doc.title} headingId={activeHeading} articleRef={articleRef} />}
         {tocHeadings.length > 0 && (
           <button
             type="button"
