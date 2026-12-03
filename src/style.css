@@ -2263,7 +2263,9 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .ui-sheet-head { display: flex; align-items: center; gap: var(--spacing-3); }
 .ui-sheet-head-text { min-width: 0; }
 .ui-sheet-sub { margin: 2px 0 0; font-size: var(--text-sm); color: var(--label-secondary); }
+/* flex-shrink:0 so max-height + overflow-y scroll the sheet instead of crushing the header into the body. */
 .ui-sheet { max-height: 92dvh; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.ui-sheet > * { flex-shrink: 0; }
 @media (min-width: 768px) {
   .ui-sheet { border: 1px solid var(--separator); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.36); }
 }
