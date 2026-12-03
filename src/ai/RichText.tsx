@@ -52,24 +52,52 @@ export function extractMath(text: string): { text: string; math: MathPart[] } {
  * that has more, so it is never clipped silently. Inline math stays inline (KaTeX breaks it
  * between terms); only one that still can't fit becomes such a box.
  */
+const minScale = 0.85;
 function ScrollBox({ html, display }: { html: string; display: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const scale = useRef(1);
   const [edges, setEdges] = useState({ left: false, right: false });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const update = () => {
+      // A formula only a little too wide is shrunk (to 85% at most) so it shows whole. Measure the
+      // formula itself: once it fits, the box's scrollWidth is just the box width.
+      const formula = el.querySelector<HTMLElement>('.katex');
+      const width = formula?.getBoundingClientRect().width || el.scrollWidth;
+      const natural = width / scale.current;
+      const room = el.clientWidth;
+      const fit = room > 0 && natural > room ? Math.max(minScale, (room - 2) / natural) : 1;
+      if (Math.abs(fit - scale.current) > 0.005) {
+        scale.current = fit;
+        el.style.fontSize = fit < 1 ? `${fit}em` : '';
+      }
       const left = el.scrollLeft > 1;
-      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      const right = Math.ceil(el.scrollLeft + el.clientWidth) < el.scrollWidth - 1;
       setEdges((old) => (old.left === left && old.right === right ? old : { left, right }));
     };
     update();
+    // The formula's width changes after mount: KaTeX fonts finish loading, the bubble resizes,
+    // the answer streams in. Watch the box and the formula inside it, and the fonts, so the right
+    // fade is there at rest whenever something is cut off, not only after a scroll.
+    const frame = requestAnimationFrame(update);
     el.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
     observer?.observe(el);
+    const inner = el.querySelector('.katex-html, .katex');
+    if (inner) observer?.observe(inner);
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    let live = true;
+    fonts?.ready.then(() => live && update(), () => undefined);
+    fonts?.addEventListener?.('loadingdone', update);
     return () => {
+      live = false;
+      cancelAnimationFrame(frame);
       el.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
       observer?.disconnect();
+      fonts?.removeEventListener?.('loadingdone', update);
     };
   }, [html]);
   const overflowing = edges.left || edges.right;

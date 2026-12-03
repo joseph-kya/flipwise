@@ -104,7 +104,9 @@ async function mockGemini(page, { failGrade = false } = {}) {
 }
 
 async function seed(page) {
-  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  // A static file on the same origin: same IndexedDB and localStorage, but the app isn't running,
+  // so it can't write its own first-run state over the seed (that race timed out Test me).
+  await page.goto(`${BASE}manifest.webmanifest`, { waitUntil: 'domcontentloaded' });
   await page.evaluate(async ({ subject }) => {
     const open = (name, version, stores) =>
       new Promise((resolve, reject) => {
@@ -135,6 +137,21 @@ async function seed(page) {
   }, { subject });
 }
 
+/** Waits for a screen's first control; reloads once (cold dev-server chunks), then explains. */
+async function ready(page, locator, name) {
+  try {
+    await locator.waitFor({ timeout: 30000 });
+  } catch {
+    await page.reload({ waitUntil: 'networkidle' });
+    try {
+      await locator.waitFor({ timeout: 30000 });
+    } catch (error) {
+      const text = (await page.locator('body').innerText().catch(() => '')).slice(0, 400);
+      throw new Error(`${name} did not open at ${page.url()}. Page text: ${text.replace(/\s+/g, ' ')}`, { cause: error });
+    }
+  }
+}
+
 /** Waits for the practice gradient to be fully in (white header text switches on after the fade). */
 async function settle(page) {
   await page
@@ -152,7 +169,7 @@ async function shoot(browser, width, height) {
     await seed(page);
     await page.goto(`${BASE}#/practice/chat/analysis-1`, { waitUntil: 'networkidle' });
     const box = page.getByLabel('Ask a question');
-    await box.waitFor({ timeout: 10000 });
+    await ready(page, box, 'chat');
     await box.fill('what is analysis even about?');
     await box.press('Enter');
     await page.locator('.chat-answer-foot').first().waitFor({ timeout: 15000 });
@@ -180,8 +197,8 @@ async function shoot(browser, width, height) {
     await mockGemini(page, { failGrade });
     await seed(page);
     await page.goto(`${BASE}#/practice/test/analysis-1/sequences`, { waitUntil: 'networkidle' });
-    const field = page.locator('textarea').first();
-    await field.waitFor({ timeout: 10000 });
+    const field = page.locator('.practice textarea').first();
+    await ready(page, field, 'Test me');
     await field.fill('The terms get close to L eventually.');
     await page.getByRole('button', { name: /Check my answer/ }).click();
     await page.locator(failGrade ? '.ai-feedback.is-error' : '.ai-feedback.is-partial').waitFor({ timeout: 15000 });
