@@ -162,6 +162,7 @@ export function ChatPage({
     <div className={`practice section-stack chat-page${ready ? ' chat-active' : ''}`}>
       <PracticeHeader
         title="Chat with your cards & notes"
+        plain
         backHref={
           routeScope.kind === 'subject'
             ? `#/subjects/${encodeURIComponent(routeScope.subjectId)}`

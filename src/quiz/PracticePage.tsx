@@ -204,6 +204,7 @@ function PracticeRound({
     <div className={`section-stack practice practice-${mode}`}>
       <PracticeHeader
         title={mode === 'quiz' ? 'Quick quiz' : mode === 'card' ? 'Your card' : 'Test me'}
+        plain={mode !== 'card'}
         backHref={
           mode === 'card'
             ? '#/practice/search'

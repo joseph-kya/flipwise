@@ -1024,3 +1024,61 @@
 .practice-reveal.reveal-compare {
   scroll-margin-bottom: calc(150px + env(safe-area-inset-bottom));
 }
+
+/* ---------- Full-page gradient on quiz, Test me and chat (PracticeBackdrop) ----------
+ * One fixed <Ambient> behind everything in .app; cards, bubbles, chrome and the tab bar keep their
+ * own opaque surfaces. Text that sits straight on the page turns white over the 75% scrim
+ * (checked as "Practice backdrop" in scripts/gradient-contrast.cjs). Gradients off: the
+ * Ambient is hidden and none of the rules below apply. */
+.ambient.practice-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  border-radius: 0;
+  opacity: 0;
+  transition: opacity 520ms var(--ease-out);
+}
+.ambient.practice-backdrop.is-shown {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambient.practice-backdrop {
+    transition-duration: 200ms;
+  }
+}
+:root[data-motion='off'] .ambient.practice-backdrop {
+  transition: none;
+}
+:root[data-gradient='on'] .practice-header.is-plain .practice-hero {
+  transition:
+    background-color 520ms var(--ease-out),
+    box-shadow 520ms var(--ease-out);
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero {
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero::before {
+  display: none;
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice .back-link,
+:root[data-gradient='on'][data-practice-bg='on'] .practice > p:not(.practice-error, .chat-page-context),
+:root[data-gradient='on'][data-practice-bg='on'] .practice > h2,
+:root[data-gradient='on'][data-practice-bg='on'] .practice > label,
+:root[data-gradient='on'][data-practice-bg='on'] .practice > .btn-plain,
+:root[data-gradient='on'][data-practice-bg='on'] .practice-field > span,
+:root[data-gradient='on'][data-practice-bg='on'] .chat-starters > p,
+:root[data-gradient='on'][data-practice-bg='on'] .app-footer {
+  color: rgb(255 255 255 / 0.9);
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice input,
+:root[data-gradient='on'][data-practice-bg='on'] .practice textarea,
+:root[data-gradient='on'][data-practice-bg='on'] .practice select {
+  color: var(--label);
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice-toolbar .btn-secondary,
+:root[data-gradient='on'][data-practice-bg='on'] .practice-locked,
+:root[data-gradient='on'][data-practice-bg='on'] .practice-error,
+:root[data-gradient='on'][data-practice-bg='on'] .chat-page-context {
+  background: var(--surface);
+}

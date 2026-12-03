@@ -3,6 +3,7 @@ import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
 import { PowerUpPage } from './ai/PowerUpPage';
 import { PracticePage } from './quiz/PracticePage';
+import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
 import { plural } from './plural';
@@ -1249,6 +1250,7 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
+      <PracticeBackdrop active={isImmersivePractice(parts)} />
 
       {showTabBar && (
         <footer className={`app-footer${showTabBar ? ' app-footer-above-tabbar' : ''}`}>

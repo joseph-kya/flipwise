@@ -13,15 +13,18 @@ export function PracticeHeader({
   backHref,
   backLabel,
   children,
+  plain = false,
 }: {
   title: string;
   subtitle?: ReactNode;
   backHref?: string;
   backLabel?: string;
   children?: ReactNode;
+  /** On screens with the full-page gradient (PracticeBackdrop) the hero draws no gradient of its own. */
+  plain?: boolean;
 }) {
   return (
-    <header className="practice-header">
+    <header className={`practice-header${plain ? ' is-plain' : ''}`}>
       {backHref && backLabel && (
         <a className="back-link" href={backHref}>
           <ChevronLeft />
@@ -29,7 +32,7 @@ export function PracticeHeader({
         </a>
       )}
       <div className="practice-hero">
-        <Ambient scrim={0.9} scrimPx={900} />
+        {!plain && <Ambient scrim={0.9} scrimPx={900} />}
         <h1 className="page-title">{title}</h1>
         {subtitle && <p className="page-sub">{subtitle}</p>}
         {children}
