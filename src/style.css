@@ -199,10 +199,11 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 }
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* Route entrance: drill-in screens enter cleanly; study and top-level tabs hold stable chrome. */
+/* Route entrance: drill-in screens enter cleanly; study, tabs and return-to-subjects hold stable chrome. */
 .route-screen { animation: screen-enter var(--dur-fast) var(--ease-out) backwards; }
 .route-screen-study,
-.route-screen-tab { animation: none; }
+.route-screen-tab,
+.route-screen-return { animation: none; }
 
 /* Shell, glass ambient backdrop, desktop top bar & phone bottom tab bar */
 .app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--label); }
@@ -541,14 +542,17 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .due-figure { font-size: var(--text-xl); font-weight: 700; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .due-label { font-size: var(--text-sm); color: var(--label-secondary); margin-top: 2px; }
 
-/* Subjects accordion (no layout-animating grid-template-rows) */
+/* Subjects accordion (no layout-animating grid-template-rows; user-initiated motion only) */
 .subject-details.is-open .subject-chevron { transform: rotate(180deg); }
+.subject-details:not(.is-user-toggled) .subject-chevron { transition: none; }
 
 .accordion-shell {
   display: none;
 }
 .subject-details.is-open .accordion-shell {
   display: block;
+}
+.subject-details.is-open.is-user-toggled .accordion-shell {
   animation: fade-in var(--dur-fast) var(--ease-out);
 }
 .accordion-inner { overflow: hidden; }

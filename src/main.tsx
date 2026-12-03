@@ -1,7 +1,7 @@
 import { State } from 'ts-fsrs';
 import { plural } from './plural';
 import { mediaType } from './anki/mediaType';
-import { ContentContext, useSubjects } from './contentCatalog';
+import { ContentContext } from './contentCatalog';
 import { stableCardId, mergeImport, type ImportedData } from './anki/types';
 import { queue, queueCounts, replay } from './scheduler';
 import { secondsPerAnswer } from './answerTime';
@@ -24,6 +24,7 @@ import { CATCHUP_BACKLOG, dueCount } from './catchup';
 import {
   Suspense,
   lazy,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -35,12 +36,11 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { type Subject, type Lecture } from './demoSubjects';
+import { type Subject } from './demoSubjects';
 import './style.css';
 import './pwa/runtime';
 import { UpdatePrompt } from './pwa/InstallApp';
 import { type ReviewEvent } from './reviewLog';
-import { mastery } from './mastery';
 import { aggregateByDay, streak, toStudyDateKey } from './calendar/dailyStats';
 import type { RangeKey, SubjectFilter } from './insights/aggregate';
 import {
@@ -54,13 +54,10 @@ import { AnimatedNumber } from './motion';
 import {
   Button,
   CalendarTabIcon,
-  ChevronDown,
-  ChevronRight,
   Group,
   NavRow,
   NotesTabIcon,
   PageHeader,
-  SUBJECT_DESCRIPTIONS,
   SectionHeader,
   Segmented,
   SettingsTabIcon,
@@ -70,6 +67,17 @@ import {
   SubjectsTabIcon,
   TodayTabIcon,
 } from './ui';
+import { LessonRows, SubjectGroup } from './SubjectsGroup';
+import {
+  findScrollContainer,
+  isSubjectsIndexHash,
+  loadOpenSubjectIds,
+  pruneOpenSubjectIds,
+  readScrollTop,
+  saveOpenSubjectIds,
+  shouldKeepSubjectsSnapshot,
+  type SubjectsReturnSnapshot,
+} from './subjectsState';
 import { fetchNoteDocument, fetchNotesIndex, NoteOpenContext, parseNotesHash, peekNoteDocument, prefetchNoteDocument, type NoteOpenTarget } from './notes/sourceLink';
 
 const loadNotesApp = () => import('./notes/NotesApp');
@@ -132,132 +140,9 @@ function formatTodayLabel(): string {
   return `${weekday}, ${dateLine}`;
 }
 
-function LessonRows({
-  subject,
-  log,
-  onOpenLectureOptions,
-}: {
-  subject: Subject;
-  log: readonly ReviewEvent[];
-  onOpenLectureOptions?: (lectureId: string) => void;
-}) {
-  return (
-    <>
-      {subject.lectures.map((lecture: Lecture) => {
-        const knowledge = mastery(
-          log as ReviewEvent[],
-          subject.id,
-          lecture.id,
-          lecture.cards.map((c) => stableCardId(subject.id, lecture.id, c)),
-        );
-        const level = knowledge.label.toLowerCase().replace(' ', '-');
-        const hasOverride = Boolean(
-          lecture.study && (lecture.study.newPerDay !== undefined || lecture.study.reviewsPerDay !== undefined),
-        );
-
-        const preloadStudy = () => {
-          void StudySession.preload();
-        };
-
-        const link = (
-          <a
-            key={onOpenLectureOptions ? undefined : lecture.id}
-            className="lesson-row"
-            href={`#/study/${subject.id}/${lecture.id}`}
-            onPointerEnter={preloadStudy}
-            onPointerDown={preloadStudy}
-            onFocus={preloadStudy}
-          >
-            <span
-              className={`mastery-indicator mastery-${level}`}
-              aria-hidden="true"
-            />
-            <span className="lesson-title">{lecture.title}</span>
-            <span className="lesson-meta">
-              {hasOverride && (
-                <span className="lesson-override-badge">
-                  {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
-                </span>
-              )}
-              <span>{knowledge.label}</span>
-              <span>{lecture.cards.length}</span>
-              <ChevronRight size={14} className="row-chevron" />
-            </span>
-          </a>
-        );
-
-        if (!onOpenLectureOptions) return link;
-        return (
-          <div key={lecture.id} className="lesson-item">
-            {link}
-            <button
-              type="button"
-              className={`lesson-options-btn${hasOverride ? ' has-override' : ''}`}
-              aria-label={`Study options for ${lecture.title}`}
-              title="Lecture study options"
-              onClick={() => onOpenLectureOptions(lecture.id)}
-            >
-              <SlidersIcon size={16} />
-            </button>
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
-function SubjectGroup({ log }: { log: readonly ReviewEvent[] }) {
-  const subjects = useSubjects();
-  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set());
-
-  const toggleSubject = (id: string) => {
-    void StudySession.preload();
-    setOpenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  return (
-    <div className="group group-divider group-icons">
-      {subjects.map((s) => {
-        const isOpen = openIds.has(s.id);
-        const panelId = `lessons-${s.id}`;
-        return (
-          <div
-            key={s.id}
-            className={`subject-details${isOpen ? ' is-open' : ''}`}
-          >
-            <button
-              type="button"
-              className="group-row group-row-interactive subject-trigger"
-              aria-expanded={isOpen}
-              aria-controls={panelId}
-              onClick={() => toggleSubject(s.id)}
-            >
-              <SubjectTile subjectId={s.id} name={s.name} />
-              <span className="row-main">
-                <span className="row-title">{s.name}</span>
-                <span className="row-sub">{s.collectionLabel ?? SUBJECT_DESCRIPTIONS[s.id]}</span>
-              </span>
-              <span className="row-value">{plural(s.total, 'card')}</span>
-              <ChevronDown size={16} className="row-chevron subject-chevron" />
-            </button>
-            <div id={panelId} className="accordion-shell" aria-hidden={!isOpen}>
-              <div className="accordion-inner">
-                <div className="lesson-list">
-                  <LessonRows subject={s} log={log} />
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+const preloadStudy = () => {
+  void StudySession.preload();
+};
 
 const noSubscribe = () => () => undefined;
 const noSnapshot = () => null;
@@ -304,6 +189,33 @@ function App() {
   );
 
   const [hash, setHash] = useState(location.hash || '#/');
+  const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
+  const subjectsReturnSnapshotRef = useRef<SubjectsReturnSnapshot | null>(null);
+  const [subjectsReturning, setSubjectsReturning] = useState(false);
+
+  const toggleSubjectOpen = useCallback((id: string) => {
+    setOpenSubjectIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveOpenSubjectIds(next);
+      return next;
+    });
+  }, []);
+
+  const captureSubjectsBeforeNavigate = useCallback(
+    (info: { anchorHref: string; subjectId: string; element: HTMLElement }) => {
+      if (!isSubjectsIndexHash(location.hash || '#/')) return;
+      const container = findScrollContainer(info.element);
+      subjectsReturnSnapshotRef.current = {
+        scrollTop: readScrollTop(container),
+        anchorHref: info.anchorHref,
+        subjectId: info.subjectId,
+      };
+    },
+    [],
+  );
+
   const [settings, setSettings] = useState<AppearanceSettings>(() => loadSettings());
   const [osReducedMotion, setOsReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
@@ -570,6 +482,18 @@ function App() {
   }, [storageReady, onboardingOpen]);
 
   useEffect(() => {
+    if (!storageReady) return;
+    if (subjects.length === 0 && !realDecks && showDemo) return;
+    const validIds = new Set(subjects.map((s) => s.id));
+    setOpenSubjectIds((prev) => {
+      const pruned = pruneOpenSubjectIds(prev, validIds);
+      if (pruned.size === prev.size) return prev;
+      saveOpenSubjectIds(pruned);
+      return pruned;
+    });
+  }, [storageReady, subjects, realDecks, showDemo]);
+
+  useEffect(() => {
     const commitHash = (nextHash: string) => {
       const prevRoute = hash.split('/').slice(0, 3).join('/');
       const nextRoute = nextHash.split('/').slice(0, 3).join('/');
@@ -578,13 +502,27 @@ function App() {
         hash.startsWith('#/notes/') &&
         hash.split('#').slice(0, 2).join('#') === nextHash.split('#').slice(0, 2).join('#');
 
+      const leavingSubjects = isSubjectsIndexHash(hash) && !isSubjectsIndexHash(nextHash);
+      if (leavingSubjects && shouldKeepSubjectsSnapshot(nextHash) && !subjectsReturnSnapshotRef.current) {
+        const mainEl = document.getElementById('main');
+        subjectsReturnSnapshotRef.current = {
+          scrollTop: readScrollTop(findScrollContainer(mainEl)),
+        };
+      } else if (!shouldKeepSubjectsSnapshot(nextHash)) {
+        subjectsReturnSnapshotRef.current = null;
+      }
+
+      const isSubjectsReturn =
+        isSubjectsIndexHash(nextHash) && subjectsReturnSnapshotRef.current !== null;
+
       flushSync(() => {
         if (prevRoute !== nextRoute) {
           setCompletedStudyKey(null);
         }
+        setSubjectsReturning(isSubjectsReturn);
         setHash(nextHash);
       });
-      if (!isNoteAnchorJump) {
+      if (!isNoteAnchorJump && !isSubjectsReturn) {
         window.scrollTo(0, 0);
       }
     };
@@ -913,7 +851,15 @@ function App() {
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
-          className={`route-screen${isStudyRoute ? ' route-screen-study' : isTopTabRoute || isNotesReader ? ' route-screen-tab' : ''}`}
+          className={`route-screen${
+            subjectsReturning
+              ? ' route-screen-return'
+              : isStudyRoute
+                ? ' route-screen-study'
+                : isTopTabRoute || isNotesReader
+                  ? ' route-screen-tab'
+                  : ''
+          }`}
         >
           {parts[0] === '' ? (
           <div className="section-stack">
@@ -956,7 +902,12 @@ function App() {
                   </Button>
                 }
               />
-              <SubjectGroup log={log} />
+              <SubjectGroup
+                log={log}
+                openIds={openSubjectIds}
+                onToggle={toggleSubjectOpen}
+                preloadStudy={preloadStudy}
+              />
             </section>
           </div>
         ) : parts[0] === 'subjects' && !parts[1] ? (
@@ -969,7 +920,14 @@ function App() {
                 </Button>
               }
             />
-            <SubjectGroup log={log} />
+            <SubjectGroup
+              log={log}
+              openIds={openSubjectIds}
+              onToggle={toggleSubjectOpen}
+              preloadStudy={preloadStudy}
+              onBeforeStudyNavigate={captureSubjectsBeforeNavigate}
+              restoreSnapshotRef={subjectsReturnSnapshotRef}
+            />
           </div>
         ) : parts[0] === 'subjects' && routeSubject ? (
           <div className="section-stack">
@@ -1019,6 +977,7 @@ function App() {
                 <LessonRows
                   subject={routeSubject}
                   log={log}
+                  preloadStudy={preloadStudy}
                   onOpenLectureOptions={(lectureId) => setStudySheet({ subjectId: routeSubject.id, lectureId })}
                 />
               </Group>
