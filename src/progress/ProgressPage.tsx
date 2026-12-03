@@ -101,7 +101,7 @@ export function ProgressPage({
 
       <section aria-label="On track" className="settings-group-stack">
         <Group divider={false} className="hero-surface progress-hero">
-          <Ambient scrim={0.7} scrimPx={440} />
+          <Ambient scrim={0.78} scrimPx={520} />
           <div className="progress-hero-body">
             <h2 className="progress-hero-title">On track?</h2>
             {tracks.length > 0 ? (
