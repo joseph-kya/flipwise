@@ -66,8 +66,8 @@ export function PracticeBackdrop({ active }: { active: boolean }) {
   if (!mounted) return null;
   return (
     <Ambient
+      variant="full"
       scrim={0.75}
-      scrimPx={4000}
       className={`practice-backdrop${shown ? ' is-shown' : ''}`}
     />
   );

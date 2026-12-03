@@ -345,6 +345,26 @@
 :root[data-gradient="off"] .subject-orb::after { display: none; }
 @media (prefers-contrast: more) { .subject-orb { background: var(--tile); } .subject-orb::after { display: none; } }
 
+/* Full-screen backdrops (variant="full": Home, practice): colour pools spread over the whole
+   viewport on a soft diagonal, and the scrim is even, matching the shader's full mode. */
+.ambient[data-variant="full"] {
+  background:
+    radial-gradient(55% 40% at 24% 28%, var(--g1) 0%, transparent 72%),
+    radial-gradient(50% 38% at 76% 30%, var(--g2) 0%, transparent 70%),
+    radial-gradient(55% 42% at 30% 78%, var(--g2) 0%, transparent 70%),
+    radial-gradient(45% 36% at 74% 76%, var(--g3) 0%, transparent 66%),
+    var(--g0);
+}
+.ambient[data-variant="full"][data-scrim] {
+  background:
+    linear-gradient(color-mix(in srgb, var(--g-deep) 75%, transparent) 0 0),
+    radial-gradient(55% 40% at 24% 28%, var(--g1) 0%, transparent 72%),
+    radial-gradient(50% 38% at 76% 30%, var(--g2) 0%, transparent 70%),
+    radial-gradient(55% 42% at 30% 78%, var(--g2) 0%, transparent 70%),
+    radial-gradient(45% 36% at 74% 76%, var(--g3) 0%, transparent 66%),
+    var(--g0);
+}
+
 /* 7 · Home (Today) full-bleed gradient canvas */
 .ambient.home-backdrop {
   position: fixed;

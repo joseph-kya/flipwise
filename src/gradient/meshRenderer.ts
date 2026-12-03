@@ -40,6 +40,7 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uScrim;
 uniform float uEnd;       // fraction of the width that carries text
+uniform float uFull;      // 1: viewport-sized backdrop (balanced field, even scrim), 0: card / hero
 uniform float uIntensity; // 1 bold, < 1 subtle
 uniform vec2 uPtr;        // pointer position in UV [0..1]
 uniform vec2 uFlow;       // directional drag/swirl vector
@@ -103,14 +104,26 @@ void main() {
   q += 0.20 * vec2(sin(q.y * 3.3 - t * 0.27 + 1.7), cos(q.x * 2.9 + t * 0.19 + 0.4));
   q += 0.10 * vec2(sin(q.y * 5.1 + t * 0.37), cos(q.x * 4.3 - t * 0.29));
 
-  // Dark on the left, flowing to the light colour on the right, with wavy band edges.
-  // On narrow surfaces the colour starts after the text zone.
-  float shift = max(0.0, uEnd - 0.42);
   float ux = uv.x + ptrWarp.x * (0.70 / max(asp, 1.0));
-  float v = (ux - shift) / (1.0 - shift) * 1.02 - 0.06
-    + 0.20 * sin(q.y * 2.6 + q.x * 0.8 + t * 0.25)
-    + 0.10 * sin((q.x + q.y) * 3.1 - t * 0.20)
-    + lift;
+  float v;
+  if (uFull > 0.5) {
+    // Full screen: soft colour pools drifting over the whole viewport on a gentle diagonal
+    // (deeper top-left, lighter bottom-right), so no edge carries a bright band.
+    float diag = (ux + (1.0 - uv.y)) * 0.5;
+    v = 0.38 + 0.16 * (diag - 0.5)
+      + 0.24 * sin(q.x * 2.2 + t * 0.11) * sin(q.y * 1.9 - t * 0.09 + 1.3)
+      + 0.16 * sin(q.y * 2.6 + q.x * 0.8 + t * 0.25)
+      + 0.08 * sin((q.x + q.y) * 3.1 - t * 0.20)
+      + lift;
+  } else {
+    // Cards / heroes: dark on the left, flowing to the light colour on the right, with wavy
+    // band edges. On narrow surfaces the colour starts after the text zone.
+    float shift = max(0.0, uEnd - 0.42);
+    v = (ux - shift) / (1.0 - shift) * 1.02 - 0.06
+      + 0.20 * sin(q.y * 2.6 + q.x * 0.8 + t * 0.25)
+      + 0.10 * sin((q.x + q.y) * 3.1 - t * 0.20)
+      + lift;
+  }
   vec3 col = ramp(v);
 
   // A soft glowing band along one contour.
@@ -129,8 +142,10 @@ void main() {
   col = mix(deep, col, uIntensity);
 
   // Text zone: deepen at full strength, then release (soften slightly inside active eddy).
+  // Full screen: text can sit anywhere, so the scrim is even across the viewport.
   float scrimAmt = uScrim * (1.0 - 0.45 * clamp(influence + bloom, 0.0, 1.0));
-  col = mix(col, deep, scrimAmt * (1.0 - smoothstep(uEnd * 0.92, uEnd + 0.16, uv.x)));
+  float release = uFull > 0.5 ? 0.0 : smoothstep(uEnd * 0.92, uEnd + 0.16, uv.x);
+  col = mix(col, deep, scrimAmt * (1.0 - release));
 
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -451,6 +466,8 @@ interface Surface {
   ctx: CanvasRenderingContext2D;
   scrim: number;
   scrimPx: number;
+  /** Viewport-sized backdrop: balanced field and an even scrim instead of a left text zone. */
+  full: boolean;
   colors: Vec3[];
   /** Palette crossfade in flight: from → to, started at fadeStart (performance.now()). */
   fade: { from: Vec3[]; to: Vec3[]; start: number } | null;
@@ -487,6 +504,7 @@ const UNIFORM_NAMES = [
   'uTime',
   'uScrim',
   'uEnd',
+  'uFull',
   'uIntensity',
   'uPtr',
   'uFlow',
@@ -589,6 +607,7 @@ function render(s: Surface) {
   gl.uniform1f(u.uTime, s.time);
   gl.uniform1f(u.uScrim, s.scrim);
   gl.uniform1f(u.uEnd, s.end);
+  gl.uniform1f(u.uFull, s.full ? 1 : 0);
   gl.uniform1f(u.uIntensity, s.intensity);
   const touch = s.animate ? s.ptr.touch : s.ptr.stillHighlight;
   gl.uniform2f(u.uPtr, s.ptr.px, s.ptr.py);
@@ -863,7 +882,7 @@ const readIntensity = (css: CSSStyleDeclaration) => parseFloat(css.getPropertyVa
 
 export function mountMesh(
   host: HTMLElement,
-  opts: { scrim: number; scrimPx: number; animate: boolean; target?: HTMLElement | null },
+  opts: { scrim: number; scrimPx: number; animate: boolean; full?: boolean; target?: HTMLElement | null },
 ): MeshHandle | null {
   initRenderer();
   if (rendererState === 'failed') return null;
@@ -882,6 +901,7 @@ export function mountMesh(
     ctx,
     scrim: opts.scrim,
     scrimPx: opts.scrimPx,
+    full: opts.full ?? false,
     colors: readColors(css),
     fade: null,
     intensity: readIntensity(css),

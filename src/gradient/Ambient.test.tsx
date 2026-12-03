@@ -59,3 +59,30 @@ describe('<Ambient> live palette switch', () => {
     vi.useRealTimers();
   });
 });
+
+describe('<Ambient variant="full">', () => {
+  it('mounts the full-screen layout (even field and scrim); cards keep the left text zone', async () => {
+    vi.useFakeTimers();
+    document.documentElement.dataset.gradient = 'on';
+    const el = document.createElement('div');
+    document.body.append(el);
+    const root = createRoot(el);
+    act(() =>
+      root.render(
+        <div>
+          <Ambient variant="full" scrim={0.75} />
+          <Ambient scrim={0.7} scrimPx={360} />
+        </div>,
+      ),
+    );
+    await flush();
+    const calls = mountMesh.mock.calls as unknown as [HTMLElement, { full: boolean; scrimPx: number }][];
+    expect(calls).toHaveLength(2);
+    const full = calls.find(([host]) => host.dataset.variant === 'full');
+    const card = calls.find(([host]) => host.dataset.variant === 'card');
+    expect(full?.[1].full).toBe(true);
+    expect(card?.[1]).toMatchObject({ full: false, scrimPx: 360 });
+    act(() => root.unmount());
+    vi.useRealTimers();
+  });
+});

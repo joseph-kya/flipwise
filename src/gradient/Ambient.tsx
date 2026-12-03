@@ -11,7 +11,7 @@ import type { MeshHandle } from './meshRenderer';
  * - It pauses offscreen, in a hidden tab, and when gradients are still (one frame).
  * - No WebGL (or a lost context): the CSS mesh underneath stays visible.
  */
-export type AmbientVariant = 'card' | 'band';
+export type AmbientVariant = 'card' | 'band' | 'full';
 
 interface GradientState {
   on: boolean;
@@ -60,7 +60,11 @@ export function Ambient({
   paused = false,
   className,
 }: {
-  /** card: fills a hero card. band: a soft band at the top of a sheet, melting into it. */
+  /**
+   * card: fills a hero card. band: a soft band at the top of a sheet, melting into it.
+   * full: a viewport-sized backdrop; colour spreads evenly and the scrim covers it evenly
+   * (scrimPx is ignored), instead of a left text zone with the light colour on the right.
+   */
   variant?: AmbientVariant;
   /** 0–1: deepen the text side so white type there keeps its contrast. */
   scrim?: number;
@@ -102,6 +106,7 @@ export function Ambient({
           handle.current = m.mountMesh(el, {
             scrim,
             scrimPx,
+            full: variant === 'full',
             animate: animateRef.current,
             target: target ?? undefined,
           });
@@ -149,7 +154,7 @@ export function Ambient({
       handle.current?.destroy();
       handle.current = null;
     };
-  }, [on, scrim, scrimPx, pointerTarget]);
+  }, [on, scrim, scrimPx, variant, pointerTarget]);
 
   useEffect(() => {
     handle.current?.setAnimate(effectiveAnimate);

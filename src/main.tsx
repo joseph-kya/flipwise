@@ -1392,7 +1392,7 @@ export function App() {
       </main>
       {isHomeRoute && (
         <>
-          <Ambient scrim={0.75} scrimPx={4000} className="home-backdrop" />
+          <Ambient variant="full" scrim={0.75} className="home-backdrop" />
           <div className="home-backdrop-scrim" aria-hidden="true" />
         </>
       )}
