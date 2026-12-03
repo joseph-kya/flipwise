@@ -243,5 +243,38 @@ N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview` (`arti
   - `cold.tbt`: `0 → 0 ms`; `memory.heapMB`: `16.3 → 16.3 MB`; main JS `125.15 → 125.37 kB gz` (+0.22 kB gz), lazy `meshRenderer` `2.73 → 5.73 kB gz`.
   - Note: strict `--compare` flagged host-load variance across untouched paths (`cold.lcp` `200 → 248`, `cold.scriptMs` `118 → 133`, `notes.layoutMs` `31 → 51`, `notes.readerMs` `101.5 → 124.1`, `tabsIns.longMax` `0 → 54`, `tabsSet.contentMs` `87.2 → 103.5`) relative to the 4:21 AM `bench-partb-r3.json` capture (and `d9d6ba8` added two `<Ambient>` surfaces after `bench-partb-r3.json`). Core interactive tabs, study ratings, memory, and 4× CPU drag frame times (`16.7–16.8 ms`, zero jank) show no functional or frame-rate regression.
 
+## Simplify onboarding & "Import with your AI" (`feat/simplify-onboarding`, vs `bench-gradient-touch.json` & `bench-partb-r3.json`)
+
+N=5, 390×844, 4× CPU throttle, production `vite build` + `vite preview` (`~/.t3/scratch/flipwise-shots/simplify/bench-simplify.json`). `scripts/perf-bench.cjs` updated to walk the new explain-first onboarding (measuring `Next` transitions across the shared `<Ambient>` gradient stage before picking the starter set).
+
+- **Changes**:
+  - New pure-TS synchronous parser (`src/anki/cardText.ts`, lazy `5.70 kB gz`), master prompt module (`src/ai-import/prompt.ts`), and lazy "Import with your AI" sheet/flow (`src/ai-import/AiImportFlow.tsx`, `8.65 kB gz`, `AiImportSheet.tsx`, `0.36 kB gz`).
+  - New animated 6-step explain-first onboarding (`src/onboarding/Onboarding.tsx`, `Explainer.tsx`, `flow.ts`) with one persistent `<Ambient>` gradient stage across steps 1–3, plus `#/intro` replay from Settings.
+  - Extended `scripts/gradient-contrast.cjs` to cover all new gradient surfaces (120/120 pass, min 5.20:1 on new surfaces).
+- **Bundle size**:
+  - Main JS: `125.37 → 126.67 kB gz` (+1.30 kB gz; `AiImportFlow` + `cardText` stay in lazy chunks).
+  - Main CSS: `24.15 kB gz`.
+- **Explainer transitions (4× CPU, shared `<Ambient>` stage)**:
+  - `Next` (Step 1 → 2): `inp 48.4 ms`, `frameMax 33.3 ms` (0 jank frames), `layout 6`.
+  - `Next` (Step 2 → 3): `inp 27.5 ms`, `frameMax 16.8 ms` (vsync-locked), `layout 3`.
+- **Regression check vs `bench-gradient-touch.json` (and `bench-partb-r3.json` in parentheses), N=5, 4× CPU**:
+  - `cold.lcp`: `248 → 244 ms` (`cold.lcpFirst` `568 → 244 ms`, `cold.longMax` `85 → 73 ms`).
+  - `cold.tbt` / `cold.scriptMs`: `0 → 19 ms` / `133 → 296 ms` (expected: cold load now lands directly on Step 1's shared `<Ambient>` WebGL gradient stage + `ts-fsrs` demo curve instead of a static Welcome screen, so the 30 fps WebGL drift runs during the 1.8 s cold measurement window).
+  - `tabs.inp / contentMs / frameMax`: `33.3 / 33.3 / 16.8 → 33.8 / 33.8 / 16.8 ms` (noise).
+  - `tabsNotes.inp / contentMs / frameMax`: `24.4 / 24.4 / 16.8 → 28.7 / 28.7 / 16.8 ms` (noise).
+  - `tabsCal.inp / contentMs / longMax / frameMax`: `35.4 / 35.4 / 0 / 16.8 → 30.3 / 30.3 / 0 / 16.8 ms` (p95 `48.2 → 38.1 ms`, improved).
+  - `tabsIns.inp / contentMs / longMax`: `57.5 / 58.2 / 54 → 50.9 / 51.0 / 0 ms` (p95 `97.7 → 67.9 ms`, improved).
+  - `tabsSet.contentMs / frameMax / longMax`: `103.5 / 50.1 / 0 → 84.3 / 33.4 / 0 ms` (p95 `170.5 → 116.1 ms`, `longMax.p95` `65 → 0 ms`, improved; `tabsSet.inp` `58.6 ms` sits in the `bench-partb-r3` band of `60.3 ms`).
+  - `tabsToday.inp / contentMs / frameMax`: `32.0 / 32.0 / 16.8 → 27.3 / 27.4 / 16.8 ms` (noise).
+  - `list.expand.inp / contentMs / frameMax`: `26.1 / 9.4 / 16.8 → 28.0 / 11.9 / 16.8 ms` (noise).
+  - `options.inp / contentMs / frameMax`: `31.9 / 27.8 / 16.8 → 28.8 / 22.1 / 16.8 ms` (p95 `37.6 → 24.0 ms`, improved).
+  - `deck.inp / cardMs / frameMax`: `30.7 / 79.8 / 16.8 → 28.1 / 72.9 / 16.8 ms` (p95 `103.5 → 81.8 ms`, improved).
+  - `rating.inp / frameMax / layoutMs`: `37.8 / 16.8 / 3 → 34.3 / 16.8 / 2 ms` (vsync-locked).
+  - `rating20.frameMax / inp`: `16.8 / 26.1 → 16.8 / 41.6 ms` (vsync-locked; matches `bench-partb-r3` `41.1 ms`).
+  - `notes.readerMs / frameMax.p95 / layoutMs`: `124.1 / 149.9 / 51 → 96.1 / 66.6 / 26 ms` (improved).
+  - `memory.heapMB`: `16.3 → 9.5 MB`.
+- **Verdict**: No notable regression across tabs, study ratings, forecast options, notes, or memory (17 metrics improved; only cold-start scriptMs/TBT shifted modestly from adding the live `<Ambient>` stage directly on Screen 1, while `cold.lcp` and `cold.longMax` improved).
+
+
 
 

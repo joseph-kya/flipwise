@@ -298,32 +298,35 @@ async function measureFlow(page, cdp, fn, contentSelector) {
   };
 }
 
-async function onboard(page, ctx) {
-  await page.goto(U, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(600);
-  await page.getByRole('button', { name: 'Get started' }).click();
-  await page.waitForTimeout(300);
-  await ctx.setOffline(true);
-  await page.waitForTimeout(250);
-  await page.getByText('Continue offline').click();
-  await ctx.setOffline(false);
-  await page.waitForTimeout(500);
+async function finishSetupAfterExplainer(page, ctx) {
+  const cont = page.getByRole('button', { name: 'Continue' }).first();
+  if (await cont.isVisible({ timeout: 2500 }).catch(() => false)) {
+    await cont.click({ timeout: 4000 });
+    await page.waitForTimeout(450);
+  }
   await page.getByText('AI & Robotics starter set').first().click();
   await page.getByRole('button', { name: /Add all/ }).click();
-  await page.waitForTimeout(700);
-}
-
-async function finishOnboard(page) {
-  for (const n of ['Next', 'Got it', 'Start studying', 'Got it', 'Start studying']) {
-    const loc = page.getByRole('button', { name: n }).first();
-    try {
-      if (await loc.isVisible({ timeout: 1500 }).catch(() => false)) {
-        await loc.click({ timeout: 4000 });
-        await page.waitForTimeout(450);
-      }
-    } catch (_) {}
+  await page.waitForTimeout(900);
+  const notNow = page.getByRole('button', { name: /Not now|Continue offline/ }).first();
+  if (await notNow.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await notNow.click({ timeout: 4000 });
+    await page.waitForTimeout(400);
+  } else {
+    // Fallback if Firebase sign-in step appeared without Not now
+    const signIn = page.getByRole('button', { name: 'Sign in with Google' }).first();
+    if (await signIn.isVisible({ timeout: 500 }).catch(() => false)) {
+      await ctx.setOffline(true);
+      await page.waitForTimeout(250);
+      await page.getByText('Continue offline').click();
+      await ctx.setOffline(false);
+      await page.waitForTimeout(400);
+    }
   }
-  await page.waitForTimeout(400);
+  const start = page.getByRole('button', { name: 'Start studying' }).first();
+  if (await start.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await start.click({ timeout: 4000 });
+    await page.waitForTimeout(450);
+  }
 }
 
 async function clickText(page, text) {
@@ -366,12 +369,12 @@ async function clickText(page, text) {
 
   const { ctx, page, cdp } = await mk(browser);
   try {
-    await onboard(page, ctx);
-
-    // Explainer: Next, Next
+    await page.goto(U, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(800);
+
+    // Explainer: Next (panel 1→2), Next (panel 2→3)
     for (const label of ['Next', 'Next']) {
-      const loc = page.getByRole('button', { name: label }).first();
+      const loc = page.getByRole('button', { name: label, exact: true }).first();
       try {
         await loc.waitFor({ state: 'visible', timeout: 5000 });
       } catch (_) { break; }
@@ -382,7 +385,7 @@ async function clickText(page, text) {
       log('explainer', label, m.inp, m.frames.max, 'lay', m.cdp.layout);
       await page.waitForTimeout(500);
     }
-    await finishOnboard(page);
+    await finishSetupAfterExplainer(page, ctx);
     await page.waitForTimeout(400);
     // Seed a realistic 60-day review history (~540 reviews on non-Logic cards) so Calendar,
     // Insights, Settings forecast, and Subjects mastery are measured under realistic load.
