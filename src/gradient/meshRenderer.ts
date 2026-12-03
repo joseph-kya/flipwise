@@ -628,20 +628,30 @@ function tick(now: number) {
   if (again) raf = requestAnimationFrame(tick);
 }
 
-function measure(s: Surface) {
-  const r = s.host.getBoundingClientRect();
-  s.rect = r.width && r.height ? r : null;
-  if (!r.width || !r.height) return;
-  const w = Math.max(32, Math.min(MAX_W, Math.round(r.width * SCALE)));
-  const h = Math.max(16, Math.round((w * r.height) / r.width));
-  s.end = s.scrim > 0 ? Math.min(0.9, s.scrimPx / r.width) : 0;
+function applySize(s: Surface, cssW: number, cssH: number) {
+  if (!cssW || !cssH) return;
+  const w = Math.max(32, Math.min(MAX_W, Math.round(cssW * SCALE)));
+  const h = Math.max(16, Math.round((w * cssH) / cssW));
+  s.end = s.scrim > 0 ? Math.min(0.9, s.scrimPx / cssW) : 0;
   if (s.w !== w || s.h !== h) {
     s.w = w;
     s.h = h;
     s.canvas.width = w;
     s.canvas.height = h;
+    s.dirty = true;
   }
-  s.dirty = true;
+}
+
+function measure(s: Surface, rect?: DOMRect) {
+  const r = rect ?? s.host.getBoundingClientRect();
+  s.rect = r.width && r.height ? r : null;
+  if (!r.width || !r.height) return;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
+  if (vh > 0 && vw > 0) {
+    s.onscreen = r.bottom >= 0 && r.top <= vh && r.right >= 0 && r.left <= vw;
+  }
+  applySize(s, r.width, r.height);
 }
 
 function onVisibilityChange() {
@@ -678,11 +688,18 @@ function observers() {
   }
   if (!ro && typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver((entries) => {
+      let changed = false;
       for (const e of entries) {
         const s = byHost.get(e.target);
-        if (s) measure(s);
+        if (s) {
+          s.rect = null;
+          const prevW = s.w;
+          const prevH = s.h;
+          applySize(s, e.contentRect.width, e.contentRect.height);
+          if (s.w !== prevW || s.h !== prevH) changed = true;
+        }
       }
-      schedule();
+      if (changed) schedule();
     });
   }
 }
@@ -815,7 +832,9 @@ export function mountMesh(
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return null;
 
+  // Read layout & computed styles BEFORE mutating the DOM (host.prepend) to avoid forced reflow.
   const css = getComputedStyle(host);
+  const initialRect = host.getBoundingClientRect();
   const s: Surface = {
     host,
     target: host.parentElement ?? host,
@@ -837,6 +856,7 @@ export function mountMesh(
     ptr: createInteractionState(),
     unbindPointer: null,
   };
+  measure(s, initialRect);
   s.unbindPointer = bindSurfacePointer(s);
   host.prepend(canvas);
   surfaces.add(s);
@@ -844,7 +864,6 @@ export function mountMesh(
   observers();
   io?.observe(host);
   ro?.observe(host);
-  measure(s);
   schedule();
 
   let dead = false;
