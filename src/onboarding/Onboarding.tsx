@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ImportedData } from '../anki/types';
+import { Ambient } from '../gradient/Ambient';
 import type { AccountController, AccountSnapshot } from '../sync/account';
 import { plural } from '../plural';
 import { Button, CheckIcon, ChevronLeft, ChevronRight, Group, SubjectIcon, SubjectTile, IconButton, Row, SectionFooter, SectionHeader, Switch } from '../ui';
@@ -208,14 +209,18 @@ export function Onboarding({ account, online, imported, onAddStarter, renderImpo
     const subjects = imported?.subjects.filter((s) => s.lectures.some((l) => l.cards.length)) ?? [];
     const cards = subjects.reduce((n, s) => n + s.lectures.reduce((m, l) => m + l.cards.length, 0), 0);
     body = (
-      <>
-        <h1 className="ob-title">You’re all set</h1>
-        <p className="ob-lead">
+      <div className="group hero-surface ob-done-hero">
+        <Ambient scrim={0.7} scrimPx={420} />
+        <span className="ob-done-badge" aria-hidden="true">
+          <CheckIcon size={22} />
+        </span>
+        <h1 className="ob-title ob-done-title">You’re all set</h1>
+        <p className="ob-lead ob-done-lead">
           {cards
             ? `${plural(cards, 'card')} across ${plural(subjects.length, 'course')}. Today shows what’s due; start there each day.`
             : 'Add decks any time from Subjects › Import. Today shows what’s due; start there each day.'}
         </p>
-      </>
+      </div>
     );
     actions = <Button variant="primary" size="full" onClick={onFinish}>Start studying</Button>;
   }

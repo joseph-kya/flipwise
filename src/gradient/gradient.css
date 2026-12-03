@@ -100,7 +100,9 @@
      The edge is a faint inner highlight drawn above the gradient (see ::after below). */
   background: var(--g0); border: 0; color: #fff;
   box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--g0) 55%, transparent);
+  user-select: none; -webkit-user-select: none;
 }
+:root[data-gradient="on"] .notes-hero { user-select: none; -webkit-user-select: none; }
 :root[data-gradient="on"] .hero-surface .due-figure { color: #fff; }
 :root[data-gradient="on"] .hero-surface .due-label { color: rgba(255, 255, 255, .8); }
 :root[data-gradient="on"] .hero-surface .due-row { min-height: 148px; }
@@ -117,6 +119,99 @@
 :root[data-gradient="on"] .subject-hero-surface .subject-orb {
   box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 4px 12px rgba(0, 0, 0, .25);
 }
+
+/* Settings → Appearance → Gradients live interactive preview */
+.gradient-preview-body {
+  min-height: 132px;
+  padding: var(--spacing-5);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.gradient-preview-title {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--label);
+}
+.gradient-preview-sub {
+  font-size: var(--text-sm);
+  color: var(--label-secondary);
+}
+:root[data-gradient="on"] .gradient-preview-surface .gradient-preview-title { color: #fff; }
+:root[data-gradient="on"] .gradient-preview-surface .gradient-preview-sub { color: rgba(255, 255, 255, .82); }
+
+/* Import complete celebration hero */
+.import-done-body {
+  min-height: 124px;
+  padding: var(--spacing-5);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-4);
+}
+.import-done-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-circle);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+.import-done-text { min-width: 0; }
+.import-done-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--label);
+}
+.import-done-sub {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  color: var(--label-secondary);
+}
+:root[data-gradient="on"] .import-done-hero .import-done-badge {
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+:root[data-gradient="on"] .import-done-hero .import-done-title { color: #fff; }
+:root[data-gradient="on"] .import-done-hero .import-done-sub { color: rgba(255, 255, 255, .82); }
+
+/* Onboarding completion ("You're all set") celebration hero */
+.ob-done-hero {
+  min-height: 212px;
+  padding: var(--spacing-6) var(--spacing-5);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--spacing-3);
+}
+.ob-done-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-circle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-tint);
+  color: var(--accent);
+  margin-bottom: var(--spacing-1);
+}
+.ob-done-lead { max-width: 34ch; }
+:root[data-gradient="on"] .ob-done-hero .ob-done-badge {
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .24);
+}
+:root[data-gradient="on"] .ob-done-hero .ob-done-title { color: #fff; }
+:root[data-gradient="on"] .ob-done-hero .ob-done-lead { color: rgba(255, 255, 255, .82); }
 
 /* 2 · Notes hero. Off: back to a plain page header. */
 .notes-hero { position: relative; isolation: isolate; }
