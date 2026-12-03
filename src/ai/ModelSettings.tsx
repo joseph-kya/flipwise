@@ -10,6 +10,7 @@ import {
   usage,
   type Usage,
 } from './providers';
+import { shortAutoLabel, shortModelName } from './shortLabels';
 import { getKey, type AiSettings, type Feature, type Provider } from './storage';
 
 const features: Record<Feature, string> = {
@@ -81,10 +82,15 @@ export function ModelSettings({
               ? (settings.models[feature] ?? '')
               : '';
             const options: SelectOption<string>[] = [
-              { value: '', label: `Automatic (${choices[0].name})` },
+              {
+                value: '',
+                label: `Automatic (${choices[0].name})`,
+                shortLabel: shortAutoLabel(choices[0].name),
+              },
               ...choices.map((model) => ({
                 value: model.id,
                 label: model.name,
+                shortLabel: shortModelName(model.name),
               })),
             ];
             return (

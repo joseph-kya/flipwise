@@ -527,6 +527,8 @@ export interface SelectOption<T extends string = string> {
   value: T;
   label: string;
   subtitle?: string;
+  /** Shown on the closed trigger only; the open menu keeps `label`. */
+  shortLabel?: string;
 }
 
 export function Select<T extends string>({
@@ -562,6 +564,7 @@ export function Select<T extends string>({
   const selectedIndex = options.findIndex((o) => o.value === value);
   const current = selectedIndex >= 0 ? options[selectedIndex] : null;
   const displayLabel = current?.label ?? placeholder;
+  const triggerLabel = current?.shortLabel ?? displayLabel;
   const accessibleName = `${ariaLabel}: ${displayLabel}`;
 
   // Measure viewport space so the menu never clips under the phone tab bar or off-screen
@@ -734,7 +737,7 @@ export function Select<T extends string>({
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
       >
-        <span className="ui-select-value">{displayLabel}</span>
+        <span className="ui-select-value">{triggerLabel}</span>
         <ChevronUpDown size={15} className="ui-select-chevron" />
       </button>
 

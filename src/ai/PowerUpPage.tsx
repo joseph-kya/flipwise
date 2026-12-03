@@ -33,6 +33,7 @@ const PROVIDER_OPTIONS: ReadonlyArray<SelectOption<ProviderChoice>> = [
   {
     value: 'auto',
     label: 'Automatic',
+    shortLabel: 'Auto',
     subtitle: 'OpenRouter when connected, else Gemini',
   },
   { value: 'openrouter', label: 'OpenRouter' },
