@@ -34,7 +34,7 @@ describe('Settings › Data', () => {
       expect(details.textContent).toContain(label);
     }
     // The top level keeps only Add cards and export.
-    const topLevel = [...host.querySelectorAll('section > .settings-group-stack > *:not(details)')].map((n) => n.textContent).join(' ');
+    const topLevel = Array.from(host.querySelectorAll('section > .settings-group-stack > *:not(details)')).map((n) => n.textContent).join(' ');
     expect(topLevel).toContain('Add cards');
     expect(topLevel).not.toContain('demo');
   });
