@@ -7,13 +7,17 @@ Implementation proposal for `motion/polish` at `b69d1d7`; mobile baseline 390px.
 Replace scattered radii with this proposed scale; current `sm: 10px`, `md: 14px` become slightly softer:
 
 ```css
---radius-xs: 6px;     /* code, tiny rectangular marks */
---radius-sm: 12px;    /* 44–52px buttons, inputs, small popovers */
---radius-md: 18px;    /* subject groups, cards, grouped settings */
---radius-lg: 24px;    /* larger study surfaces, centered dialogs */
---radius-sheet: 26px; /* mobile sheet top corners; bottom corners 0 */
---radius-pill: 999px; /* chips, tracks, handles only */
---radius-circle: 50%; /* circular icon buttons, dots, avatars */
+--radius-xs: 10px;       /* code, tiny rectangular marks */
+--radius-sm: 16px;       /* inputs, search, small popovers */
+--radius-md: 28px;       /* grouped list containers */
+--radius-lg: 32px;       /* cards and large study surfaces */
+--radius-sheet: 40px;    /* sheet corners (top on mobile; all sides on desktop) */
+--radius-tile: 14px;     /* 40px icon tiles; squircle where supported */
+--radius-tile-sm: 10px;  /* 28px tiles */
+--radius-tile-lg: 18px;  /* 56px tiles */
+--radius-rating: 20px;   /* Again / Hard / Good / Easy */
+--radius-pill: 999px;    /* buttons, chips, tracks, handles */
+--radius-circle: 50%;    /* circular icon buttons, dots, avatars */
 ```
 
 Size selects the radius, not component nesting depth. Keep icon tiles proportional: 28/40/56px tiles use 7/10/14px radii. Do not make ordinary buttons pills. Sheet desktop dialogs use `lg` on all corners.

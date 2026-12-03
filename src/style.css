@@ -10,11 +10,15 @@
   --text-lg: 1.375rem;
   --text-xl: 2.125rem;
 
-  --radius-xs: 6px;
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 24px;
-  --radius-sheet: 26px;
+  --radius-xs: 10px;
+  --radius-sm: 16px;
+  --radius-md: 28px;
+  --radius-lg: 32px;
+  --radius-sheet: 40px;
+  --radius-tile: 14px;
+  --radius-tile-sm: 10px;
+  --radius-tile-lg: 18px;
+  --radius-rating: 20px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -42,11 +46,15 @@
   --font-active: var(--font-sans);
 
   /* Radius scale */
-  --radius-xs: 6px;
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 24px;
-  --radius-sheet: 26px;
+  --radius-xs: 10px;
+  --radius-sm: 16px;
+  --radius-md: 28px;
+  --radius-lg: 32px;
+  --radius-sheet: 40px;
+  --radius-tile: 14px;
+  --radius-tile-sm: 10px;
+  --radius-tile-lg: 18px;
+  --radius-rating: 20px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -311,7 +319,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 /* Buttons */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-2);
-  min-height: 44px; padding: 0 var(--spacing-5); border-radius: var(--radius-sm);
+  min-height: 44px; padding: 0 var(--spacing-5); border-radius: var(--radius-pill);
   font-size: var(--text-sm); font-weight: 600; letter-spacing: -0.01em; white-space: nowrap;
   transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
@@ -798,7 +806,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
   --rating-active-pct: 25%;
   --rating-border-pct: 22%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  min-height: 52px; padding: 8px 6px; border-radius: var(--radius-sm);
+  min-height: 52px; padding: 8px 6px; border-radius: var(--radius-rating);
   font-size: var(--text-sm); font-weight: 600; line-height: 1.15; letter-spacing: -0.01em;
   text-align: center;
   color: var(--rating-ink);
@@ -943,7 +951,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-v
 .preview-card .card-meta { margin-bottom: var(--spacing-2); }
 .preview-card .card-question { font-size: var(--text-base); }
 .preview-ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--spacing-2); }
-.preview-rating { min-height: 44px; padding: 6px 4px; border-radius: var(--radius-sm); font-size: var(--text-xs); pointer-events: none; }
+.preview-rating { min-height: 44px; padding: 6px 4px; border-radius: var(--radius-rating); font-size: var(--text-xs); pointer-events: none; }
 
 .settings-section { display: flex; flex-direction: column; }
 .settings-group-stack { display: flex; flex-direction: column; gap: var(--spacing-3); }
@@ -1864,7 +1872,7 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   background: linear-gradient(to top, var(--bg) 70%, transparent);
 }
 .ob-actions-inner { max-width: 528px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: var(--spacing-2); }
-.ob-actions .btn-full { min-height: 50px; font-size: var(--text-base); border-radius: var(--radius-sm); }
+.ob-actions .btn-full { min-height: 50px; font-size: var(--text-base); border-radius: var(--radius-pill); }
 .ob-link { min-height: 44px; font-size: var(--text-sm); color: var(--label-secondary); }
 /* Desktop: the whole step column (progress + back, content, actions) is centred in the window,
    with a steady height so the progress bar doesn't jump between steps. */
@@ -2031,13 +2039,13 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .icon-tile {
   --tile: var(--accent);
   flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: 40px; height: 40px; border-radius: 10px; color: #fff;
+  width: 40px; height: 40px; border-radius: var(--radius-tile); color: #fff;
   background: linear-gradient(180deg, color-mix(in srgb, var(--tile) 84%, #fff), var(--tile));
   box-shadow: inset 0 0 0 0.5px color-mix(in srgb, #000 12%, transparent);
 }
 .icon-tile svg { stroke-width: 1.9; }
-.icon-tile-sm { width: 28px; height: 28px; border-radius: 7px; }
-.icon-tile-lg { width: 56px; height: 56px; border-radius: 14px; }
+.icon-tile-sm { width: 28px; height: 28px; border-radius: var(--radius-tile-sm); }
+.icon-tile-lg { width: 56px; height: 56px; border-radius: var(--radius-tile-lg); }
 :root[data-theme="black"] .icon-tile { box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08); }
 @media (prefers-contrast: more) { .icon-tile { background: var(--tile); } }
 
@@ -2207,7 +2215,7 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 @media (min-width: 768px) {
   .ui-sheet-backdrop { align-items: center; }
   .ui-sheet {
-    border-radius: var(--radius-lg); padding-bottom: var(--spacing-5);
+    border-radius: var(--radius-sheet); padding-bottom: var(--spacing-5);
     animation: sheet-pop var(--dur-base) var(--ease-out);
   }
   .ui-sheet.is-exiting {
@@ -2462,7 +2470,11 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   .ui-sheet,
   .complete-sheet,
   .ui-select-sheet,
-  .forecast {
+  .forecast,
+  .rating-btn,
+  .preview-rating,
+  .forecast-stat,
+  .exam-callout {
     corner-shape: squircle;
   }
 }
