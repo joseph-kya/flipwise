@@ -52,7 +52,9 @@ async function networkFirst(request) {
 
 /** Hashed assets never change under the same URL: cache first. */
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  const shell = await caches.open(SHELL);
+  // Match static precache entries when a module request adds an Origin header.
+  const cached = await shell.match(request, { ignoreVary: true }) || await caches.match(request);
   if (cached) return cached;
   const response = await fetch(request);
   if (response.ok && new URL(request.url).pathname.includes('/assets/')) (await caches.open(RUNTIME)).put(request, response.clone());
