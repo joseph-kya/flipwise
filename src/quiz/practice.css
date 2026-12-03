@@ -72,3 +72,12 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+.chat-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-reply a { text-decoration: underline; }
+.practice .ratings-bar {
+  position: static;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  animation: none;
+}

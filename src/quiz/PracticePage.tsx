@@ -183,6 +183,7 @@ export function PracticePage({
           backHref="#/subjects"
           backLabel="Subjects"
         />
+        <Button variant="secondary" href="#/practice/chat">Chat with your cards</Button>
         <label>
           Search
           <input

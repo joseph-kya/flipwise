@@ -1,3 +1,4 @@
+import { ChatPage } from './ai/ChatPage';
 import { PowerUpPage } from './ai/PowerUpPage';
 import { PracticePage } from './quiz/PracticePage';
 import { State } from 'ts-fsrs';
@@ -177,6 +178,7 @@ export function App() {
     setStudySheet(target);
     setRetainedStudySheet(target);
   }, []);
+  const [chatDraft, setChatDraft] = useState<string>();
   const [aiSheetOpen, setAiSheetOpen] = useState(false);
   const [retainedAiSheet, setRetainedAiSheet] = useState(false);
   const openAiSheet = useCallback(() => {
@@ -1041,7 +1043,7 @@ export function App() {
               </div>
             </Group>
 
-            <div className="practice-actions"><Button variant="secondary" href={`#/practice/quiz/${routeSubject.id}/all`}>Quick quiz</Button><Button variant="secondary" href={`#/practice/test/${routeSubject.id}/all`}>Test me</Button><Button variant="plain" href="#/practice/search">Search cards and notes</Button></div>
+            <div className="practice-actions"><Button variant="secondary" href={`#/practice/quiz/${routeSubject.id}/all`}>Quick quiz</Button><Button variant="secondary" href={`#/practice/test/${routeSubject.id}/all`}>Test me</Button><Button variant="plain" href="#/practice/search">Search cards and notes</Button><Button variant="plain" href={`#/practice/chat/${encodeURIComponent(routeSubject.id)}`}>Chat with cards</Button></div>
             <section aria-label="Lessons">
               <SectionHeader title="Lessons" />
               <Group inset="lessons" divider={false}>
@@ -1054,6 +1056,11 @@ export function App() {
               </Group>
             </section>
           </div>
+        ) : parts[0] === 'practice' && parts[1] === 'chat' ? (
+          <ChatPage key={hash} subjects={subjects} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} onDraft={draft => {
+            setChatDraft(draft);
+            openAiSheet();
+          }} />
         ) : parts[0] === 'practice' ? (
           <PracticePage key={hash} subjects={subjects} mode={parts[1] || 'search'} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} lectureId={parts[3] ? decodeURIComponent(parts[3]) : undefined} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
         ) : isStudyRoute ? (
@@ -1349,8 +1356,9 @@ export function App() {
         <Suspense fallback={null}>
           <AiImportSheet
             open={aiSheetOpen}
+            initialDraft={chatDraft}
             onClose={() => setAiSheetOpen(false)}
-            onExited={() => setRetainedAiSheet(false)}
+            onExited={() => { setRetainedAiSheet(false); setChatDraft(undefined); }}
             existing={imported}
             events={log}
             onCommit={commitImport}

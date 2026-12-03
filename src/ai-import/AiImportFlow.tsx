@@ -68,6 +68,7 @@ function writeDraft(text: string): void {
 }
 
 export interface AiImportFlowProps {
+  initialDraft?: string;
   existing: ImportedData | null;
   events: ReviewEvent[];
   onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
@@ -82,6 +83,7 @@ export interface AiImportFlowProps {
 }
 
 export function AiImportFlow({
+  initialDraft,
   existing,
   events,
   onCommit,
@@ -90,7 +92,7 @@ export function AiImportFlow({
   onOpenAdvanced,
   onOpenApkg,
 }: AiImportFlowProps) {
-  const [draft, setDraft] = useState<string>(readDraft);
+  const [draft, setDraft] = useState<string>(() => initialDraft ?? readDraft());
   const [debouncedDraft, setDebouncedDraft] = useState<string>(draft);
   const [sourceName, setSourceName] = useState<string>('AI cards');
   const [applySubjectMerges, setApplySubjectMerges] = useState<boolean>(false);
@@ -114,10 +116,10 @@ export function AiImportFlow({
   }, []);
 
   useEffect(() => {
-    writeDraft(draft);
+    if (initialDraft === undefined) writeDraft(draft);
     const id = window.setTimeout(() => setDebouncedDraft(draft), 180);
     return () => window.clearTimeout(id);
-  }, [draft]);
+  }, [draft, initialDraft]);
 
   useEffect(() => {
     if (copyFallback) {
@@ -220,7 +222,7 @@ export function AiImportFlow({
       setDraft('');
       setDebouncedDraft('');
       setPreviewOverride(null);
-      writeDraft('');
+      if (initialDraft === undefined) writeDraft('');
       setStep('done');
     } catch (e) {
       setCommitError(e instanceof Error ? e.message : String(e));

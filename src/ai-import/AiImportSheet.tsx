@@ -5,6 +5,7 @@ import { AiImportFlow } from './AiImportFlow';
 
 export function AiImportSheet({
   open,
+  initialDraft,
   onClose,
   onExited,
   existing,
@@ -13,6 +14,7 @@ export function AiImportSheet({
   onOpenApkg,
 }: {
   open: boolean;
+  initialDraft?: string;
   onClose: () => void;
   onExited?: () => void;
   existing: ImportedData | null;
@@ -28,9 +30,11 @@ export function AiImportSheet({
       wide
       band={false}
       title="Import with your AI"
-      subtitle="Turn lecture PDFs into flashcards with ChatGPT, Claude or Gemini"
+      subtitle={initialDraft ? "Review and edit your draft card" : "Turn lecture PDFs into flashcards with ChatGPT, Claude or Gemini"}
     >
       <AiImportFlow
+        key={initialDraft ?? "import"}
+        initialDraft={initialDraft}
         existing={existing}
         events={events}
         onCommit={onCommit}

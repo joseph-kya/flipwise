@@ -128,11 +128,27 @@ export class AiUnavailable extends Error {
     this.name = 'AiUnavailable';
   }
 }
+const geminiEstimates: Record<string, number> = {
+  'gemini-4-hydrogen': 20,
+  'gemini-3.8-flash': 20,
+  'gemini-3.5-flash-lite': 500,
+  'gemini-3.1-flash-lite': 500,
+};
+export function estimatedRemaining(
+  provider: Provider,
+  model: string,
+  count: number,
+) {
+  const cap = provider === 'openrouter' ? 50 : geminiEstimates[model];
+  return cap === undefined ? undefined : Math.max(0, cap - count);
+}
+
 export interface AiReply {
   text: string;
   provider: Provider;
   model: string;
   used: number;
+  remaining?: number;
 }
 export async function generate(
   feature: Feature,
@@ -250,11 +266,15 @@ export async function generate(
         hadError = true;
         continue;
       }
+      const used = (
+        await usage(provider, provider === 'openrouter' ? 'all' : model.id)
+      ).count;
       return {
         text,
         provider,
         model: model.id,
-        used: (await usage(provider, model.id)).count,
+        used,
+        remaining: estimatedRemaining(provider, model.id, used),
       };
     } catch {
       hadError = true;
