@@ -345,7 +345,7 @@
 :root[data-gradient="off"] .subject-orb::after { display: none; }
 @media (prefers-contrast: more) { .subject-orb { background: var(--tile); } .subject-orb::after { display: none; } }
 
-/* Full-screen backdrops (variant="full": Home, practice): colour pools spread over the whole
+/* Reduced gradient (Settings → Appearance; variant="full": Home, practice): colour pools spread over the whole
    viewport on a soft diagonal, and the scrim is even, matching the shader's full mode. */
 .ambient[data-variant="full"] {
   background:
@@ -372,12 +372,16 @@
   z-index: -1;
   border-radius: 0;
 }
-/* Subtle full-viewport veil so centred white text keeps >= 4.5:1 contrast across all 9 palettes. */
+/* Onboarding's top/bottom edge veils (background shared with .ob-scrim in style.css). The field
+   itself is never dimmed; the due count and Study cluster get their own local veil below. */
 .home-backdrop-scrim {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+/* Reduced gradient: the 48b85d6 veil, a subtle full-viewport radial over the calm even field. */
+.home-backdrop-scrim.is-reduced {
   background: radial-gradient(85% 70% at 50% 48%, color-mix(in srgb, var(--g-deep) 44%, transparent) 0%, color-mix(in srgb, var(--g-deep) 24%, transparent) 100%);
 }
 :root[data-gradient="off"] .home-backdrop-scrim { display: none; }
@@ -420,10 +424,31 @@
 :root[data-gradient="on"][data-home-bg="on"] .tab-item[aria-current="page"] {
   color: #fff;
 }
+/* Local veil: a soft deep pool under the date / count / Study cluster only, so white type stays
+   readable over bright blobs while the rest of the field keeps its full colour. */
+:root[data-gradient="on"][data-home-bg="on"] .home-stage {
+  position: relative;
+  isolation: isolate;
+}
+:root[data-gradient="on"][data-home-bg="on"]:not([data-gradient-reduced="on"]) .home-stage::before {
+  content: '';
+  position: absolute;
+  inset: -12% -22%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--g-deep) 58%, transparent) 0%, color-mix(in srgb, var(--g-deep) 34%, transparent) 55%, transparent 100%);
+  filter: blur(8px);
+}
+:root[data-gradient="on"][data-home-bg="on"] :is(.home-date, .home-breakdown, .home-sub, .home-count, .home-headline, .home-label) {
+  text-shadow: 0 1px 2px rgb(0 0 0 / .28), 0 2px 18px color-mix(in srgb, var(--g-deep) 70%, transparent);
+}
+:root[data-gradient="on"][data-home-bg="on"] :is(.home-date, .home-breakdown) {
+  font-weight: 600;
+}
 :root[data-gradient="on"][data-home-bg="on"] .home-date,
 :root[data-gradient="on"][data-home-bg="on"] .home-breakdown,
 :root[data-gradient="on"][data-home-bg="on"] .home-sub {
-  color: rgba(255, 255, 255, .84);
+  color: rgba(255, 255, 255, .92);
 }
 :root[data-gradient="on"][data-home-bg="on"] .home-count,
 :root[data-gradient="on"][data-home-bg="on"] .home-headline,

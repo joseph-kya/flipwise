@@ -2004,6 +2004,12 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   inset: 0;
   z-index: 1;
   pointer-events: none;
+}
+/* The same edge veils sit over the Home and practice backdrops (gradient.css, practice.css):
+   they keep top/bottom chrome readable without darkening the shader field itself. */
+.ob-scrim,
+.home-backdrop-scrim,
+.practice-backdrop-veil {
   background:
     linear-gradient(
       to bottom,

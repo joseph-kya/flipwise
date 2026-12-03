@@ -42,6 +42,12 @@ export interface AppearanceSettings {
   gradientMotion: GradientMotion;
   gradientPalette: GradientPalette;
   gradientIntensity: GradientIntensity;
+  /**
+   * Reduced gradient: Home and the full-screen practice backdrops use the calmer, darker even
+   * field (Ambient variant="full", even 0.75 scrim). Off (default): the vivid onboarding field.
+   * Cards and heroes are the same either way.
+   */
+  gradientReduced: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'flipwise.appearance.v1';
@@ -62,6 +68,7 @@ export const DEFAULT_SETTINGS: AppearanceSettings = {
   gradientMotion: 'animated',
   gradientPalette: 'ocean',
   gradientIntensity: 'bold',
+  gradientReduced: false,
 };
 
 export const GRADIENT_PALETTES: ReadonlyArray<{ id: GradientPalette; label: string; swatch: string }> = [
@@ -140,6 +147,7 @@ export function sanitizeSettings(input: unknown): AppearanceSettings {
     gradientMotion: raw.gradientMotion === 'animated' || raw.gradientMotion === 'still' ? raw.gradientMotion : DEFAULT_SETTINGS.gradientMotion,
     gradientPalette: isGradientPalette(raw.gradientPalette) ? raw.gradientPalette : DEFAULT_SETTINGS.gradientPalette,
     gradientIntensity: raw.gradientIntensity === 'subtle' || raw.gradientIntensity === 'bold' ? raw.gradientIntensity : DEFAULT_SETTINGS.gradientIntensity,
+    gradientReduced: typeof raw.gradientReduced === 'boolean' ? raw.gradientReduced : DEFAULT_SETTINGS.gradientReduced,
   };
 }
 
@@ -209,5 +217,6 @@ export function applyAppearance(
   root.dataset.gradientMotion = resolveGradientMotion(settings.gradientMotion, effectiveMotion);
   root.dataset.gradientPalette = settings.gradientPalette;
   root.dataset.gradientIntensity = settings.gradientIntensity;
+  root.dataset.gradientReduced = settings.gradientReduced ? 'on' : 'off';
   return effectiveMotion;
 }

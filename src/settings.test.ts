@@ -49,9 +49,19 @@ describe('settings', () => {
       gradientMotion: 'still',
       gradientPalette: 'ember',
       gradientIntensity: 'subtle',
+      gradientReduced: true,
     };
     saveSettings(custom, storage);
     expect(loadSettings(storage)).toEqual(custom);
+  });
+
+  it('defaults Reduced gradient to off and reflects it on <html>', () => {
+    expect(DEFAULT_SETTINGS.gradientReduced).toBe(false);
+    const root = { dataset: {} as DOMStringMap } as HTMLElement;
+    applyAppearance({ ...DEFAULT_SETTINGS, gradientReduced: true }, false, root);
+    expect(root.dataset.gradientReduced).toBe('on');
+    applyAppearance(DEFAULT_SETTINGS, false, root);
+    expect(root.dataset.gradientReduced).toBe('off');
   });
 
   it('falls back to defaults on corrupt JSON or invalid values', () => {
@@ -92,6 +102,7 @@ describe('settings', () => {
       gradientMotion: 'animated',
       gradientPalette: 'ocean',
       gradientIntensity: 'bold',
+      gradientReduced: false,
     });
   });
 

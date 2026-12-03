@@ -1235,9 +1235,32 @@
 
 /* ---------- Full-page gradient on quiz, Test me and chat (PracticeBackdrop) ----------
  * One fixed <Ambient> behind everything in .app; cards, bubbles, chrome and the tab bar keep their
- * own opaque surfaces. Text that sits straight on the page turns white over the 75% scrim
- * (checked as "Practice backdrop" in scripts/gradient-contrast.cjs). Gradients off: the
- * Ambient is hidden and none of the rules below apply. */
+ * own opaque surfaces. The field is the onboarding one (scrim 0, never dimmed); text that sits
+ * straight on the page turns white with a text shadow, over onboarding's top/bottom edge veils
+ * (.practice-backdrop-veil, background shared with .ob-scrim). Gradients off: the Ambient is
+ * hidden and none of the rules below apply. */
+.practice-backdrop-veil {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 520ms var(--ease-out);
+}
+.practice-backdrop-veil.is-shown {
+  opacity: 1;
+}
+:root[data-gradient='off'] .practice-backdrop-veil {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .practice-backdrop-veil {
+    transition-duration: 200ms;
+  }
+}
+:root[data-motion='off'] .practice-backdrop-veil {
+  transition: none;
+}
 .ambient.practice-backdrop {
   position: fixed;
   inset: 0;
@@ -1282,6 +1305,10 @@
 :root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero::before {
   display: none;
 }
+/* Veil the type, not the mesh: header text on the bare field carries its own shadow. */
+:root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero :is(.page-title, .page-sub, .chat-scope-kicker, .practice-hero-meta) {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 18px color-mix(in srgb, var(--g-deep) 75%, transparent);
+}
 :root[data-gradient='on'][data-practice-bg='on'] .practice .back-link,
 :root[data-gradient='on'][data-practice-bg='on'] .practice > p:not(.practice-error, .chat-page-context),
 :root[data-gradient='on'][data-practice-bg='on'] .practice > h2,
@@ -1290,7 +1317,8 @@
 :root[data-gradient='on'][data-practice-bg='on'] .practice-field > span,
 :root[data-gradient='on'][data-practice-bg='on'] .chat-starters > p,
 :root[data-gradient='on'][data-practice-bg='on'] .app-footer {
-  color: rgb(255 255 255 / 0.9);
+  color: rgb(255 255 255 / 0.94);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 16px color-mix(in srgb, var(--g-deep) 75%, transparent);
 }
 :root[data-gradient='on'][data-practice-bg='on'] .practice input,
 :root[data-gradient='on'][data-practice-bg='on'] .practice textarea,

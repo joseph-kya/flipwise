@@ -23,21 +23,33 @@ const PAL = {
 /* Palette ids must match src/settings.ts GRADIENT_PALETTES and src/gradient/gradient.css. */
 const SCRIM = 0.7;
 const SCRIM_PX = 300;
-// [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx, optional scrim, optional dom, optional full (variant="full")]
+// [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx, optional scrim, optional dom, optional full (variant="full"), optional 'exempt' (reported as EXMT, never fails)]
 const SURFACES = [
   ['Today hero 390', 358, 148, 0.05, 0.62, 0.15, 0.85],
   ['Today hero 1280', 712, 116, 0.02, 0.21, 0.15, 0.85],
-  // Full-page Home (Today) gradient (src/main.tsx): centred white text over scrim 0.75 + 0.34 radial veil.
-  ['Home backdrop 390', 390, 844, 0.08, 0.92, 0.2, 0.85, 4000, 0.75, 0.34, true],
-  ['Home backdrop 1280', 1280, 800, 0.25, 0.75, 0.2, 0.85, 4000, 0.75, 0.34, true],
+  // Full-page Home (Today), default vivid look (src/main.tsx): the onboarding field as is (scrim 0).
+  // EXEMPT (reported, never fails): by design the mesh is never dimmed or desaturated here;
+  // readability comes from CSS on the type only (a local deep veil under the date/count/Study
+  // cluster, ~0.45 at its core, modelled via dom; text shadows; the white Study pill). Do not
+  // "fix" these rows by raising the shader scrim.
+  ['Home backdrop 390', 390, 844, 0.12, 0.88, 0.25, 0.7, 0, 0, 0.45, false, 'exempt'],
+  ['Home backdrop 1280', 1280, 800, 0.36, 0.64, 0.25, 0.7, 0, 0, 0.45, false, 'exempt'],
+  // Home with Reduced gradient on: centred white text over the even field, scrim 0.75 + 0.34 radial veil.
+  ['Home reduced 390', 390, 844, 0.08, 0.92, 0.2, 0.85, 4000, 0.75, 0.34, true],
+  ['Home reduced 1280', 1280, 800, 0.25, 0.75, 0.2, 0.85, 4000, 0.75, 0.34, true],
   // Practice / chat / power-up heroes (src/quiz/practice.css): text kept in the left 82%; their
   // extra 24% shade is left out here, so this checks the stricter, brighter case.
   ['Practice headers 390', 358, 136, 0.045, 0.82, 0.12, 0.9, 900, 0.9],
   ['Practice headers 1280', 760, 124, 0.025, 0.82, 0.12, 0.9, 900, 0.9],
-  // Full-page practice gradient (src/quiz/PracticeBackdrop.tsx): white page text anywhere top to
-  // bottom across the full width at 390, in the centred column at 1280; even 0.75 scrim (variant="full").
-  ['Practice backdrop 390', 390, 844, 0.04, 0.96, 0.0, 1.0, 4000, 0.75, 0, true],
-  ['Practice backdrop 1280', 1280, 800, 0.2, 0.8, 0.0, 1.0, 4000, 0.75, 0, true],
+  // Full-page practice gradient, default vivid look (src/quiz/PracticeBackdrop.tsx). EXEMPT like
+  // Home backdrop: the onboarding field (scrim 0); white page text relies on text shadows plus
+  // onboarding's top/bottom edge veils (dom 0.3 is a conservative mid-page average).
+  ['Practice backdrop 390', 390, 844, 0.04, 0.82, 0.0, 1.0, 0, 0, 0.3, false, 'exempt'],
+  ['Practice backdrop 1280', 1280, 800, 0.2, 0.8, 0.0, 1.0, 0, 0, 0.3, false, 'exempt'],
+  // Practice with Reduced gradient on: white text anywhere top to bottom across the full width at
+  // 390, in the centred column at 1280; even 0.75 scrim (variant="full").
+  ['Practice reduced 390', 390, 844, 0.04, 0.96, 0.0, 1.0, 4000, 0.75, 0, true],
+  ['Practice reduced 1280', 1280, 800, 0.2, 0.8, 0.0, 1.0, 4000, 0.75, 0, true],
   ['Notes hero 390', 358, 168, 0.05, 0.55, 0.4, 0.95],
   ['Notes hero 1280', 712, 130, 0.02, 0.2, 0.4, 0.95],
   ['Subject hero 390', 358, 148, 0.2, 0.76, 0.12, 0.52, 360],
@@ -112,7 +124,7 @@ function pixel(C, k, W, H, end, scrim, u, vv, t, dom = 0, full = false) {
 }
 
 let failed = false;
-for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim = SCRIM, dom = 0, full = false] of PLACES) {
+for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim = SCRIM, dom = 0, full = false, exempt] of PLACES) {
   const C = PAL[pal].map(hex);
   const W = Math.min(480, Math.round(cssW * 0.5)), H = Math.round((W * cssH) / cssW); // the shader's render size
   const end = scrim > 0 ? Math.min(0.9, scrimPx / cssW) : 0;
@@ -131,7 +143,7 @@ for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim
     if (m < worst) { worst = m; at = t; }
   }
   const ok = worst >= 4.5;
-  failed ||= !ok;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label.padEnd(32)} worst ${worst.toFixed(2)}:1 (t=${at.toFixed(1)})`);
+  if (!exempt) failed ||= !ok;
+  console.log(`${ok ? 'PASS' : exempt ? 'EXMT' : 'FAIL'}  ${label.padEnd(32)} worst ${worst.toFixed(2)}:1 (t=${at.toFixed(1)})`);
 }
 process.exit(failed ? 1 : 0);

@@ -211,6 +211,19 @@ export function AppearanceSettings({
             }
           />
         )}
+        {settings.gradientSurfaces && (
+          <Row
+            title="Reduced gradient"
+            subtitle="Calmer, darker Today and practice backgrounds"
+            trailing={
+              <Switch
+                ariaLabel="Reduced gradient"
+                checked={settings.gradientReduced}
+                onChange={(gradientReduced) => onChange({ gradientReduced })}
+              />
+            }
+          />
+        )}
       </Group>
     </div>
   );

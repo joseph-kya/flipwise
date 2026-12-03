@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Ambient } from '../gradient/Ambient';
+import { useEffect, useState, type RefObject } from 'react';
+import { Ambient, useGradientState } from '../gradient/Ambient';
 
 /** Screens whose whole page turns into the gradient: quiz (incl. AI quiz), Test me and chat. */
 export const isImmersivePractice = (parts: readonly string[]) =>
@@ -17,11 +17,21 @@ function fadeMs(): number {
 /**
  * Full-screen practice background. It is one more <Ambient> surface, so it draws from the same
  * shared WebGL canvas and rAF loop as every hero (no second context), follows Gradients off /
- * still / palette / intensity, and is only mounted while shown or fading out. Rendered as a
- * direct child of .app so the app itself is its pointer target: drags on empty page swirl it,
- * taps on controls are ignored by the renderer and scrolls cancel the swirl.
+ * still / palette / intensity, and is only mounted while shown or fading out.
+ *
+ * It uses the onboarding configuration (OnboardingStage): scrim 0, so the shader field keeps its
+ * bright blobs and the light band isn't pinned to the right edge. White page text gets its
+ * contrast from the edge veil below and a text shadow (practice.css), never from dimming the mesh.
+ * The .app root is the pointer target: drags on empty page swirl it, taps on controls are
+ * ignored by the renderer and scrolls cancel the swirl.
  */
-export function PracticeBackdrop({ active }: { active: boolean }) {
+export function PracticeBackdrop({
+  active,
+  pointerTarget,
+}: {
+  active: boolean;
+  pointerTarget?: RefObject<HTMLElement | null>;
+}) {
   const [mounted, setMounted] = useState(active);
   const [shown, setShown] = useState(false);
   // Page text turns white only once the backdrop is fully opaque, and turns back only once it
@@ -63,12 +73,29 @@ export function PracticeBackdrop({ active }: { active: boolean }) {
     };
   }, [textOn]);
 
+  const { reduced } = useGradientState();
+
   if (!mounted) return null;
+  // Settings → Appearance → Reduced gradient: the calm even field (variant="full", even scrim).
+  if (reduced) {
+    return (
+      <Ambient
+        variant="full"
+        scrim={0.75}
+        pointerTarget={pointerTarget}
+        className={`practice-backdrop${shown ? ' is-shown' : ''}`}
+      />
+    );
+  }
   return (
-    <Ambient
-      variant="full"
-      scrim={0.75}
-      className={`practice-backdrop${shown ? ' is-shown' : ''}`}
-    />
+    <>
+      <Ambient
+        scrim={0}
+        scrimPx={0}
+        pointerTarget={pointerTarget}
+        className={`practice-backdrop${shown ? ' is-shown' : ''}`}
+      />
+      <div className={`practice-backdrop-veil${shown ? ' is-shown' : ''}`} aria-hidden="true" />
+    </>
   );
 }

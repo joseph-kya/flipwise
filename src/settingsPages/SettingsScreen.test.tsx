@@ -64,12 +64,12 @@ describe('Settings', () => {
     expect(render({ area: 'nope' }).host.querySelector('.settings-root')).toBeTruthy();
   });
 
-  it('Appearance has five controls, Palette only while Gradients is on, and a back link to Settings', () => {
+  it('Appearance has five controls, Palette and Reduced gradient only while Gradients is on, and a back link to Settings', () => {
     const { host } = render({ area: 'appearance' });
     const back = host.querySelector('a.back-link')!;
     expect(back.getAttribute('href')).toBe('#/settings');
     expect(host.querySelector('h1')!.textContent).toBe('Appearance');
-    expect(rowTitles(host)).toEqual(['Theme', 'Accent', 'Text size', 'Motion', 'Gradients', 'Palette']);
+    expect(rowTitles(host)).toEqual(['Theme', 'Accent', 'Text size', 'Motion', 'Gradients', 'Palette', 'Reduced gradient']);
     for (const gone of ['Card style', 'Font', 'App background', 'Gradient motion', 'Intensity']) {
       expect(rowTitles(host)).not.toContain(gone);
     }

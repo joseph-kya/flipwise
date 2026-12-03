@@ -18,9 +18,11 @@ interface GradientState {
   animate: boolean;
   /** Palette + intensity: a change re-reads the colours in place (see refreshLook). */
   look: string;
+  /** Settings → Appearance → Reduced gradient: full-screen backdrops use the calm even field. */
+  reduced: boolean;
 }
 
-const OFF: GradientState = { on: false, animate: false, look: '' };
+const OFF: GradientState = { on: false, animate: false, look: '', reduced: false };
 let snapshot: GradientState = OFF;
 
 function read(): GradientState {
@@ -29,8 +31,9 @@ function read(): GradientState {
   const on = ds.gradient === 'on';
   const animate = on && ds.gradientMotion === 'animated';
   const look = `${ds.gradientPalette ?? ''}/${ds.gradientIntensity ?? ''}`;
-  if (on !== snapshot.on || animate !== snapshot.animate || look !== snapshot.look) {
-    snapshot = { on, animate, look };
+  const reduced = on && ds.gradientReduced === 'on';
+  if (on !== snapshot.on || animate !== snapshot.animate || look !== snapshot.look || reduced !== snapshot.reduced) {
+    snapshot = { on, animate, look, reduced };
   }
   return snapshot;
 }
@@ -40,7 +43,7 @@ function subscribe(cb: () => void): () => void {
   const mo = new MutationObserver(cb);
   mo.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-gradient', 'data-gradient-motion', 'data-gradient-palette', 'data-gradient-intensity'],
+    attributeFilter: ['data-gradient', 'data-gradient-motion', 'data-gradient-palette', 'data-gradient-intensity', 'data-gradient-reduced'],
   });
   return () => mo.disconnect();
 }

@@ -45,7 +45,7 @@ import { createRoot } from 'react-dom/client';
 import { type Subject } from './demoSubjects';
 import './style.css';
 import './gradient/gradient.css';
-import { Ambient, installPageVisibility } from './gradient/Ambient';
+import { Ambient, installPageVisibility, useGradientState } from './gradient/Ambient';
 import './pwa/runtime';
 import { UpdatePrompt } from './pwa/InstallApp';
 import { type ReviewEvent } from './reviewLog';
@@ -163,6 +163,9 @@ const noSubscribe = () => () => undefined;
 const noSnapshot = () => null;
 
 export function App() {
+  /** The .app root: pointer target for the full-screen Home and practice gradients (as onboarding). */
+  const appRef = useRef<HTMLDivElement>(null);
+  const { reduced: gradientReduced } = useGradientState();
   const [imported, setImported] = useState<ImportedData | null>(null);
   // Demo decks: an explicit choice wins; otherwise they show only until real decks exist.
   const [showDemoPref, setShowDemoPref] = useState<boolean | null>(() => {
@@ -907,7 +910,7 @@ export function App() {
   return (
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
-      <div className={`app${immersive ? ' app-immersive' : ''}${isHomeRoute ? ' app-home' : ''}`} aria-hidden={Boolean(noteOverlay)}>
+      <div ref={appRef} className={`app${immersive ? ' app-immersive' : ''}${isHomeRoute ? ' app-home' : ''}`} aria-hidden={Boolean(noteOverlay)}>
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">
@@ -1392,11 +1395,24 @@ export function App() {
       </main>
       {isHomeRoute && (
         <>
-          <Ambient variant="full" scrim={0.75} className="home-backdrop" />
-          <div className="home-backdrop-scrim" aria-hidden="true" />
+          {gradientReduced ? (
+            // Reduced gradient: the calm even field with an even 0.75 scrim and a soft radial veil.
+            <>
+              <Ambient variant="full" scrim={0.75} pointerTarget={appRef} className="home-backdrop" />
+              <div className="home-backdrop-scrim is-reduced" aria-hidden="true" />
+            </>
+          ) : (
+            // Default: the same field as onboarding (OnboardingStage): no shader scrim, so the ramp
+            // isn't pushed to the right edge; .app is the pointer target so drags on empty page swirl
+            // it. Readability comes from the edge veils and the local veil under the text block.
+            <>
+              <Ambient scrim={0} scrimPx={0} pointerTarget={appRef} className="home-backdrop" />
+              <div className="home-backdrop-scrim" aria-hidden="true" />
+            </>
+          )}
         </>
       )}
-      <PracticeBackdrop active={immersive} />
+      <PracticeBackdrop active={immersive} pointerTarget={appRef} />
 
       {showTabBar && (
         <nav className="tabbar" aria-label="Tab navigation">
