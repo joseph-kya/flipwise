@@ -7,6 +7,8 @@ import {
   applyPointerUp,
   createInteractionState,
   isInteractiveTarget,
+  lookFadeProgress,
+  mixColors,
   mountMesh,
   needsFastFrame,
   stepInteraction,
@@ -244,5 +246,20 @@ describe('gradient fluid pointer interaction', () => {
     getCtxSpy.mockRestore();
     rafSpy.mockRestore();
     cancelSpy.mockRestore();
+  });
+});
+
+describe('palette crossfade', () => {
+  it('eases out from the old palette to the new one in ~420ms and lands exactly', () => {
+    expect(lookFadeProgress(0)).toBe(0);
+    expect(lookFadeProgress(105)).toBeGreaterThan(0.5); // most of the change lands early
+    expect(lookFadeProgress(420)).toBe(1);
+    expect(lookFadeProgress(9999)).toBe(1);
+    expect(lookFadeProgress(-5)).toBe(0);
+    const from: [number, number, number][] = [[0, 0, 0], [1, 1, 1]];
+    const to: [number, number, number][] = [[1, 0.5, 0], [0, 0, 0]];
+    expect(mixColors(from, to, 0)).toEqual(from);
+    expect(mixColors(from, to, 1)).toEqual(to);
+    expect(mixColors(from, to, 0.5)).toEqual([[0.5, 0.25, 0], [0.5, 0.5, 0.5]]);
   });
 });

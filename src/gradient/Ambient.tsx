@@ -16,7 +16,7 @@ export type AmbientVariant = 'card' | 'band';
 interface GradientState {
   on: boolean;
   animate: boolean;
-  /** Palette + intensity: a change re-reads the colours. */
+  /** Palette + intensity: a change re-reads the colours in place (see refreshLook). */
   look: string;
 }
 
@@ -149,11 +149,20 @@ export function Ambient({
       handle.current?.destroy();
       handle.current = null;
     };
-  }, [on, scrim, scrimPx, look, pointerTarget]);
+  }, [on, scrim, scrimPx, pointerTarget]);
 
   useEffect(() => {
     handle.current?.setAnimate(effectiveAnimate);
   }, [effectiveAnimate]);
+
+  // A new palette keeps the same surface (and any swirl in progress) and crossfades its colours.
+  // A mesh still loading reads the current colours when it mounts.
+  const lastLook = useRef(look);
+  useEffect(() => {
+    if (lastLook.current === look) return;
+    lastLook.current = look;
+    handle.current?.refreshLook();
+  }, [look]);
 
   return (
     <div

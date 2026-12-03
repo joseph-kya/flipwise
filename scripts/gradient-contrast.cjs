@@ -5,13 +5,21 @@
  * white text at 80% opacity (the secondary labels; pure white is higher) over the text zone of
  * each place that puts text on a full-intensity gradient. Fails below WCAG AA 4.5:1.
  *
- *   node scripts/gradient-contrast.cjs
+ *   node scripts/gradient-contrast.cjs            # every palette
+ *   node scripts/gradient-contrast.cjs moss gold  # just these
  */
 const PAL = {
   ocean: ['#0a0f2e', '#1a2bd6', '#3fd8e8', '#dcdcdc', '#070b24'],
   dusk: ['#1a1a2a', '#3b3a9e', '#5a5ad8', '#d6b0e0', '#141420'],
   ember: ['#2a0710', '#8e0c2c', '#c8143c', '#f5a040', '#3d0814'],
+  moss: ['#07130d', '#194a30', '#4a9256', '#c8da98', '#06110b'],
+  twilight: ['#0c1424', '#2c4a7a', '#c86a6a', '#f2c9a8', '#0a1020'],
+  glacier: ['#05111a', '#12405a', '#62b2b4', '#c8dde0', '#05101a'],
+  rose: ['#210a17', '#7a2350', '#d0587e', '#f6d2d6', '#1a0712'],
+  gold: ['#1a1005', '#5a390d', '#c08a28', '#e6ca84', '#140d04'],
+  ink: ['#07080c', '#262a34', '#56607a', '#c4c9d2', '#050608'],
 };
+/* Palette ids must match src/settings.ts GRADIENT_PALETTES and src/gradient/gradient.css. */
 const SCRIM = 0.7;
 const SCRIM_PX = 300;
 // [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx, optional scrim, optional dom]
@@ -44,7 +52,8 @@ const SURFACES = [
 ];
 const INTENSITY = { bold: 1 }; // 'subtle' is no longer offered (renders as bold)
 const PLACES = [];
-for (const pal of Object.keys(PAL)) {
+const only = process.argv.slice(2);
+for (const pal of Object.keys(PAL).filter((p) => !only.length || only.includes(p))) {
   for (const [level, k] of Object.entries(INTENSITY)) {
     for (const [label, ...rest] of SURFACES) PLACES.push([`${label} ${pal}/${level}`, pal, k, ...rest]);
   }

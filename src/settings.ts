@@ -6,7 +6,16 @@ export type TextSize = 'sm' | 'md' | 'lg';
 export type MotionSetting = 'full' | 'reduced' | 'off';
 export type EffectiveMotion = 'full' | 'reduced' | 'off';
 export type GradientMotion = 'animated' | 'still';
-export type GradientPalette = 'ocean' | 'dusk' | 'ember';
+export type GradientPalette =
+  | 'ocean'
+  | 'dusk'
+  | 'ember'
+  | 'moss'
+  | 'twilight'
+  | 'glacier'
+  | 'rose'
+  | 'gold'
+  | 'ink';
 export type GradientIntensity = 'subtle' | 'bold';
 
 export type PacePreset = 'slow' | 'medium' | 'aggressive' | 'exam' | 'custom';
@@ -59,7 +68,20 @@ export const GRADIENT_PALETTES: ReadonlyArray<{ id: GradientPalette; label: stri
   { id: 'ocean', label: 'Ocean', swatch: 'linear-gradient(135deg, #0a0f2e, #1a2bd6 45%, #3fd8e8 80%, #dcdcdc)' },
   { id: 'dusk', label: 'Dusk', swatch: 'linear-gradient(135deg, #1a1a2a, #5a5ad8 55%, #d6b0e0)' },
   { id: 'ember', label: 'Ember', swatch: 'linear-gradient(135deg, #2a0710, #c8143c 55%, #f5a040)' },
+  { id: 'moss', label: 'Moss', swatch: 'linear-gradient(135deg, #07130d, #194a30 45%, #4a9256 75%, #c8da98)' },
+  { id: 'twilight', label: 'Twilight', swatch: 'linear-gradient(135deg, #0c1424, #2c4a7a 45%, #c86a6a 75%, #f2c9a8)' },
+  { id: 'glacier', label: 'Glacier', swatch: 'linear-gradient(135deg, #05111a, #12405a 45%, #62b2b4 75%, #c8dde0)' },
+  { id: 'rose', label: 'Rose', swatch: 'linear-gradient(135deg, #210a17, #7a2350 45%, #d0587e 75%, #f6d2d6)' },
+  { id: 'gold', label: 'Gold', swatch: 'linear-gradient(135deg, #1a1005, #5a390d 45%, #c08a28 75%, #e6ca84)' },
+  { id: 'ink', label: 'Ink', swatch: 'linear-gradient(135deg, #07080c, #262a34 45%, #56607a 75%, #c4c9d2)' },
 ];
+
+const VALID_PALETTES = new Set<string>(GRADIENT_PALETTES.map((p) => p.id));
+
+/** True for a palette id this build knows (anything else falls back to Ocean). */
+export function isGradientPalette(id: unknown): id is GradientPalette {
+  return typeof id === 'string' && VALID_PALETTES.has(id);
+}
 
 export const ACCENTS: ReadonlyArray<{ id: AccentId; label: string; swatch: string }> = [
   { id: 'blue', label: 'Blue', swatch: '#007aff' },
@@ -116,9 +138,7 @@ export function sanitizeSettings(input: unknown): AppearanceSettings {
     gradientSurfaces: typeof raw.gradientSurfaces === 'boolean' ? raw.gradientSurfaces : DEFAULT_SETTINGS.gradientSurfaces,
     gradientBackground: typeof raw.gradientBackground === 'boolean' ? raw.gradientBackground : DEFAULT_SETTINGS.gradientBackground,
     gradientMotion: raw.gradientMotion === 'animated' || raw.gradientMotion === 'still' ? raw.gradientMotion : DEFAULT_SETTINGS.gradientMotion,
-    gradientPalette: raw.gradientPalette === 'ocean' || raw.gradientPalette === 'dusk' || raw.gradientPalette === 'ember'
-      ? raw.gradientPalette
-      : DEFAULT_SETTINGS.gradientPalette,
+    gradientPalette: isGradientPalette(raw.gradientPalette) ? raw.gradientPalette : DEFAULT_SETTINGS.gradientPalette,
     gradientIntensity: raw.gradientIntensity === 'subtle' || raw.gradientIntensity === 'bold' ? raw.gradientIntensity : DEFAULT_SETTINGS.gradientIntensity,
   };
 }

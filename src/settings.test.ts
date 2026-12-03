@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  GRADIENT_PALETTES,
+  isGradientPalette,
   SETTINGS_STORAGE_KEY,
   applyAppearance,
   renderedAppearance,
@@ -113,6 +116,39 @@ describe('settings', () => {
     const storage = createMemoryStorage();
     saveSettings({ ...DEFAULT_SETTINGS, gradientBackground: true, gradientPalette: 'dusk' }, storage);
     expect(loadSettings(storage)).toMatchObject({ gradientBackground: true, gradientPalette: 'dusk' });
+  });
+
+  it('knows the six newer palettes, keeps them through sanitize and storage, and drops unknown ids to Ocean', () => {
+    const ids = GRADIENT_PALETTES.map((p) => p.id);
+    expect(ids).toEqual(['ocean', 'dusk', 'ember', 'moss', 'twilight', 'glacier', 'rose', 'gold', 'ink']);
+    for (const id of ids) {
+      expect(isGradientPalette(id)).toBe(true);
+      expect(sanitizeSettings({ gradientPalette: id }).gradientPalette).toBe(id);
+      const storage = createMemoryStorage();
+      saveSettings({ ...DEFAULT_SETTINGS, gradientPalette: id }, storage);
+      expect(loadSettings(storage).gradientPalette).toBe(id);
+    }
+    for (const bad of ['Moss', 'teal', '', 7, null, 'off', 'toString', '__proto__']) {
+      expect(isGradientPalette(bad)).toBe(false);
+      expect(sanitizeSettings({ gradientPalette: bad }).gradientPalette).toBe('ocean');
+    }
+    const root = { dataset: {} } as unknown as HTMLElement;
+    applyAppearance({ ...DEFAULT_SETTINGS, gradientPalette: 'glacier' }, false, root);
+    expect(root.dataset.gradientPalette).toBe('glacier');
+  });
+
+  it('keeps the palette lists in step: settings, gradient.css and the contrast script', () => {
+    const css = readFileSync(new URL('./gradient/gradient.css', import.meta.url), 'utf8');
+    const script = readFileSync(new URL('../scripts/gradient-contrast.cjs', import.meta.url), 'utf8');
+    for (const { id, swatch } of GRADIENT_PALETTES) {
+      const block = css.match(new RegExp(`\\[data-gradient-palette="${id}"\\] \\{([^}]*)\\}`))?.[1] ?? '';
+      const cssColors = [0, 1, 2, 3, 4].map((i) => block.match(new RegExp(`--g${i}: (#[0-9a-f]{6})`))?.[1]);
+      expect(cssColors.every(Boolean), `${id} in gradient.css`).toBe(true);
+      const scriptColors = script.match(new RegExp(`${id}: \\[([^\\]]+)\\]`))?.[1].match(/#[0-9a-f]{6}/g);
+      expect(scriptColors, `${id} in gradient-contrast.cjs`).toEqual(cssColors);
+      // The swatch starts on the palette's deepest tone.
+      expect(swatch.includes(cssColors[0]!)).toBe(true);
+    }
   });
 
   it('reduced motion (system or app) forces gradients still', () => {

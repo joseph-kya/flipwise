@@ -10,6 +10,8 @@
  */
 export interface MeshHandle {
   setAnimate(animate: boolean): void;
+  /** Palette or intensity changed on <html>: re-read the colours, crossfading when animated. */
+  refreshLook(): void;
   destroy(): void;
 }
 
@@ -24,6 +26,7 @@ const MAX_HOVER_FLOW = 0.55;
 const RIPPLE_DURATION_SEC = 1.05;
 const SPRING_K = 14.0;
 const SPRING_C = 6.58; // damping ratio ~0.88 -> ~1.25s organic settle
+const LOOK_FADE_MS = 420; // palette crossfade; instant when still / reduced motion
 
 const INTERACTIVE_SEL =
   'a, button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="switch"], [role="radio"], [role="tab"], [role="slider"], [contenteditable="true"]';
@@ -136,6 +139,19 @@ type Vec3 = [number, number, number];
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Ease-out cubic: the new palette arrives quickly, then settles. */
+export function lookFadeProgress(elapsedMs: number, durationMs = LOOK_FADE_MS): number {
+  const k = clamp(elapsedMs / durationMs, 0, 1);
+  return 1 - (1 - k) ** 3;
+}
+
+export function mixColors(from: Vec3[], to: Vec3[], k: number): Vec3[] {
+  return to.map((c, i) => {
+    const f = from[i] ?? c;
+    return [f[0] + (c[0] - f[0]) * k, f[1] + (c[1] - f[1]) * k, f[2] + (c[2] - f[2]) * k] as Vec3;
+  });
 }
 
 function parseColor(raw: string): Vec3 {
@@ -436,6 +452,8 @@ interface Surface {
   scrim: number;
   scrimPx: number;
   colors: Vec3[];
+  /** Palette crossfade in flight: from → to, started at fadeStart (performance.now()). */
+  fade: { from: Vec3[]; to: Vec3[]; start: number } | null;
   intensity: number;
   time: number;
   w: number;
@@ -588,7 +606,15 @@ function render(s: Surface) {
 }
 
 const pageVisible = () => document.visibilityState === 'visible';
-const moving = (s: Surface) => s.animate && s.onscreen && pageVisible();
+const moving = (s: Surface) => (s.animate || s.fade !== null) && s.onscreen && pageVisible();
+
+function stepFade(s: Surface, now: number) {
+  if (!s.fade) return;
+  const k = lookFadeProgress(now - s.fade.start);
+  s.colors = mixColors(s.fade.from, s.fade.to, k);
+  if (k >= 1) s.fade = null;
+  s.dirty = true;
+}
 
 function schedule() {
   if (raf || rendererState !== 'ready') return;
@@ -611,9 +637,13 @@ function tick(now: number) {
   let again = false;
   for (const s of surfaces) {
     if (!s.w) continue;
+    if (s.fade && s.onscreen && visible) {
+      stepFade(s, now);
+      if (s.fade) again = true;
+    }
     if (s.animate && s.onscreen && visible) {
       again = true;
-      const cap = needsFastFrame(s.ptr) ? FRAME_MS_ACTIVE : FRAME_MS_IDLE;
+      const cap = needsFastFrame(s.ptr) || s.fade ? FRAME_MS_ACTIVE : FRAME_MS_IDLE;
       const dt = s.lastRender ? now - s.lastRender : cap;
       if (s.dirty || dt >= cap) {
         const dtSec = Math.min(dt, 100) / 1000;
@@ -827,6 +857,10 @@ function bindSurfacePointer(s: Surface): () => void {
   };
 }
 
+const readColors = (css: CSSStyleDeclaration) =>
+  [0, 1, 2, 3, 4].map((i) => parseColor(css.getPropertyValue(`--g${i}`)));
+const readIntensity = (css: CSSStyleDeclaration) => parseFloat(css.getPropertyValue('--g-intensity')) || 1;
+
 export function mountMesh(
   host: HTMLElement,
   opts: { scrim: number; scrimPx: number; animate: boolean; target?: HTMLElement | null },
@@ -848,8 +882,9 @@ export function mountMesh(
     ctx,
     scrim: opts.scrim,
     scrimPx: opts.scrimPx,
-    colors: [0, 1, 2, 3, 4].map((i) => parseColor(css.getPropertyValue(`--g${i}`))),
-    intensity: parseFloat(css.getPropertyValue('--g-intensity')) || 1,
+    colors: readColors(css),
+    fade: null,
+    intensity: readIntensity(css),
     time: 7 + Math.random() * 40, // each surface starts at its own point in the loop
     w: 0,
     h: 0,
@@ -876,7 +911,28 @@ export function mountMesh(
   return {
     setAnimate(next) {
       s.animate = next;
-      if (!next) resetInteractionState(s.ptr);
+      if (!next) {
+        resetInteractionState(s.ptr);
+        if (s.fade) {
+          s.colors = s.fade.to;
+          s.fade = null;
+        }
+      }
+      s.dirty = true;
+      schedule();
+    },
+    refreshLook() {
+      if (dead) return;
+      const css = getComputedStyle(host);
+      const to = readColors(css);
+      s.intensity = readIntensity(css);
+      if (s.animate && s.onscreen && pageVisible()) {
+        // Swirl state is untouched, so a finger mid-drag keeps flowing through the change.
+        s.fade = { from: s.colors, to, start: performance.now() };
+      } else {
+        s.fade = null;
+        s.colors = to;
+      }
       s.dirty = true;
       schedule();
     },
