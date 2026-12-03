@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe('app tab stability under messy history at 03:40 AM', () => {
-  it('renders every tab non-empty across 10 full cycles without blank screens or errors', async () => {
+  it('renders every route, alias and sheet across 10 full cycles without blank screens or errors', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const tEarly = new Date(2026, 11, 3, 2, 15, 0);
     const tFuture = new Date(2026, 11, 6, 15, 0, 0);
@@ -113,6 +113,8 @@ describe('app tab stability under messy history at 03:40 AM', () => {
     ]);
 
     window.location.hash = '#/';
+    // Warm the sheets' lazy chunks (module transform time is real time, not fake timers).
+    await Promise.all([import('./ai-import/AiImportSheet'), import('./study/StudyOptionsSheet'), import('./anki/ImportPage')]);
     const { App } = await import('./main');
     const { ErrorBoundary } = await import('./ErrorBoundary');
 
@@ -132,30 +134,89 @@ describe('app tab stability under messy history at 03:40 AM', () => {
       await vi.advanceTimersByTimeAsync(150);
     });
 
-    const tabs = ['#/', '#/subjects', '#/notes', '#/calendar', '#/insights', '#/settings'];
+    const routes = ['#/', '#/subjects', '#/notes', '#/progress', '#/progress/stats', '#/progress/stats/retention',
+      '#/settings', '#/settings/account', '#/settings/appearance', '#/settings/study', '#/settings/data', '#/settings/about',
+      '#/add', '#/intro', '#/subjects/analysis-1'];
+    const aliases: Array<[string, string]> = [['#/calendar', '#/progress'], ['#/insights', '#/progress/stats'],
+      ['#/insights/retention', '#/progress/stats/retention'], ['#/import', '#/add'], ['#/ai-guide', '#/add/advanced'],
+      ['#/how-it-works', '#/intro'], ['#/settings/nope', '#/settings']];
+
+    const go = async (hash: string) => {
+      await act(async () => {
+        window.location.hash = hash;
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        await vi.advanceTimersByTimeAsync(30);
+      });
+    };
+    const expectScreen = (label: string) => {
+      const main = container!.querySelector('#main');
+      expect(main, `${label} missing #main`).toBeTruthy();
+      expect(main!.textContent?.trim().length, `${label} rendered empty`).toBeGreaterThan(0);
+      expect(container!.querySelector('.error-boundary-card'), `${label} hit error boundary`).toBeNull();
+    };
+    const dialog = () => document.body.querySelector('[role="dialog"]');
+    const clickButton = async (match: (b: HTMLElement) => boolean, label: string) => {
+      const btn = Array.from(container!.querySelectorAll<HTMLElement>('button')).find(match);
+      expect(btn, `${label}: button not found`).toBeTruthy();
+      await act(async () => {
+        btn!.click();
+        await vi.advanceTimersByTimeAsync(60);
+      });
+    };
+    const closeSheet = async (label: string) => {
+      // The sheet's lazy chunk may still be resolving on first open.
+      for (let i = 0; i < 50 && !dialog(); i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(20);
+        });
+      }
+      expect(dialog(), `${label}: sheet did not open`).toBeTruthy();
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await vi.advanceTimersByTimeAsync(700);
+      });
+      expect(dialog(), `${label}: sheet did not close`).toBeNull();
+    };
 
     for (let round = 0; round < 10; round++) {
-      for (const tab of tabs) {
-        await act(async () => {
-          window.location.hash = tab;
-          window.dispatchEvent(new HashChangeEvent('hashchange'));
-          await vi.advanceTimersByTimeAsync(30);
-        });
-        const main = container.querySelector('#main');
-        expect(main, `round ${round} tab ${tab} missing #main`).toBeTruthy();
-        expect(main!.textContent?.trim().length, `round ${round} tab ${tab} rendered empty`).toBeGreaterThan(0);
-        expect(container.querySelector('.error-boundary-card'), `round ${round} tab ${tab} hit error boundary`).toBeNull();
+      for (const hash of routes) {
+        await go(hash);
+        expectScreen(`round ${round} ${hash}`);
+        expect(window.location.hash, `round ${round} ${hash} was rewritten`).toBe(hash);
       }
+      for (const [alias, target] of aliases) {
+        await go(alias);
+        expectScreen(`round ${round} alias ${alias}`);
+        expect(window.location.hash, `round ${round} alias ${alias}`).toBe(target);
+      }
+    }
+
+    for (let round = 0; round < 10; round++) {
+      await go('#/subjects/analysis-1');
+      await clickButton((b) => b.textContent?.trim() === 'Study options', 'subject Study options');
+      await closeSheet(`round ${round} subject Study options`);
+
+      await go('#/settings/study');
+      await clickButton((b) => Boolean(b.textContent?.includes('Analysis 1')), 'Settings › Study course row');
+      await closeSheet(`round ${round} Settings › Study course row`);
+
+      await go('#/add');
+      await clickButton((b) => Boolean(b.textContent?.includes('Import with your AI')), 'Add cards AI hero');
+      await closeSheet(`round ${round} Add cards AI sheet`);
+      expectScreen(`round ${round} after sheets`);
+      await go('#/');
     }
 
     const unexpected = errSpy.mock.calls.filter((call) => {
       const text = call.map(String).join(' ');
       // Firebase Auth logs this in jsdom/CI; it is unrelated to scheduling.
+      // jsdom has no canvas: the gradient renderer falls back to its static CSS mesh.
+      if (text.includes("Not implemented: HTMLCanvasElement's getContext()")) return false;
       return !text.includes('INTERNAL ASSERTION FAILED: Expected a class definition');
     });
     expect(unexpected, `unexpected console.error calls: ${JSON.stringify(unexpected)}`).toEqual([]);
     const allErrors = errSpy.mock.calls.map((call) => call.map(String).join(' ')).join('\n');
     expect(allErrors).not.toMatch(/delta_t|Invalid delta_t/i);
     expect(allErrors).not.toMatch(/scheduler/i);
-  }, 20000);
+  }, 60000);
 });

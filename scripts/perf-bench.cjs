@@ -388,7 +388,7 @@ async function clickText(page, text) {
     await finishSetupAfterExplainer(page, ctx);
     await page.waitForTimeout(400);
     // Seed a realistic 60-day review history (~540 reviews on non-Logic cards) so Calendar,
-    // Insights, Settings forecast, and Subjects mastery are measured under realistic load.
+    // Progress, More stats, the Study options forecast, and Subjects mastery are measured under realistic load.
     await page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
         const r = indexedDB.open('flipwise', 3);
@@ -491,7 +491,8 @@ async function clickText(page, text) {
       await page.evaluate(() => { location.hash = '#/'; });
       await page.waitForTimeout(400);
 
-      // Tab switches across every tab: Today → Subjects → Notes → Calendar → Insights → Settings → Today
+      // Tab switches across every tab: Today → Subjects → Notes → Progress → More stats → Settings → Settings › Study → Today.
+      // Metric keys keep their old names for --compare continuity: tabsCal = Progress tab, tabsIns = More stats.
       async function clickTab(name, hash) {
         const link = page.locator(`nav.tabbar a[href="${hash}"]`).first();
         if (await link.isVisible().catch(() => false)) await link.click();
@@ -523,20 +524,27 @@ async function clickText(page, text) {
 
       loop.tabsNotes = await measureFlow(page, cdp, async () => { await clickTab('Notes', '#/notes'); }, '.notes-hero');
       await page.waitForTimeout(250);
-      loop.tabsCalendar = await measureFlow(page, cdp, async () => { await clickTab('Calendar', '#/calendar'); }, '.cal-grid button.cal-day');
+      loop.tabsCalendar = await measureFlow(page, cdp, async () => { await clickTab('Progress', '#/progress'); }, '.cal-grid button.cal-day');
       await page.waitForTimeout(250);
       loop.tabsInsights = await measureFlow(
         page,
         cdp,
         async () => {
-          const seg = page.getByRole('radio', { name: 'Insights' }).first();
-          if (await seg.isVisible().catch(() => false)) await seg.click();
-          else await page.evaluate(() => { location.hash = '#/insights'; });
+          const more = page.locator('a[href="#/progress/stats"]').first();
+          if (await more.isVisible().catch(() => false)) await more.click();
+          else await page.evaluate(() => { location.hash = '#/progress/stats'; });
         },
         '.insights-filters',
       );
       await page.waitForTimeout(250);
-      loop.tabsSettings = await measureFlow(page, cdp, async () => { await clickTab('Settings', '#/settings'); }, '.forecast-headline');
+      loop.tabsSettings = await measureFlow(page, cdp, async () => { await clickTab('Settings', '#/settings'); }, '.settings-root');
+      await page.waitForTimeout(250);
+      loop.tabsSettingsStudy = await measureFlow(
+        page,
+        cdp,
+        async () => { await page.locator('a[href="#/settings/study"]').first().click(); },
+        '[aria-label="Combined new cards per day"]',
+      );
       await page.waitForTimeout(250);
       loop.tabsToday = await measureFlow(page, cdp, async () => { await clickTab('Today', '#/'); }, '.due-figure');
       await page.waitForTimeout(250);
@@ -726,6 +734,9 @@ async function clickText(page, text) {
     'tabsSet.longMax': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.longMax), 8),
     'tabsSet.frameMax': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.frames.max), 4),
     'tabsSet.layoutMs': summarize(pick(loops, (r) => r.tabsSettings && r.tabsSettings.cdp.layoutMs), 4),
+    'tabsSetStudy.inp': summarize(pick(loops, (r) => r.tabsSettingsStudy && r.tabsSettingsStudy.inp), 8),
+    'tabsSetStudy.contentMs': summarize(pick(loops, (r) => r.tabsSettingsStudy && r.tabsSettingsStudy.contentMs), 8),
+    'tabsSetStudy.longMax': summarize(pick(loops, (r) => r.tabsSettingsStudy && r.tabsSettingsStudy.longMax), 8),
     'tabsToday.inp': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.inp), 8),
     'tabsToday.contentMs': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.contentMs), 8),
     'tabsToday.longMax': summarize(pick(loops, (r) => r.tabsToday && r.tabsToday.longMax), 8),
