@@ -123,17 +123,17 @@ function preloadableLazy<T extends ComponentType<any>>(
   });
 }
 
-const NotesApp = lazy(loadNotesApp);
-const NotesOverlay = lazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
+const NotesApp = preloadableLazy(loadNotesApp);
+const NotesOverlay = preloadableLazy(() => loadNotesApp().then((m) => ({ default: m.NotesOverlay })));
 const StudySession = preloadableLazy(() => loadStudySession().then((m) => ({ default: m.StudySession })));
-const StudyOptionsSheet = lazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
-const CalendarPage = lazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
-const InsightsRoute = lazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
-const CatchupPage = lazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
-const AppearancePage = lazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
-const ImportPage = lazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
-const AiGuidePage = lazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
-const HowItWorksPage = lazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
+const StudyOptionsSheet = preloadableLazy(() => loadStudyOptionsSheet().then((m) => ({ default: m.StudyOptionsSheet })));
+const CalendarPage = preloadableLazy(() => loadCalendarPage().then((m) => ({ default: m.CalendarPage })));
+const InsightsRoute = preloadableLazy(() => loadInsightsRoute().then((m) => ({ default: m.InsightsRoute })));
+const CatchupPage = preloadableLazy(() => loadCatchupPage().then((m) => ({ default: m.CatchupPage })));
+const AppearancePage = preloadableLazy(() => loadAppearancePage().then((m) => ({ default: m.AppearancePage })));
+const ImportPage = preloadableLazy(() => loadImportPage().then((m) => ({ default: m.ImportPage })));
+const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ default: m.AiGuidePage })));
+const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 
 const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
 const todayDateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
@@ -472,10 +472,12 @@ export function App() {
     const warm = () => {
       if (cancelled) return;
       void fetchNotesIndex();
-      void loadNotesApp();
+      void NotesApp.preload();
       void StudySession.preload();
-      void loadCalendarPage();
-      void loadAppearancePage();
+      void CalendarPage.preload();
+      void InsightsRoute.preload();
+      void AppearancePage.preload();
+      void StudyOptionsSheet.preload();
     };
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 1500 });
@@ -584,7 +586,7 @@ export function App() {
       void StudySession.preload();
     }
     if (parts[0] === 'study' || parts[0] === 'subjects') {
-      void loadStudyOptionsSheet();
+      void StudyOptionsSheet.preload();
     }
   }, [storageReady, onboardingOpen, parts[0]]);
   const catalog = useMemo(

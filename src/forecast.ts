@@ -82,6 +82,17 @@ export function intakePlan(courses: readonly IntakeCourse[], globalNew: number, 
 
 interface Cohort { card: Card; mass: number }
 
+/** Shared pure FSRS transition memo keyed by retention, reused across forecast runs and slider drags. */
+const stepMemoByRetention = new Map<number, Map<string, Card>>();
+function getStepMemo(retention: number): Map<string, Card> {
+  let memo = stepMemoByRetention.get(retention);
+  if (!memo) {
+    memo = new Map<string, Card>();
+    stepMemoByRetention.set(retention, memo);
+  }
+  return memo;
+}
+
 export function forecast(input: ForecastInput): Forecast {
   const horizon = input.days ?? FORECAST_DAYS;
   const r = input.retention;
@@ -95,8 +106,8 @@ export function forecast(input: ForecastInput): Forecast {
     if (have) have.mass += mass; else b.set(k, { card, mass });
   };
 
-  // Transitions only depend on (stability, difficulty, elapsed days, rating): memoise them.
-  const memo = new Map<string, Card>();
+  // Transitions only depend on (retention, state, stability, difficulty, elapsed days, rating): memoise them.
+  const memo = getStepMemo(r);
   const step = (card: Card, rating: 'good' | 'again', at: Date): Card => {
     const lastMs = card.last_review instanceof Date ? +card.last_review : NaN;
     const safeAt = Number.isFinite(lastMs) && lastMs > +at ? new Date(lastMs) : at;
@@ -107,6 +118,7 @@ export function forecast(input: ForecastInput): Forecast {
     if (!next) {
       next = schedule(card, rating, safeAt, r, false);
       if (rating === 'again') next = schedule(next, 'good', new Date(+safeAt + 600_000), r, false); // relearning step, same day
+      if (memo.size >= 5000) memo.delete(memo.keys().next().value!);
       memo.set(k, next);
     }
     // Re-anchor the memoised result to this date.

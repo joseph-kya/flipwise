@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -714,8 +713,9 @@ export function YearHeatmap({
   const [activeCell, setActiveCell] = useState<HeatmapCell | null>(null);
   const draggingRef = useRef(false);
 
-  // Start scrolled to the most recent weeks on narrow screens so recent activity is immediately visible
-  useLayoutEffect(() => {
+  // Start scrolled to the most recent weeks on narrow screens so recent activity is immediately visible.
+  // Use passive useEffect (after paint) to avoid forcing synchronous layout on initial mount.
+  useEffect(() => {
     const el = scrollRef.current;
     if (el && el.scrollWidth > el.clientWidth) {
       el.scrollLeft = el.scrollWidth - el.clientWidth;

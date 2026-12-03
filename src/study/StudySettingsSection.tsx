@@ -19,6 +19,7 @@ const RETENTION_OPTIONS = [
   { value: '0.95', label: '95%' },
 ] as const;
 
+const examShortDateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 const GLOBAL_PRESETS: readonly ('slow' | 'medium' | 'aggressive')[] = ['slow', 'medium', 'aggressive'];
 
 export function StudySettingsSection({
@@ -84,15 +85,20 @@ export function StudySettingsSection({
     todayStr,
   ].join('|');
 
-  const forecast = useForecast(forecastKey, () => ({
-    states,
-    courses: forecastCourses,
-    globalNew: draftNew,
-    reviewsPerDay: draftReviews,
-    retention: settings.retention,
-    secondsPerAnswer: secPerAnswer,
-    today,
-  }));
+  const forecast = useForecast(
+    forecastKey,
+    () => ({
+      states,
+      courses: forecastCourses,
+      globalNew: draftNew,
+      reviewsPerDay: draftReviews,
+      retention: settings.retention,
+      secondsPerAnswer: secPerAnswer,
+      today,
+    }),
+    60,
+    true,
+  );
 
   const newSliderMax = Math.max(200, draftNew);
   const revSliderMax = Math.max(1000, draftReviews ?? 200);
@@ -102,7 +108,7 @@ export function StudySettingsSection({
     const { resolved, lectureOverrides } = item;
     if (resolved.preset === 'exam' && resolved.targetDate) {
       const d = parseDay(resolved.targetDate);
-      parts.push(d ? `Exam ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : 'Exam');
+      parts.push(d ? `Exam ${examShortDateFmt.format(d)}` : 'Exam');
     } else if (resolved.preset !== 'custom') {
       parts.push(PRESET_LABEL[resolved.preset]);
     } else if (resolved.newPerDay.source === 'default') {

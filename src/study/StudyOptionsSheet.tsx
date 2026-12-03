@@ -27,8 +27,10 @@ import { Button, DatePicker, Group, Sheet, Slider, SubjectTile, Switch, subjectC
 import { ForecastPanel } from './ForecastPanel';
 import { useForecast } from './useForecast';
 
+const fullDateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
 function formatFullDate(d: Date): string {
-  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return fullDateFmt.format(d);
 }
 
 export function StudyOptionsSheet({
@@ -164,7 +166,7 @@ export function StudyOptionsSheet({
     retention,
     secondsPerAnswer: secPerAnswer,
     today,
-  }));
+  }))!;
 
   const commit = (next: StudyLimits | undefined) => {
     setDraft(next);

@@ -175,3 +175,46 @@ Harness updated in `scripts/perf-bench.cjs` (`c8724c5`) to seed a realistic 60-d
   - Zero runtime/interaction regressions. Strict `--compare` flagged cold-start cache variance (`cold.lcp` 196 → 220, `cold.lcpFirst` 224 → 328, `cold.longMax` 52 → 75; `cold.scriptMs` 117 → 120 is noise and cold welcome does not execute any changed paths — same 224–500 ms cold variance noted in Round 3).
 - **Verdict**: **KEEP** (17 real interaction improvements up to 6×; new comparison target: `artifacts/perf/bench-partb-r1.json`).
 
+### Round 2 (intermediate, refined in Round 3) — `preloadableLazy` across lazy tabs & `StudyOptionsSheet` + FSRS forecast transition cache (`bench-partb-r2.json` vs `bench-partb-r1.json`)
+- **Hypothesis**: Even after idle chunk prefetching, plain `React.lazy` inside `<Suspense>` hits React 19's ~300 ms Suspense fallback throttle on first mount (and after every unmount/remount), leaving `tabsNotes.contentMs` (`327 ms`), `tabsCal.contentMs` (`328 ms`), `tabsIns.contentMs` (`360 ms`), `tabsSet.contentMs` (`326 ms`), and `options.contentMs` (`312 ms`) all stuck around ~320 ms. Converting those routes and `StudyOptionsSheet` to `preloadableLazy` (which renders synchronously once the chunk has resolved), warming `InsightsRoute` and `StudyOptionsSheet` during idle time, hoisting `Intl.DateTimeFormat` singletons in `ForecastPanel` / `StudyOptionsSheet` / `StudySettingsSection`, and caching pure FSRS transitions across forecast simulations should collapse time-to-content from ~320 ms to < 100 ms.
+- **Results (N=5, 390×844, 4× CPU)**:
+  - Huge `contentMs` wins: `tabsNotes.contentMs` `327.3 → 26.7 ms`, `tabsCal.contentMs` `327.7 → 30.2 ms`, `tabsIns.contentMs` `359.5 → 90.4 ms`, `tabsSet.contentMs` `326.3 → 61.0 ms`, `options.contentMs` `312.4 → 19.2 ms`.
+  - **Side-effect regression**: Rendering Insights and Settings synchronously on Frame 0 exposed their Frame-0 JS work (`tabsIns.inp` `45.6 → 90.3 ms`, `tabsIns.longMax` `0 → 75 ms` p95 `168 ms`; `tabsSet.frameMax` `33.4 → 50.0 ms`, `tabsSet.longMax` p95 `0 → 54 ms`).
+- **Verdict**: **REFINE in Round 3** — keep `preloadableLazy` + forecast memo, but move below-the-fold Insights charts and uncached Settings forecast computation off Frame 0.
+
+### Round 3 — Defer below-the-fold Insights cards, remove YearHeatmap layout thrash, and defer uncached Settings forecast off Frame 0 (`bench-partb-r3.json` vs `bench-partb-r1.json` and `bench-partb-base.json`)
+- **Hypothesis**: Keeping Round 2's `preloadableLazy` + FSRS transition memo while (a) mounting Insights cards 3–12 on the next `requestAnimationFrame` so Frame 0 only paints the filter bar + above-the-fold `Activity` and `True retention` cards, (b) moving `YearHeatmap`'s initial `scrollLeft` from `useLayoutEffect` to `useEffect`, and (c) deferring uncached Settings `useForecast()` to a `setTimeout(0)` (while keeping `StudyOptionsSheet` synchronous and using cached forecasts synchronously on hit) should preserve the 4×–16× time-to-content wins while eliminating the Frame-0 long tasks on Insights and Settings.
+- **Changes**:
+  - `src/main.tsx`: `preloadableLazy` for `CalendarPage`, `InsightsRoute`, `SettingsSubpage`, `CatchupPage`, `NotesApp`, `ImportPage`, `AiGuidePage`, `StudyOptionsSheet`; preload `InsightsRoute` and `StudyOptionsSheet` in idle warmup.
+  - `src/forecast.ts`: module-level `stepMemoByRetention` (capped at 5,000 entries per retention) to reuse pure FSRS step transitions across simulations.
+  - `src/study/useForecast.ts`, `src/study/ForecastPanel.tsx`, `src/study/StudySettingsSection.tsx`, `src/study/StudyOptionsSheet.tsx`: hoisted `Intl.DateTimeFormat` singletons; optional `deferUncached` mode for Settings (uses cached result synchronously when warm, defers uncached compute off Frame 0 with a distinct `.forecast-loading` placeholder so `.forecast-headline` measures real forecast content).
+  - `src/insights/InsightsView.tsx`, `src/insights/Charts.tsx`: paint above-the-fold Insights cards on Frame 0 and mount cards 3–12 on the next rAF; move `YearHeatmap`'s initial `scrollLeft` off `useLayoutEffect`.
+- **Results vs Round 1 (N=5, 390×844, 4× CPU)**:
+  - `tabsNotes.contentMs`: med `327.3 → 26.7 ms`, p95 `330.2 → 29.4 ms` (**12.3×**), `longMax: 0`.
+  - `tabsCal.contentMs`: med `327.7 → 31.6 ms`, p95 `331.6 → 36.6 ms` (**10.4×**), `longMax: 0`, `frameMax: 16.8 ms`.
+  - `tabsIns.contentMs`: med `359.5 → 54.1 ms`, p95 `434.9 → 71.4 ms` (**6.6×**), `tabsIns.longMax`: med `0 → 0 ms`, p95 `107 → 106 ms`. (`tabsIns.inp` went `45.6 → 54.1 ms` only because R1 painted an empty Suspense fallback at `45.6 ms` and delayed real content to `359.5 ms`; real Insights content now paints 305 ms sooner and `tabsIns.inp` is still **4.1× faster** than baseline `221.2 ms`.)
+  - `tabsSet.contentMs`: med `326.3 → 87.2 ms`, p95 `328.4 → 107.2 ms` (**3.7×**), `tabsSet.longMax`: med `0 → 0 ms`, p95 `0 → 0 ms`, `tabsSet.frameMax`: med `33.4 → 33.4 ms`, `tabsSet.inp`: `59.3 → 60.3 ms` (noise).
+  - `options.contentMs`: med `312.4 → 19.2 ms`, p95 `317.8 → 26.2 ms` (**16.3×**), `longMax: 0`, `frameMax: 16.8 ms`.
+- **Verdict**: **KEEP**.
+
+### Part B Summary — Baseline (`bench-partb-base.json`) → Final (`bench-partb-r3.json`), 390×844, 4× CPU, N=5
+
+| metric | baseline med / p95 (±noise) | final med / p95 (±noise) | change |
+|---|---:|---:|---:|
+| `tabs.inp` / `contentMs` | 35.8 / 42.1 (±8) | 33.5 / 35.3 (±8) | noise / -16% p95 |
+| `tabsNotes.contentMs` | 327.4 / 329.0 (±32.7) | **26.7 / 29.4** (±8) | **12.3× faster** |
+| `tabsCal.inp` / `contentMs` | 100.2 / 332.1 (±10 / ±33.2) | **31.5 / 31.6** (±8 / ±8) | **3.2× / 10.5× faster** |
+| `tabsCal.longMax` / `frameMax` | 86 / 66.7 (±8.6 / ±6.7) | **0 / 16.8** (±8 / ±4) | **long task gone / 4.0×** |
+| `tabsIns.inp` / `contentMs` | 221.2 / 373.9 (±22.1 / ±37.4) | **54.1 / 54.1** (±8 / ±8) | **4.1× / 6.9× faster** |
+| `tabsIns.longMax` | 195 / p95 201 (±19.5) | **0 / p95 106** (±8) | **med long task gone** |
+| `tabsSet.contentMs` / `longMax` | 326.6 / 0 (±32.7 / ±8) | **87.2 / 0** (±8.7 / ±8) | **3.7× faster / 0 long** |
+| `tabsToday.inp` / `contentMs` | 35.0 / 35.7 (±8) | 28.4 / 28.5 (±8) | noise (-19%) |
+| `list.expand.inp` / `contentMs` | 27.8 / 13.0 (±8) | 27.2 / 11.5 (±8) | vsync-locked (`16.8 ms`) |
+| `options.contentMs` / `frameMax` | 313.0 / 16.8 (±31.3 / ±4) | **19.2 / 16.8** (±8 / ±4) | **16.3× faster** |
+| `deck.inp` / `cardMs` / `frameMax` | 97.1 / 139.8 / 66.6 | **27.4 / 73.9 / 16.8** | **3.5× / 1.9× / 4.0×** |
+| `rating.frameMax` | 100.0 / p95 100.0 (±10) | **16.8 / p95 16.8** (±4) | **6.0× (vsync-locked)** |
+| `rating20.inp` / `frameMax` | 118.9 / 100.0 (±11.9 / ±10) | **41.1 / 16.8** (±8 / ±4) | **2.9× / 6.0×** |
+| `cold.lcpWarm` / `cold.tbt` | 196 / 0 | 200 / 0 | noise |
+| `memory.heapMB` | 16.3 | 16.3 | unchanged |
+
+

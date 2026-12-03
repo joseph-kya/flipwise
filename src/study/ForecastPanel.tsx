@@ -2,13 +2,12 @@ import type { CSSProperties } from 'react';
 import type { Forecast } from '../forecast';
 import { plural } from '../plural';
 
+const shortDateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const shortDateYearFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
 function shortDate(d: Date, today: Date): string {
   const daysAway = Math.round((+d - +today) / 86_400_000);
-  return d.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    ...(daysAway > 330 ? { year: 'numeric' } : {}),
-  });
+  return (daysAway > 330 ? shortDateYearFmt : shortDateFmt).format(d);
 }
 
 function formatMinutes(min: number): string {
@@ -39,8 +38,9 @@ export function ForecastPanel({
 }) {
   if (!forecast) {
     return (
-      <section className="forecast" aria-busy="true" style={{ '--subject': color } as CSSProperties}>
-        <p className="forecast-headline">Working out your pace…</p>
+      <section className="forecast" aria-label="Forecast" aria-busy="true" style={{ '--subject': color } as CSSProperties}>
+        <div className="forecast-kicker">Forecast</div>
+        <p className="forecast-loading">Working out your pace…</p>
       </section>
     );
   }
