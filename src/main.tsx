@@ -1,3 +1,4 @@
+import { PracticePage } from './quiz/PracticePage';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
 import { plural } from './plural';
@@ -951,9 +952,10 @@ export function App() {
               <SectionHeader
                 title="Subjects"
                 action={
+                  <><Button variant="plain" className="btn-compact" href="#/practice/search">Search</Button>
                   <Button variant="plain" className="btn-compact" href="#/subjects">
                     See all
-                  </Button>
+                  </Button></>
                 }
               />
               <SubjectGroup
@@ -1038,6 +1040,7 @@ export function App() {
               </div>
             </Group>
 
+            <div className="practice-actions"><Button variant="secondary" href={`#/practice/quiz/${routeSubject.id}/all`}>Quick quiz</Button><Button variant="secondary" href={`#/practice/test/${routeSubject.id}/all`}>Test me</Button><Button variant="plain" href="#/practice/search">Search cards and notes</Button></div>
             <section aria-label="Lessons">
               <SectionHeader title="Lessons" />
               <Group inset="lessons" divider={false}>
@@ -1050,6 +1053,8 @@ export function App() {
               </Group>
             </section>
           </div>
+        ) : parts[0] === 'practice' ? (
+          <PracticePage key={hash} subjects={subjects} mode={parts[1] || 'search'} subjectId={parts[2] ? decodeURIComponent(parts[2]) : undefined} lectureId={parts[3]} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
         ) : isStudyRoute ? (
           <Suspense
             fallback={
