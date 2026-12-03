@@ -2910,7 +2910,8 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   border-top: 0;
   padding-top: 0;
 }
-.ai-disclosure-summary {
+.ai-disclosure-summary,
+.disclosure-summary {
   list-style: none;
   cursor: pointer;
   min-height: 44px;
@@ -2922,9 +2923,15 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   font-weight: 500;
   color: var(--label-secondary);
 }
-.ai-disclosure-summary::-webkit-details-marker { display: none; }
-.ai-disclosure-chevron { transition: transform var(--dur-fast) var(--ease-out); }
-details[open] > .ai-disclosure-summary .ai-disclosure-chevron { transform: rotate(90deg); }
+.ai-disclosure-summary::-webkit-details-marker,
+.disclosure-summary::-webkit-details-marker { display: none; }
+.ai-disclosure-chevron,
+.disclosure-chevron { transition: transform var(--dur-fast) var(--ease-out); }
+details[open] > .ai-disclosure-summary .ai-disclosure-chevron,
+details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90deg); }
+/* Settings disclosure (Data › Advanced): the summary lines up with section headers. */
+.disclosure-summary { padding-inline: var(--spacing-4); }
+.disclosure[open] > .disclosure-summary { margin-bottom: var(--spacing-2); }
 .ai-prompt-preview {
   margin: var(--spacing-2) 0 0;
   padding: var(--spacing-3);

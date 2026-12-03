@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import {
   Button,
+  ChevronRight,
   Group,
   NavRow,
   Row,
@@ -86,11 +87,11 @@ export function DataSettings({
       <SectionHeader title="Data" />
 
       <div className="settings-group-stack">
-        <Group ariaLabel="Import">
+        <Group ariaLabel="Add cards">
           <NavRow
             href="#/import"
-            title="Import Anki package"
-            subtitle="Add or update decks from .apkg or .colpkg"
+            title="Add cards"
+            subtitle="Paste from your AI or import an Anki package"
           />
         </Group>
 
@@ -115,67 +116,73 @@ export function DataSettings({
           />
         </Group>
 
-        <Group ariaLabel="Demo data and AI tools">
-          <Row
-            title="Show demo decks"
-            titleId={demoLabelId}
-            subtitle="Include built-in sample courses in your library"
-            trailing={
-              <Switch
-                checked={showDemo}
-                onChange={onShowDemo}
-                labelledBy={demoLabelId}
-              />
-            }
-          />
+        <details className="disclosure">
+          <summary className="disclosure-summary">
+            <span>Advanced</span>
+            <ChevronRight size={15} className="disclosure-chevron" />
+          </summary>
+          <Group ariaLabel="Demo data and coding agents">
+            <Row
+              title="Show demo decks"
+              titleId={demoLabelId}
+              subtitle="Include built-in sample courses in your library"
+              trailing={
+                <Switch
+                  checked={showDemo}
+                  onChange={onShowDemo}
+                  labelledBy={demoLabelId}
+                />
+              }
+            />
 
-          {demoReviewCount > 0 && onClearDemoHistory ? (
-            confirmClear ? (
-              <Row
-                title={`Clear ${demoReviewCount.toLocaleString()} demo reviews?`}
-                subtitle="Your real review history is kept."
-                trailing={
-                  <div className="row-confirm-actions">
-                    <Button
-                      variant="plain"
-                      onClick={() => setConfirmClear(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      onClick={() => {
-                        setConfirmClear(false);
-                        onClearDemoHistory();
-                      }}
-                    >
-                      Clear
-                    </Button>
-                  </div>
-                }
-              />
+            {demoReviewCount > 0 && onClearDemoHistory ? (
+              confirmClear ? (
+                <Row
+                  title={`Clear ${demoReviewCount.toLocaleString()} demo reviews?`}
+                  subtitle="Your real review history is kept."
+                  trailing={
+                    <div className="row-confirm-actions">
+                      <Button
+                        variant="plain"
+                        onClick={() => setConfirmClear(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => {
+                          setConfirmClear(false);
+                          onClearDemoHistory();
+                        }}
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  }
+                />
+              ) : (
+                <Row
+                  title="Clear demo history"
+                  subtitle={`${demoReviewCount.toLocaleString()} demo reviews · real reviews kept`}
+                  tone="destructive"
+                  onClick={() => setConfirmClear(true)}
+                />
+              )
             ) : (
               <Row
                 title="Clear demo history"
-                subtitle={`${demoReviewCount.toLocaleString()} demo reviews · real reviews kept`}
-                tone="destructive"
-                onClick={() => setConfirmClear(true)}
+                subtitle="No demo reviews stored"
+                value="Cleared"
               />
-            )
-          ) : (
-            <Row
-              title="Clear demo history"
-              subtitle="No demo reviews stored"
-              value="Cleared"
-            />
-          )}
+            )}
 
-          <NavRow
-            href="#/ai-guide"
-            title="Make decks with AI"
-            subtitle="Prompts and skill for Obsidian & notes"
-          />
-        </Group>
+            <NavRow
+              href="#/ai-guide"
+              title="Make decks with coding agents"
+              subtitle="Prompts and skill for Obsidian & notes"
+            />
+          </Group>
+        </details>
       </div>
 
       {busy && (
