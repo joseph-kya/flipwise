@@ -372,6 +372,15 @@ async function clickText(page, text) {
     await page.goto(U, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(800);
 
+    // Pick a look (first onboarding step) then explainer: Next, Next
+    const look = page.getByRole('heading', { name: 'Pick a look' }).first();
+    if (await look.isVisible({ timeout: 5000 }).catch(() => false)) {
+      const cont = page.getByRole('button', { name: 'Continue' }).first();
+      if (await cont.isVisible().catch(() => false)) {
+        await cont.click({ timeout: 4000 });
+        await page.waitForTimeout(450);
+      }
+    }
     // Explainer: Next (panel 1→2), Next (panel 2→3)
     for (const label of ['Next', 'Next']) {
       const loc = page.getByRole('button', { name: label, exact: true }).first();
