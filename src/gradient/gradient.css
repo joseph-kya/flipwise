@@ -198,35 +198,6 @@
 :root[data-gradient="on"] .import-done-hero .import-done-title { color: #fff; }
 :root[data-gradient="on"] .import-done-hero .import-done-sub { color: rgba(255, 255, 255, .82); }
 
-/* Onboarding completion ("You're all set") celebration hero */
-.ob-done-hero {
-  min-height: 212px;
-  padding: var(--spacing-6) var(--spacing-5);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: var(--spacing-3);
-}
-.ob-done-badge {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-circle);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent-tint);
-  color: var(--accent);
-  margin-bottom: var(--spacing-1);
-}
-.ob-done-lead { max-width: 34ch; }
-:root[data-gradient="on"] .ob-done-hero .ob-done-badge {
-  background: rgba(255, 255, 255, .16);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, .24);
-}
-:root[data-gradient="on"] .ob-done-hero .ob-done-title { color: #fff; }
-:root[data-gradient="on"] .ob-done-hero .ob-done-lead { color: rgba(255, 255, 255, .82); }
-
 /* AI Import hero, Import entry hero, and Empty decks hero */
 :root[data-gradient="on"] .ai-import-hero .ai-hero-badge,
 :root[data-gradient="on"] .ai-entry-hero .ai-entry-badge,
@@ -257,69 +228,6 @@
   color: #fff;
   border: 1px solid rgba(255, 255, 255, .24);
 }
-
-/* Onboarding shared explainer gradient stage */
-:root[data-gradient="on"] .xp-stage .xp-title { color: #fff; }
-:root[data-gradient="on"] .xp-stage .xp-lead { color: rgba(255, 255, 255, .84); }
-:root[data-gradient="on"] .xp-stage .xp-decay,
-:root[data-gradient="on"] .xp-stage .xp-rise { stroke: var(--g3); }
-:root[data-gradient="on"] .xp-stage .xp-catch { fill: var(--g0); stroke: #fff; }
-:root[data-gradient="on"] .xp-stage .xp-start { fill: #fff; }
-:root[data-gradient="on"] .xp-stage .xp-chip { fill: #fff; }
-:root[data-gradient="on"] .xp-stage .xp-axis { stroke: rgba(255, 255, 255, .24); }
-:root[data-gradient="on"] .xp-stage .xp-tick { stroke: rgba(255, 255, 255, .45); }
-:root[data-gradient="on"] .xp-stage .xp-axis-label { fill: rgba(255, 255, 255, .8); }
-:root[data-gradient="on"] .xp-stage .xp-gap { fill: #fff; }
-:root[data-gradient="on"] .xp-stage .xp-forget { stroke: #ff9c94; opacity: .82; }
-:root[data-gradient="on"] .xp-stage .xp-forget-label { fill: #ffc1ba; }
-:root[data-gradient="on"] .xp-stage .xp-glyph rect { fill: rgba(255, 255, 255, .18); stroke: #fff; }
-
-:root[data-gradient="on"] .xp-stage .xp-demo-face {
-  background: color-mix(in srgb, var(--g0) 76%, rgba(255, 255, 255, .08));
-  border-color: rgba(255, 255, 255, .22);
-  color: #fff;
-  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .45);
-}
-:root[data-gradient="on"] .xp-stage .xp-demo-kicker { color: rgba(255, 255, 255, .78); }
-:root[data-gradient="on"] .xp-stage .xp-demo-text { color: #fff; }
-
-:root[data-gradient="on"] .xp-stage .xp-rate-btn-compact.rating-again {
-  background: color-mix(in srgb, var(--g0) 56%, var(--sem-red-dot)); color: #fff; border: 1px solid rgba(255, 255, 255, .24);
-}
-:root[data-gradient="on"] .xp-stage .xp-rate-btn-compact.rating-hard {
-  background: color-mix(in srgb, var(--g0) 56%, var(--sem-orange-dot)); color: #fff; border: 1px solid rgba(255, 255, 255, .24);
-}
-:root[data-gradient="on"] .xp-stage .xp-rate-btn-compact.rating-good {
-  background: color-mix(in srgb, var(--g0) 48%, #2563eb); color: #fff; border: 1px solid rgba(255, 255, 255, .28);
-}
-:root[data-gradient="on"] .xp-stage .xp-rate-btn-compact.rating-easy {
-  background: color-mix(in srgb, var(--g0) 56%, var(--sem-green-dot)); color: #fff; border: 1px solid rgba(255, 255, 255, .24);
-}
-:root[data-gradient="on"] .xp-stage .xp-rate-choice.is-picked .xp-rate-btn-compact {
-  box-shadow: 0 0 0 2px #fff;
-}
-:root[data-gradient="on"] .xp-stage .xp-rate-meaning { color: rgba(255, 255, 255, .82); }
-:root[data-gradient="on"] .xp-stage .xp-bar-name { color: rgba(255, 255, 255, .84); }
-:root[data-gradient="on"] .xp-stage .xp-rate-track { background: rgba(255, 255, 255, .16); }
-:root[data-gradient="on"] .xp-stage .xp-rate-gap { color: #fff; }
-:root[data-gradient="on"] .xp-stage .xp-rate-caption { color: rgba(255, 255, 255, .84); }
-:root[data-gradient="on"] .xp-stage .xp-rate-caption strong { color: #fff; }
-
-:root[data-gradient="on"] .xp-stage .xp-course-head {
-  background: color-mix(in srgb, var(--g0) 68%, rgba(255, 255, 255, .1));
-  border-color: rgba(255, 255, 255, .2);
-  color: #fff;
-}
-:root[data-gradient="on"] .xp-stage .xp-sort-chip {
-  background: color-mix(in srgb, var(--g0) 74%, rgba(255, 255, 255, .08));
-  border-color: rgba(255, 255, 255, .18);
-  color: #fff;
-}
-:root[data-gradient="on"] .xp-stage .xp-today-pill {
-  background: #fff;
-  color: var(--g0);
-}
-:root[data-gradient="on"] .xp-stage .xp-courses-foot { color: rgba(255, 255, 255, .82); }
 
 /* 2 · Notes hero. Off: back to a plain page header. */
 .notes-hero { position: relative; isolation: isolate; }

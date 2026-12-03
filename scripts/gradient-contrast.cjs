@@ -14,7 +14,7 @@ const PAL = {
 };
 const SCRIM = 0.7;
 const SCRIM_PX = 300;
-// [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx]
+// [label, css width, css height, text box as fractions of the surface: x0, x1, y0, y1 (y from top), optional scrimPx, optional scrim, optional dom]
 const SURFACES = [
   ['Today hero 390', 358, 148, 0.05, 0.62, 0.15, 0.85],
   ['Today hero 1280', 712, 116, 0.02, 0.21, 0.15, 0.85],
@@ -26,16 +26,19 @@ const SURFACES = [
   ['Settings preview 1280', 712, 132, 0.03, 0.32, 0.45, 0.88, 240],
   ['Import complete 390', 358, 124, 0.18, 0.82, 0.25, 0.78, 340],
   ['Import complete 1280', 712, 124, 0.1, 0.45, 0.25, 0.78, 340],
-  ['Onboarding done 390', 358, 212, 0.06, 0.88, 0.32, 0.9, 420],
-  ['Onboarding done 1280', 528, 212, 0.05, 0.72, 0.32, 0.9, 420],
-  ['Onboarding stage 390', 358, 430, 0.05, 0.9, 0.06, 0.92, 520, 0.82],
-  ['Onboarding stage 1280', 528, 430, 0.04, 0.86, 0.06, 0.92, 520, 0.82],
   ['AI entry hero 390', 358, 96, 0.16, 0.88, 0.14, 0.86, 540, 0.78],
   ['AI entry hero 1280', 712, 96, 0.1, 0.62, 0.14, 0.86, 540, 0.78],
   ['AI import hero 390', 350, 320, 0.05, 0.9, 0.06, 0.92, 800, 0.82],
   ['AI import hero 1280', 892, 230, 0.03, 0.88, 0.08, 0.92, 800, 0.82],
   ['Empty decks hero 390', 358, 200, 0.05, 0.88, 0.15, 0.85, 520, 0.78],
   ['Empty decks hero 1280', 712, 200, 0.03, 0.6, 0.15, 0.85, 520, 0.78],
+  // Full-screen onboarding stage (scrim=0, scrimPx=0; CSS scrim bands + radial text halos modelled via dom)
+  ['Onb top bar 390', 390, 844, 0.04, 0.96, 0.0, 0.09, 0, 0, 0.65],
+  ['Onb title 390', 390, 844, 0.05, 0.95, 0.08, 0.3, 0, 0, 0.65],
+  ['Onb actions 390', 390, 844, 0.05, 0.95, 0.86, 1.0, 0, 0, 0.7],
+  ['Onb top bar 1280', 1280, 800, 0.28, 0.72, 0.0, 0.1, 0, 0, 0.65],
+  ['Onb title 1280', 1280, 800, 0.28, 0.72, 0.08, 0.32, 0, 0, 0.65],
+  ['Onb actions 1280', 1280, 800, 0.28, 0.72, 0.84, 1.0, 0, 0, 0.7],
 ];
 const INTENSITY = { bold: 1, subtle: 0.55 };
 const PLACES = [];
@@ -51,7 +54,7 @@ const mix = (a, b, k) => a.map((v, i) => v * (1 - k) + b[i] * k);
 const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
 
-function pixel(C, k, W, H, end, scrim, u, vv, t) {
+function pixel(C, k, W, H, end, scrim, u, vv, t, dom = 0) {
   const asp = Math.min(W / H, 2.4);
   let qx = u * asp, qy = vv, a, b;
   a = qx + 0.30 * Math.sin(qy * 2.1 + t * 0.31); b = qy + 0.30 * Math.cos(qx * 1.7 - t * 0.23); qx = a; qy = b;
@@ -67,20 +70,22 @@ function pixel(C, k, W, H, end, scrim, u, vv, t) {
   c = mix(c, C[4], pk * 0.55);
   const deep = mix(C[0], C[1], 0.35);
   c = mix(deep, c, k);
-  return mix(c, deep, scrim * (1 - ss(end * 0.92, end + 0.16, u)));
+  c = mix(c, deep, scrim * (1 - ss(end * 0.92, end + 0.16, u)));
+  if (dom > 0) c = mix(c, deep, dom);
+  return c;
 }
 
 let failed = false;
-for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim = SCRIM] of PLACES) {
+for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim = SCRIM, dom = 0] of PLACES) {
   const C = PAL[pal].map(hex);
-  const W = Math.round(cssW * 0.5), H = Math.round(cssH * 0.5); // the shader's render size
-  const end = Math.min(0.9, scrimPx / cssW);
+  const W = Math.min(480, Math.round(cssW * 0.5)), H = Math.round((W * cssH) / cssW); // the shader's render size
+  const end = scrim > 0 ? Math.min(0.9, scrimPx / cssW) : 0;
   let worst = 99, at = 0;
   for (let t = 0; t < 300; t += 1.1) {
     const crs = [];
     for (let y = Math.floor(y0 * H); y < y1 * H; y++) {
       for (let x = Math.floor(x0 * W); x < x1 * W; x++) {
-        const bg = pixel(C, k, W, H, end, scrim, (x + 0.5) / W, 1 - (y + 0.5) / H, t);
+        const bg = pixel(C, k, W, H, end, scrim, (x + 0.5) / W, 1 - (y + 0.5) / H, t, dom);
         const fg = bg.map((v) => 0.8 + 0.2 * v);
         crs.push((lum(fg) + 0.05) / (lum(bg) + 0.05));
       }
@@ -91,6 +96,6 @@ for (const [label, pal, k, cssW, cssH, x0, x1, y0, y1, scrimPx = SCRIM_PX, scrim
   }
   const ok = worst >= 4.5;
   failed ||= !ok;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label.padEnd(30)} worst ${worst.toFixed(2)}:1 (t=${at.toFixed(1)})`);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${label.padEnd(32)} worst ${worst.toFixed(2)}:1 (t=${at.toFixed(1)})`);
 }
 process.exit(failed ? 1 : 0);

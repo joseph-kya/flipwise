@@ -786,7 +786,7 @@ export function App() {
           }}
           renderImport={(onDone) => (
             <Suspense fallback={<div className="section-stack" />}>
-              <ImportPage existing={imported} events={log} onCommit={commitImport} onDone={onDone} />
+              <ImportPage existing={imported} events={log} onCommit={commitImport} onDone={onDone} plainHero />
             </Suspense>
           )}
           renderAiImport={(onDone, onAdvanced) => (
@@ -798,6 +798,7 @@ export function App() {
                 onDone={onDone}
                 doneLabel="Continue"
                 onOpenAdvanced={onAdvanced}
+                plainHero
               />
             </Suspense>
           )}
@@ -821,6 +822,25 @@ export function App() {
           }}
         />
         {/* Offer service-worker updates after setup; an auth popup must not be interrupted by Reload. */}
+      </ContentContext.Provider>
+    );
+  }
+
+  if (parts[0] === 'how-it-works' || parts[0] === 'intro') {
+    return (
+      <ContentContext.Provider value={subjects}>
+        <ErrorBoundary
+          scope={`route:${routeScreenKey}`}
+          resetKey={routeScreenKey}
+          variant="route"
+          onGoHome={() => {
+            if (location.hash !== '#/') location.hash = '#/';
+          }}
+        >
+          <Suspense fallback={<div className="onboarding" aria-busy="true" />}>
+            <HowItWorksPage />
+          </Suspense>
+        </ErrorBoundary>
       </ContentContext.Provider>
     );
   }
@@ -1160,17 +1180,6 @@ export function App() {
               onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
             />
           </Suspense>
-        ) : parts[0] === 'how-it-works' || parts[0] === 'intro' ? (
-          <div className="section-stack">
-            <PageHeader
-              backHref="#/settings"
-              backLabel="Settings"
-              title={parts[0] === 'intro' ? 'Intro walkthrough' : 'How Flipwise works'}
-            />
-            <Suspense fallback={<div className="section-stack" />}>
-              <HowItWorksPage />
-            </Suspense>
-          </div>
         ) : parts[0] === 'ai-guide' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Make decks with AI" /></div>}>
             <AiGuidePage back={backTo(prevHash, ['#/import', '#/settings'], '#/settings')} />

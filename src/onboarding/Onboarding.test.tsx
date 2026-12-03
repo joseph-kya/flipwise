@@ -79,6 +79,9 @@ beforeEach(() => {
 afterEach(() => {
   act(() => roots.splice(0).forEach((r) => r.unmount()));
   document.body.innerHTML = '';
+  delete document.documentElement.dataset.gradient;
+  delete document.documentElement.dataset.gradientMotion;
+  delete document.documentElement.dataset.motion;
 });
 
 const account = (s: AccountSnapshot) => ({
@@ -225,5 +228,67 @@ describe('onboarding screens', () => {
 
     expect(doneCount).toBe(1);
     expect(isOnboardingComplete()).toBe(true);
+  });
+
+  it('mounts one persistent full-screen gradient stage with zero .hero-surface cards across all steps and views', () => {
+    document.documentElement.dataset.gradient = 'on';
+    document.documentElement.dataset.gradientMotion = 'animated';
+
+    const o = mount({ account: account(snap()), online: true });
+    const checkStage = (expectedMode: 'show' | 'work', initialAmbient: Element) => {
+      const ambients = o.el.querySelectorAll('.onboarding .ambient');
+      expect(ambients.length).toBe(1);
+      expect(ambients[0]).toBe(initialAmbient);
+      expect(o.el.querySelectorAll('.onboarding .hero-surface').length).toBe(0);
+      expect(o.el.querySelector('.onboarding')?.getAttribute('data-stage')).toBe(expectedMode);
+    };
+
+    const firstAmbient = o.el.querySelector('.onboarding .ambient');
+    expect(firstAmbient).not.toBeNull();
+    expect(o.el.querySelector('.ob-stage')).not.toBeNull();
+    expect(o.el.querySelector('.ob-scrim')).not.toBeNull();
+
+    // Walk learn panels 0 -> 1 -> 2
+    checkStage('show', firstAmbient!);
+    o.click(/^Next$/);
+    checkStage('show', firstAmbient!);
+    o.click(/^Next$/);
+    checkStage('show', firstAmbient!);
+
+    // Start (choose) -> AI (work) -> Back -> Anki (work) -> Back -> Account (show) -> Done (show)
+    o.click(/^Continue$/);
+    checkStage('show', firstAmbient!);
+    o.click(/Make cards from my slides with AI/);
+    checkStage('work', firstAmbient!);
+    act(() => (o.el.querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+    checkStage('show', firstAmbient!);
+    o.click(/I have an Anki deck/);
+    checkStage('work', firstAmbient!);
+    act(() => (o.el.querySelector('button[aria-label="Back"]') as HTMLButtonElement).click());
+    checkStage('show', firstAmbient!);
+    o.click(/Skip for now/);
+    checkStage('show', firstAmbient!);
+    o.click(/Not now/);
+    checkStage('show', firstAmbient!);
+  });
+
+  it('omits .ob-stage and .ob-scrim when gradients are off, and uses the same stage on Replay intro', () => {
+    document.documentElement.dataset.gradient = 'off';
+    const o = mount({ account: null });
+    expect(o.el.querySelector('.ob-stage')).toBeNull();
+    expect(o.el.querySelector('.ob-scrim')).toBeNull();
+    expect(o.el.querySelectorAll('.onboarding .ambient').length).toBe(0);
+    expect(o.el.querySelectorAll('.onboarding .hero-surface').length).toBe(0);
+
+    // Replay intro (#/intro) mounts the same full-screen stage when gradients are on
+    document.documentElement.dataset.gradient = 'on';
+    const el = document.createElement('div');
+    document.body.append(el);
+    const root = createRoot(el);
+    roots.push(root);
+    act(() => root.render(<HowItWorksPage onDone={() => undefined} />));
+    expect(el.querySelectorAll('.onboarding.ob-replay .ambient').length).toBe(1);
+    expect(el.querySelectorAll('.onboarding .hero-surface').length).toBe(0);
+    expect(el.querySelector('.ob-stage')).not.toBeNull();
   });
 });

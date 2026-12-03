@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ImportedData } from '../anki/types';
-import { Ambient } from '../gradient/Ambient';
 import { plural } from '../plural';
 import { InstallButton } from '../pwa/InstallApp';
 import type { AccountController, AccountSnapshot } from '../sync/account';
@@ -28,6 +27,7 @@ import {
   type OnboardingStep,
   type StartView,
 } from './flow';
+import { OnboardingProgress, OnboardingStage } from './OnboardingStage';
 import { loadStarterPack, type StarterPack } from './starterPack';
 
 export interface OnboardingProps {
@@ -60,23 +60,6 @@ function useOnline() {
   return online;
 }
 export { useOnline };
-
-function Progress({ index }: { index: number }) {
-  return (
-    <div
-      className="ob-progress"
-      role="progressbar"
-      aria-label="Setup progress"
-      aria-valuemin={1}
-      aria-valuemax={TOTAL_SEGMENTS}
-      aria-valuenow={index + 1}
-    >
-      {Array.from({ length: TOTAL_SEGMENTS }, (_, i) => (
-        <span key={i} className={`ob-progress-seg${i <= index ? ' is-on' : ''}`} />
-      ))}
-    </div>
-  );
-}
 
 export function Onboarding({
   account,
@@ -173,13 +156,18 @@ export function Onboarding({
     [imported],
   );
 
+  const stageMode: 'show' | 'work' =
+    step === 'start' && (view === 'anki' || view === 'ai' || view === 'ai-advanced' || view === 'starter')
+      ? 'work'
+      : 'show';
+
   const key = step === 'learn' ? 'learn' : `${step}/${view}`;
   let body: ReactNode;
   let actions: ReactNode = null;
 
   if (gate.loading || gate.finish || gate.step !== step) {
     body = (
-      <p className="ob-note" role="status">
+      <p className="ob-note on-stage" role="status">
         {account?.snapshot.phase === 'signedIn'
           ? 'Checking your decks…'
           : 'Restoring your account…'}
@@ -216,18 +204,20 @@ export function Onboarding({
     if (view === 'choose' || view === 'own') {
       body = (
         <>
-          <h1 className="ob-title">Bring your lectures in</h1>
-          <p className="ob-lead">
-            Turn your slides into cards with the AI you already use, or bring an Anki deck. You can always add more from Subjects.
-          </p>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Bring your lectures in</h1>
+            <p className="ob-lead">
+              Turn your slides into cards with the AI you already use, or bring an Anki deck. You can always add more from Subjects.
+            </p>
+          </header>
 
           <button
             type="button"
-            className="group hero-surface ai-entry-hero ob-ai-hero"
+            className="ob-card ob-ai-hero"
+            style={{ '--i': 0 } as CSSProperties}
             onClick={() => toView('ai')}
           >
-            <Ambient scrim={0.78} scrimPx={540} />
-            <span className="ai-entry-badge" aria-hidden="true">
+            <span className="ob-ai-badge" aria-hidden="true">
               <SparklesIcon size={20} />
             </span>
             <span className="ai-entry-copy">
@@ -276,7 +266,9 @@ export function Onboarding({
     } else if (view === 'anki') {
       body = (
         <>
-          <h1 className="ob-title">Bring your Anki decks</h1>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Bring your Anki decks</h1>
+          </header>
           <Group ariaLabel="Export from Anki" className="ob-steps">
             <Row leading={<span className="ob-step-num">1</span>} title="In Anki, choose File › Export…" />
             <Row
@@ -303,7 +295,9 @@ export function Onboarding({
     } else if (view === 'ai') {
       body = (
         <>
-          <h1 className="ob-title">Import with your AI</h1>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Import with your AI</h1>
+          </header>
           <div className="ob-embed">
             {renderAiImport
               ? renderAiImport(advanceAfterStart, () => toView('ai-advanced'))
@@ -321,7 +315,9 @@ export function Onboarding({
     } else {
       body = (
         <>
-          <h1 className="ob-title">Make decks with AI (coding agents)</h1>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Make decks with AI (coding agents)</h1>
+          </header>
           <div className="ob-embed">{renderAiGuide(() => toView('anki'))}</div>
         </>
       );
@@ -337,10 +333,12 @@ export function Onboarding({
     const offlineOk = canContinueOffline({ configured, online });
     body = (
       <>
-        <h1 className="ob-title">Keep your cards on every device</h1>
-        <p className="ob-lead">
-          Your cards, reviews and settings sync between your phone, tablet and computer. Flipwise still works offline; it catches up when you’re back.
-        </p>
+        <header className="ob-head on-stage">
+          <h1 className="ob-title">Keep your cards on every device</h1>
+          <p className="ob-lead">
+            Your cards, reviews and settings sync between your phone, tablet and computer. Flipwise still works offline; it catches up when you’re back.
+          </p>
+        </header>
         {snap?.phase === 'signedIn' && snap.user ? (
           <Group ariaLabel="Account">
             <Row
@@ -350,16 +348,16 @@ export function Onboarding({
             />
           </Group>
         ) : !configured ? (
-          <p className="ob-note">
+          <p className="ob-note on-stage">
             Sign-in isn’t set up on this copy of Flipwise. Everything stays on this device.
           </p>
         ) : !online ? (
-          <p className="ob-note" role="status">
+          <p className="ob-note on-stage" role="status">
             You’re offline. Sign in later from Settings.
           </p>
         ) : null}
         {snap?.error && (
-          <p className="ob-note ob-note-error" role="alert">
+          <p className="ob-note ob-note-error on-stage" role="alert">
             {snap.error}
           </p>
         )}
@@ -396,8 +394,7 @@ export function Onboarding({
     );
     body = (
       <>
-        <div className="group hero-surface ob-done-hero">
-          <Ambient scrim={0.7} scrimPx={420} />
+        <div className="ob-card ob-done-card">
           <span className="ob-done-badge ob-done-badge-anim" aria-hidden="true">
             <svg
               width={22}
@@ -432,37 +429,35 @@ export function Onboarding({
   }
 
   return (
-    <div className="onboarding">
-      <div className="ob-column">
-        <div className="ob-top">
-          {canGoBack ? (
-            <IconButton ariaLabel="Back" className="ob-back" onClick={back}>
-              <ChevronLeft size={22} />
-            </IconButton>
-          ) : (
-            <span className="ob-back-spacer" aria-hidden="true" />
-          )}
-          <Progress index={segIndex} />
-          {!gate.loading && !gate.finish && step === 'learn' ? (
-            <button type="button" className="ob-skip" onClick={() => go('start')}>
-              Skip
-            </button>
-          ) : (
-            <span className="ob-back-spacer" aria-hidden="true" />
-          )}
-        </div>
-        <main className="ob-body">
-          <div key={key} ref={headingRef} tabIndex={-1} className={`ob-step ob-step-${dir}`}>
-            {body}
-          </div>
-        </main>
-        {actions && (
-          <div className="ob-actions">
-            <div className="ob-actions-inner">{actions}</div>
-          </div>
+    <OnboardingStage stageIndex={segIndex} stageMode={stageMode}>
+      <div className="ob-top">
+        {canGoBack ? (
+          <IconButton ariaLabel="Back" className="ob-back" onClick={back}>
+            <ChevronLeft size={22} />
+          </IconButton>
+        ) : (
+          <span className="ob-back-spacer" aria-hidden="true" />
+        )}
+        <OnboardingProgress index={segIndex} total={TOTAL_SEGMENTS} />
+        {!gate.loading && !gate.finish && step === 'learn' ? (
+          <button type="button" className="ob-skip" onClick={() => go('start')}>
+            Skip
+          </button>
+        ) : (
+          <span className="ob-back-spacer" aria-hidden="true" />
         )}
       </div>
-    </div>
+      <main className="ob-body">
+        <div key={key} ref={headingRef} tabIndex={-1} className={`ob-step ob-step-${dir}`}>
+          {body}
+        </div>
+      </main>
+      {actions && (
+        <div className="ob-actions">
+          <div className="ob-actions-inner">{actions}</div>
+        </div>
+      )}
+    </OnboardingStage>
   );
 }
 
@@ -515,13 +510,15 @@ function StarterPicker({
 
   return (
     <>
-      <h1 className="ob-title">AI &amp; Robotics starter set</h1>
-      <p className="ob-lead">
-        Decks by Joseph, made from the lecturers’ slides. Pick the courses you’re taking.
-      </p>
+      <header className="ob-head on-stage">
+        <h1 className="ob-title">AI &amp; Robotics starter set</h1>
+        <p className="ob-lead">
+          Decks by Joseph, made from the lecturers’ slides. Pick the courses you’re taking.
+        </p>
+      </header>
       {error ? (
         <>
-          <p className="ob-note ob-note-error" role="alert">
+          <p className="ob-note ob-note-error on-stage" role="alert">
             {error}
           </p>
           <Button variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
@@ -529,7 +526,7 @@ function StarterPicker({
           </Button>
         </>
       ) : !pack ? (
-        <p className="ob-note" role="status">
+        <p className="ob-note on-stage" role="status">
           Loading the starter set…
         </p>
       ) : (

@@ -1877,12 +1877,234 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   background: var(--fill); color: var(--label-secondary); font-size: var(--text-sm); font-weight: 600;
 }
 
-/* ---------- Onboarding (first run) ---------- */
+/* ---------- Onboarding (first run & Replay intro) ---------- */
 .onboarding {
-  min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg);
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
-.ob-column { flex: 1; display: flex; flex-direction: column; width: 100%; }
+:root[data-gradient="on"] .onboarding {
+  background: var(--g0);
+  color-scheme: dark;
+  touch-action: pan-y;
+}
+/* Full-screen fixed interactive gradient stage (layer 0) */
+.ob-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ob-stage > .ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 0;
+  transform: translate3d(calc((var(--ob-i, 0) - 2.5) * -2.2%), 0, 0) scale(1.18);
+  transition: transform 900ms var(--ease-move);
+  will-change: transform;
+}
+:root[data-motion="reduced"] .ob-stage > .ambient,
+:root[data-motion="off"] .ob-stage > .ambient {
+  transform: none;
+  transition: none;
+  will-change: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-stage > .ambient {
+    transform: none;
+    transition: none;
+    will-change: auto;
+  }
+}
+/* Top/bottom edge scrims + quiet overlay for work views (layer 1; middle stays open) */
+.ob-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--g-deep) 68%, transparent) 0%,
+      color-mix(in srgb, var(--g-deep) 65%, transparent) calc(env(safe-area-inset-top) + 60px),
+      transparent calc(env(safe-area-inset-top) + 124px)
+    ),
+    linear-gradient(
+      to top,
+      color-mix(in srgb, var(--g-deep) 74%, transparent) 0%,
+      color-mix(in srgb, var(--g-deep) 70%, transparent) calc(env(safe-area-inset-bottom) + 84px),
+      transparent calc(env(safe-area-inset-bottom) + 176px)
+    );
+}
+.ob-scrim::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--g-deep) 80%, transparent);
+  opacity: 0;
+  transition: opacity 400ms var(--ease-out);
+}
+.onboarding[data-stage="work"] .ob-scrim::after { opacity: 1; }
+:root[data-motion="reduced"] .ob-scrim::after,
+:root[data-motion="off"] .ob-scrim::after { transition: none; }
+
+/* Content column (layer 2) */
+.ob-column {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+/* Preserve the user's light/dark theme inside plain onboarding cards even when the stage is dark */
+:root[data-gradient="on"][data-theme="light"] .onboarding .ob-card,
+:root[data-gradient="on"][data-theme="light"] .onboarding .group {
+  color-scheme: light;
+}
+:root[data-gradient="on"][data-theme="auto"] .onboarding .ob-card,
+:root[data-gradient="on"][data-theme="auto"] .onboarding .group {
+  color-scheme: light dark;
+}
+:root[data-gradient="on"][data-theme="dark"] .onboarding .ob-card,
+:root[data-gradient="on"][data-theme="dark"] .onboarding .group,
+:root[data-gradient="on"][data-theme="black"] .onboarding .ob-card,
+:root[data-gradient="on"][data-theme="black"] .onboarding .group {
+  color-scheme: dark;
+}
+
+/* Plain, gradient-less elevated cards over the full-screen stage (solid; no backdrop-filter) */
+.ob-card {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--separator);
+  color: var(--label);
+}
+:root[data-gradient="on"] .onboarding .ob-card,
+:root[data-gradient="on"] .onboarding .group {
+  border-color: light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12));
+  box-shadow:
+    0 14px 40px -8px rgba(0, 0, 0, 0.34),
+    0 2px 10px -2px rgba(0, 0, 0, 0.18);
+}
+
+/* Direct-on-stage text headers & notes */
+.ob-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+:root[data-gradient="on"] .onboarding .on-stage {
+  position: relative;
+  isolation: isolate;
+  color: #fff;
+}
+:root[data-gradient="on"] .onboarding .on-stage::before {
+  content: '';
+  position: absolute;
+  inset: -20px -28px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--g-deep) 72%, transparent) 0%,
+    color-mix(in srgb, var(--g-deep) 65%, transparent) 62%,
+    transparent 100%
+  );
+}
+:root[data-gradient="on"] .onboarding .on-stage .ob-title { color: #fff; }
+:root[data-gradient="on"] .onboarding .on-stage .ob-lead { color: rgba(255, 255, 255, 0.86); }
+:root[data-gradient="on"] .onboarding .ob-note.on-stage { color: rgba(255, 255, 255, 0.88); }
+:root[data-gradient="on"] .onboarding .ob-note-error.on-stage { color: #ffb4ad; }
+:root[data-gradient="on"] .onboarding .section-header-title { color: rgba(255, 255, 255, 0.86); }
+:root[data-gradient="on"] .onboarding .section-footer { color: rgba(255, 255, 255, 0.8); }
+:root[data-gradient="on"] .onboarding .inline-notice { color: rgba(255, 255, 255, 0.88); }
+:root[data-gradient="on"] .onboarding .inline-notice-error { color: #ffb4ad; }
+:root[data-gradient="off"] .onboarding .on-stage::before { display: none; }
+
+/* Stage-level chrome contrast (top bar, progress bar, actions, explainer dots) */
+:root[data-gradient="on"] .onboarding .ob-back { color: #fff; }
+:root[data-gradient="on"] .onboarding .ob-skip { color: rgba(255, 255, 255, 0.88); }
+:root[data-gradient="on"] .onboarding .ob-skip:hover { color: #fff; }
+:root[data-gradient="on"] .onboarding .ob-progress-seg { background: rgba(255, 255, 255, 0.24); }
+:root[data-gradient="on"] .onboarding .ob-progress-seg::after { background: #fff; }
+:root[data-gradient="on"] .onboarding .ob-actions { background: none; }
+:root[data-gradient="on"] .onboarding .ob-actions .btn-primary,
+:root[data-gradient="on"] .onboarding .ob-inline-actions .btn-primary {
+  background: #fff;
+  color: var(--g0);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
+}
+:root[data-gradient="on"] .onboarding .ob-actions .btn-secondary {
+  background: color-mix(in srgb, var(--g0) 68%, transparent);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+:root[data-gradient="on"] .onboarding .ob-link,
+:root[data-gradient="on"] .onboarding .ob-install {
+  color: rgba(255, 255, 255, 0.88);
+}
+:root[data-gradient="on"] .onboarding .ob-link:hover,
+:root[data-gradient="on"] .onboarding .ob-install:hover { color: #fff; }
+:root[data-gradient="on"] .onboarding .xp-dot span { background: rgba(255, 255, 255, 0.44); opacity: 1; }
+:root[data-gradient="on"] .onboarding .xp-dot.is-on span { background: #fff; opacity: 1; }
+
+/* Plain onboarding AI choice card & Done card */
+.ob-ai-hero {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  padding: var(--spacing-4) var(--spacing-5);
+  min-height: 88px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.ob-ai-hero:active {
+  transform: scale(var(--press-scale));
+  transition-duration: var(--dur-press);
+}
+.ob-ai-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-circle);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+}
+.ob-done-card {
+  min-height: 212px;
+  padding: var(--spacing-6) var(--spacing-5);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--spacing-3);
+}
+.ob-done-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-circle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+  margin-bottom: var(--spacing-1);
+}
+.ob-done-lead { max-width: 34ch; }
+
 .ob-top {
   display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: var(--spacing-3);
   width: 100%; max-width: 560px; margin: 0 auto; padding: var(--spacing-2) var(--spacing-3);

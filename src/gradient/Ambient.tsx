@@ -57,6 +57,7 @@ export function Ambient({
   scrim = 0,
   scrimPx = 300,
   pointerTarget,
+  paused = false,
   className,
 }: {
   /** card: fills a hero card. band: a soft band at the top of a sheet, melting into it. */
@@ -67,13 +68,16 @@ export function Ambient({
   scrimPx?: number;
   /** Explicit element that receives passive pointer events (e.g. a root container above a fixed stage). */
   pointerTarget?: RefObject<HTMLElement | null>;
+  /** Pause drift + swirl loop (renders one still frame) without unmounting. */
+  paused?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const handle = useRef<MeshHandle | null>(null);
   const { on, animate, look } = useGradientState();
-  const animateRef = useRef(animate);
-  animateRef.current = animate;
+  const effectiveAnimate = animate && !paused;
+  const animateRef = useRef(effectiveAnimate);
+  animateRef.current = effectiveAnimate;
 
   useEffect(() => {
     const el = ref.current;
@@ -148,8 +152,8 @@ export function Ambient({
   }, [on, scrim, scrimPx, look, pointerTarget]);
 
   useEffect(() => {
-    handle.current?.setAnimate(animate);
-  }, [animate]);
+    handle.current?.setAnimate(effectiveAnimate);
+  }, [effectiveAnimate]);
 
   return (
     <div

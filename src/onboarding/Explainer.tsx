@@ -15,7 +15,6 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Ambient } from '../gradient/Ambient';
 import type { Rating } from '../reviewLog';
 import { IconButton, RatingButton } from '../ui';
 import { formatGap, goodChain, ratingOutcomes, shortGap } from './fsrsDemo';
@@ -531,9 +530,8 @@ export function Explainer({
       ref={root}
       data-motion-mode={motion}
     >
-      {/* Shared persistent gradient stage behind all 3 panels (single WebGL surface, never remounts) */}
-      <div className="group hero-surface xp-stage">
-        <Ambient scrim={0.82} scrimPx={520} />
+      {/* Plain, gradient-less elevated card over the full-screen onboarding stage */}
+      <div className="ob-card xp-stage">
         <div
           className="xp-viewport"
           onPointerDown={down}

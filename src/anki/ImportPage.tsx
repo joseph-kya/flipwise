@@ -27,6 +27,7 @@ export function ImportPage({
   onDone,
   onOpenAiImport,
   back,
+  plainHero = false,
 }: {
   existing: ImportedData | null;
   events: ReviewEvent[];
@@ -37,6 +38,8 @@ export function ImportPage({
   onOpenAiImport?: () => void;
   /** Routed use: where the back link goes (Subjects or Settings, whichever opened Import). */
   back?: { href: string; label: string };
+  /** Render plain cards without <Ambient> (used when embedded on the full-screen onboarding stage). */
+  plainHero?: boolean;
 }) {
   const [preview, setPreview] = useState<ImportedData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -124,8 +127,12 @@ export function ImportPage({
 
       {done && preview ? (
         <div className="section-stack">
-          <Group divider={false} ariaLabel="Import complete" className="hero-surface import-done-hero">
-            <Ambient scrim={0.7} scrimPx={340} />
+          <Group
+            divider={false}
+            ariaLabel="Import complete"
+            className={plainHero ? 'import-done-hero' : 'hero-surface import-done-hero'}
+          >
+            {!plainHero && <Ambient scrim={0.7} scrimPx={340} />}
             <div className="import-done-body">
               <span className="import-done-badge" aria-hidden="true">
                 <CheckIcon size={20} />

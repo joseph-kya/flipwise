@@ -79,6 +79,8 @@ export interface AiImportFlowProps {
   onOpenAdvanced?: () => void;
   /** Optional callback to switch to .apkg import (used inside the Subjects sheet). */
   onOpenApkg?: () => void;
+  /** Render plain cards without <Ambient> (used when embedded on the full-screen onboarding stage). */
+  plainHero?: boolean;
 }
 
 export function AiImportFlow({
@@ -89,6 +91,7 @@ export function AiImportFlow({
   doneLabel = 'Go to subjects',
   onOpenAdvanced,
   onOpenApkg,
+  plainHero = false,
 }: AiImportFlowProps) {
   const [draft, setDraft] = useState<string>(readDraft);
   const [debouncedDraft, setDebouncedDraft] = useState<string>(draft);
@@ -233,8 +236,12 @@ export function AiImportFlow({
     const totalCards = importedData.subjects.reduce((sum, s) => sum + s.total, 0);
     return (
       <div className="section-stack">
-        <Group divider={false} ariaLabel="Import complete" className="hero-surface import-done-hero">
-          <Ambient scrim={0.7} scrimPx={340} />
+        <Group
+          divider={false}
+          ariaLabel="Import complete"
+          className={plainHero ? 'import-done-hero' : 'hero-surface import-done-hero'}
+        >
+          {!plainHero && <Ambient scrim={0.7} scrimPx={340} />}
           <div className="import-done-body">
             <span className="import-done-badge" aria-hidden="true">
               <CheckIcon size={20} />
@@ -321,9 +328,12 @@ export function AiImportFlow({
 
   return (
     <div className="section-stack ai-import-flow">
-      {/* Gradient hero box with animated 3-step explainer */}
-      <section className="group hero-surface ai-import-hero" aria-label="How AI import works">
-        <Ambient scrim={0.82} scrimPx={800} />
+      {/* Hero box with animated 3-step explainer */}
+      <section
+        className={plainHero ? 'ob-card ai-import-hero' : 'group hero-surface ai-import-hero'}
+        aria-label="How AI import works"
+      >
+        {!plainHero && <Ambient scrim={0.82} scrimPx={800} />}
         <div className="ai-hero-head">
           <span className="ai-hero-badge" aria-hidden="true">
             <SparklesIcon size={18} />
