@@ -255,6 +255,9 @@ export async function handleListSubjects(
             'Lecture notes are not synced to Firestore yet (user notes live in local browser IndexedDB).',
         }
       : {}),
+    ...(subjects.length === 0
+      ? { hint: 'The library is empty. Call onboarding_guide and follow its playbook to set the user up.' }
+      : {}),
   });
 }
 

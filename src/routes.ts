@@ -64,6 +64,7 @@ const LABELS: Record<string, string> = {
   '#/settings/data': 'Data',
   '#/settings/ai': 'AI power-up',
   '#/settings/about': 'About',
+  '#/settings/setup': 'Setup',
 };
 
 const label = (href: string) => LABELS[href] ?? 'Back';
@@ -145,7 +146,7 @@ export function resolve(hash: string): Route {
       }
       return route('notFound', null);
     case 'intro':
-      return route('intro', 'settings', fromPrev(['#/settings', '#/settings/about', '#/add'], '#/settings/about'));
+      return route('intro', 'settings', fromPrev(['#/settings', '#/settings/setup', '#/settings/about', '#/add'], '#/settings/setup'));
     case 'add':
       // #/add/ai is #/add with the "Import with your AI" sheet opened on arrival.
       if (params[0] === 'advanced') return route('addAdvanced', 'subjects', fixed('#/add'));

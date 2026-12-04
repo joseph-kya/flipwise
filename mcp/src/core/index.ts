@@ -9,3 +9,4 @@ export * from './firestoreValue.js';
 export * from './writeEngine.js';
 export * from './writeTools.js';
 export * from './mcpServer.js';
+export * from './onboarding.js';

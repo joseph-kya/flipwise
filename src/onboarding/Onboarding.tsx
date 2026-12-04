@@ -14,15 +14,15 @@ import {
   Row,
   SectionFooter,
   SectionHeader,
-  SparklesIcon,
   SubjectTile,
   Switch,
 } from '../ui';
+import { ConnectStep, libraryStats } from './ConnectStep';
 import { EXPLAINER_PANELS, Explainer } from './Explainer';
 import {
   canContinueOffline,
   hasRealDecks,
-  isIntroStep,
+  markAiConnected,
   onboardingGate,
   persistProgress,
   restoreProgress,
@@ -31,6 +31,7 @@ import {
 } from './flow';
 import { LookStep, type LookSettings } from './LookStep';
 import { OnboardingProgress, OnboardingStage } from './OnboardingStage';
+import { PowerStep } from './PowerStep';
 import { loadStarterPack, type StarterPack } from './starterPack';
 
 export interface OnboardingProps {
@@ -47,7 +48,7 @@ export interface OnboardingProps {
   onAppearance: (patch: Partial<AppearanceSettings>) => void;
 }
 
-const TOTAL_SEGMENTS = 7; // look + 3 explainer panels + start + account + ready
+const TOTAL_SEGMENTS = 8; // look, account, connect, power, 3 explainer panels, ready
 
 function useOnline() {
   const [online, setOnline] = useState(
@@ -85,13 +86,15 @@ export function Onboarding({
   const [panel, setPanel] = useState(saved.panel);
   const [choices, setChoices] = useState<string[] | null>(saved.choices);
   const [dir, setDir] = useState<'forward' | 'back'>('forward');
+  /** True until the user first navigates: a restored signed-in session may skip Pick a look. */
+  const [restoring, setRestoring] = useState(true);
 
   useEffect(() => {
     persistProgress({ step, view, panel, choices });
   }, [step, view, panel, choices]);
 
   useEffect(() => {
-    if (step === 'account' || step === 'start') {
+    if (step === 'account' || step === 'connect' || step === 'start') {
       void account?.controller.preload();
     }
   }, [step, account?.controller]);
@@ -99,37 +102,50 @@ export function Onboarding({
   const realDecks = hasRealDecks(imported);
   const headingRef = useRef<HTMLDivElement>(null);
 
+  // Cards that arrive while the connect step is open came through the AI connection.
+  const arrivedOnConnect = useRef(false);
+  const cardCount = useMemo(() => libraryStats(imported).cards, [imported]);
+  const cardsAtConnect = useRef<number | null>(null);
+  useEffect(() => {
+    if (step !== 'connect') return;
+    if (cardsAtConnect.current === null) cardsAtConnect.current = cardCount;
+    else if (cardCount > cardsAtConnect.current && !arrivedOnConnect.current) {
+      arrivedOnConnect.current = true;
+      markAiConnected();
+    }
+  }, [step, cardCount]);
+
   const go = (next: OnboardingStep, d: 'forward' | 'back' = 'forward') => {
+    setRestoring(false);
     setDir(d);
     setStep(next);
-    if (next === 'start' && d === 'forward') setView('choose');
     if (next === 'learn') setPanel(d === 'forward' ? 0 : EXPLAINER_PANELS - 1);
   };
-  const toView = (v: StartView, d: 'forward' | 'back' = 'forward') => {
-    setDir(d);
+  const toOther = (v: StartView) => {
+    setRestoring(false);
+    setDir('forward');
     setView(v);
+    setStep('start');
   };
 
-  const advanceAfterStart = () => {
-    const configured = !!account;
-    const signedIn = account?.snapshot.phase === 'signedIn';
-    if (configured && !signedIn && !canContinueOffline({ configured, online })) {
-      go('account');
-    } else {
-      go('done');
-    }
-  };
+  const configured = !!account;
+  const signedIn = account?.snapshot.phase === 'signedIn';
+  const canSignIn = configured && online;
 
   const gate = onboardingGate({
     step,
     account: account?.snapshot ?? null,
     realDecks,
     completed: false,
+    restoring,
   });
 
   useEffect(() => {
     if (gate.finish) onFinish();
-    else if (!gate.loading && gate.step !== step) go(gate.step);
+    else if (!gate.loading && gate.step !== step) {
+      setDir('forward');
+      setStep(gate.step);
+    }
   }, [gate.finish, gate.loading, gate.step, step, onFinish]);
 
   // Move focus to the new step for keyboard and screen-reader users.
@@ -139,21 +155,36 @@ export function Onboarding({
   }, [step, view]);
 
   const segIndex =
-    step === 'look' ? 0 : step === 'learn' ? panel + 1 : step === 'start' ? 4 : step === 'account' ? 5 : 6;
+    step === 'look'
+      ? 0
+      : step === 'account'
+        ? 1
+        : step === 'connect' || step === 'start'
+          ? 2
+          : step === 'power'
+            ? 3
+            : step === 'learn'
+              ? 4 + panel
+              : 7;
 
   const canGoBack = !gate.loading && !gate.finish && step !== 'done' && step !== 'look';
 
   const back = () => {
-    if (step === 'start' && view !== 'choose') {
-      return toView(view === 'ai-advanced' ? 'ai' : 'choose', 'back');
+    if (step === 'start') {
+      if (view === 'ai-advanced') {
+        setDir('back');
+        return setView('ai');
+      }
+      return go('connect', 'back');
     }
     if (step === 'learn' && panel > 0) {
       setDir('back');
       return setPanel(panel - 1);
     }
-    if (step === 'learn') return go('look', 'back');
-    if (step === 'start') return go('learn', 'back');
-    if (step === 'account') return go('start', 'back');
+    if (step === 'learn') return go('power', 'back');
+    if (step === 'power') return go('connect', 'back');
+    if (step === 'connect') return go(signedIn ? 'look' : 'account', 'back');
+    if (step === 'account') return go('look', 'back');
   };
 
   const courseNames = useMemo(
@@ -161,29 +192,184 @@ export function Onboarding({
     [imported],
   );
 
-  const stageMode: 'show' | 'work' =
-    step === 'start' && (view === 'anki' || view === 'ai' || view === 'ai-advanced' || view === 'starter')
-      ? 'work'
-      : 'show';
+  const stageMode: 'show' | 'work' = step === 'start' || step === 'connect' ? 'work' : 'show';
 
   const key = step === 'learn' ? 'learn' : `${step}/${view}`;
   let body: ReactNode;
   let actions: ReactNode = null;
 
+  const continueButton = (label = 'Continue', next: OnboardingStep = 'power') => (
+    <Button variant="primary" size="full" onClick={() => go(next)}>
+      {label}
+    </Button>
+  );
+
   if (gate.loading || gate.finish || gate.step !== step) {
     body = (
       <p className="ob-note on-stage" role="status">
-        {account?.snapshot.phase === 'signedIn'
-          ? 'Checking your decks…'
-          : 'Restoring your account…'}
+        {signedIn ? 'Checking your decks…' : 'Restoring your account…'}
       </p>
     );
   } else if (step === 'look') {
     body = <LookStep settings={appearance} onChange={onAppearance} />;
+    actions = continueButton('Continue', signedIn ? 'connect' : 'account');
+  } else if (step === 'account') {
+    const snap = account?.snapshot;
+    const offlineOk = canContinueOffline({ configured, online });
+    body = (
+      <>
+        <header className="ob-head on-stage">
+          <h1 className="ob-title">Sign in to start</h1>
+          <p className="ob-lead">
+            One Google sign-in keeps your cards on every device, and lets your AI set up your courses for you in the next step.
+          </p>
+          {!configured ? (
+            <p className="ob-note">Sign-in isn’t set up on this copy of Flipwise. Everything stays on this device.</p>
+          ) : !online ? (
+            <p className="ob-note" role="status">
+              You’re offline. Sign in later from Settings.
+            </p>
+          ) : null}
+          {snap?.error && (
+            <p className="ob-note ob-note-error" role="alert">
+              {snap.error}
+            </p>
+          )}
+        </header>
+        <div className="ob-card ob-signin-visual" style={{ '--i': 0 } as CSSProperties} aria-hidden="true">
+          <span className="ob-sync-device ob-sync-phone" />
+          <span className="ob-sync-link" />
+          <span className="ob-sync-hub">
+            <span className="ob-sync-g">G</span>
+          </span>
+          <span className="ob-sync-link ob-sync-link-2" />
+          <span className="ob-sync-device ob-sync-ai">AI</span>
+        </div>
+      </>
+    );
     actions = (
-      <Button variant="primary" size="full" onClick={() => go('learn')}>
-        Continue
+      <>
+        {configured && (
+          <Button
+            variant="primary"
+            size="full"
+            disabled={!online || snap?.phase === 'loading' || snap?.phase === 'signingIn'}
+            onClick={() => void account!.controller.signIn()}
+          >
+            {snap?.phase === 'signingIn' ? 'Signing in…' : snap?.error ? 'Try again' : 'Sign in with Google'}
+          </Button>
+        )}
+        <Button variant="plain" className="ob-link" onClick={() => go('connect')}>
+          {offlineOk ? 'Continue offline' : 'Not now'}
+        </Button>
+      </>
+    );
+  } else if (step === 'connect') {
+    body = (
+      <ConnectStep
+        signedIn={signedIn}
+        canSignIn={canSignIn}
+        signingIn={account?.snapshot.phase === 'signingIn'}
+        onSignIn={() => void account?.controller.signIn()}
+        imported={imported}
+        onRefresh={signedIn ? () => void account?.controller.syncNow() : undefined}
+        other={
+          <>
+            <SectionHeader title="Other ways to add cards" />
+            <Group ariaLabel="Other ways to add cards" className="ob-choices">
+              <Row
+                title="Copy a prompt instead"
+                subtitle="Paste it into any AI, then import the file it gives you"
+                onClick={() => toOther('ai')}
+                trailing={<ChevronRight size={15} className="row-chevron" />}
+              />
+              <Row
+                title="I have an Anki deck (.apkg)"
+                subtitle="Keeps your decks and progress"
+                onClick={() => toOther('anki')}
+                trailing={<ChevronRight size={15} className="row-chevron" />}
+              />
+              <Row
+                title="AI & Robotics starter set"
+                subtitle="For AAU AI & Robotics students"
+                onClick={() => toOther('starter')}
+                trailing={<ChevronRight size={15} className="row-chevron" />}
+              />
+            </Group>
+          </>
+        }
+      />
+    );
+    actions = realDecks ? (
+      continueButton()
+    ) : (
+      <Button variant="plain" className="ob-link" onClick={() => go('power')}>
+        Skip for now
       </Button>
+    );
+  } else if (step === 'start') {
+    const done = () => go('power');
+    if (view === 'starter') {
+      body = <StarterPicker choices={choices} onChoices={setChoices} onAdd={onAddStarter} onDone={done} />;
+    } else if (view === 'anki') {
+      body = (
+        <>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Bring your Anki decks</h1>
+          </header>
+          <Group ariaLabel="Export from Anki" className="ob-steps">
+            <Row leading={<span className="ob-step-num">1</span>} title="In Anki, choose File › Export…" />
+            <Row
+              leading={<span className="ob-step-num">2</span>}
+              title="Pick “Anki Deck Package (.apkg)”"
+              subtitle="Tick “Include scheduling information” to keep your progress, and “Support older Anki versions”."
+            />
+            <Row
+              leading={<span className="ob-step-num">3</span>}
+              title="Choose the file below"
+              subtitle="Flipwise keeps your decks, lectures and progress."
+            />
+          </Group>
+          <div className="ob-embed">{renderImport(done)}</div>
+        </>
+      );
+      if (realDecks) actions = continueButton();
+    } else if (view === 'ai-advanced') {
+      body = (
+        <>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Make decks with AI (coding agents)</h1>
+          </header>
+          <div className="ob-embed">{renderAiGuide(() => toOther('anki'))}</div>
+        </>
+      );
+      actions = (
+        <Button variant="secondary" size="full" onClick={() => toOther('anki')}>
+          I have my .apkg
+        </Button>
+      );
+    } else {
+      body = (
+        <>
+          <header className="ob-head on-stage">
+            <h1 className="ob-title">Copy a prompt into your AI</h1>
+            <p className="ob-lead">The manual way: no connection needed, a little more copying.</p>
+          </header>
+          <div className="ob-embed">
+            {renderAiImport
+              ? renderAiImport(done, () => toOther('ai-advanced'))
+              : renderAiGuide(() => toOther('anki'))}
+          </div>
+        </>
+      );
+      if (realDecks) actions = continueButton();
+    }
+  } else if (step === 'power') {
+    body = <PowerStep returnHash="#/" />;
+    actions = (
+      <>
+        {continueButton('Continue', 'learn')}
+      </>
     );
   } else if (step === 'learn') {
     body = (
@@ -205,206 +391,15 @@ export function Onboarding({
             setDir('forward');
             setPanel(panel + 1);
           } else {
-            go('start');
+            go('done');
           }
         }}
       >
         {panel < EXPLAINER_PANELS - 1 ? 'Next' : 'Continue'}
       </Button>
     );
-  } else if (step === 'start') {
-    if (view === 'choose' || view === 'own') {
-      body = (
-        <>
-          <header className="ob-head on-stage">
-            <h1 className="ob-title">Bring your lectures in</h1>
-            <p className="ob-lead">
-              Turn your slides into cards with the AI you already use, or bring an Anki deck. You can always add more from Subjects.
-            </p>
-          </header>
-
-          <button
-            type="button"
-            className="ob-card ob-ai-hero"
-            style={{ '--i': 0 } as CSSProperties}
-            onClick={() => toView('ai')}
-          >
-            <span className="ob-ai-badge" aria-hidden="true">
-              <SparklesIcon size={20} />
-            </span>
-            <span className="ai-entry-copy">
-              <span className="ai-entry-title">Make cards from my slides with AI</span>
-              <span className="ai-entry-sub">
-                ChatGPT, Claude or Gemini · about 5 minutes per lecture
-              </span>
-            </span>
-            <ChevronRight size={18} className="ai-entry-chevron" />
-          </button>
-
-          <Group ariaLabel="Other ways to start" className="ob-choices ob-enter-card" style={{ '--i': 1 } as CSSProperties}>
-            <Row
-              title="I have an Anki deck (.apkg)"
-              subtitle="Import an Anki package or Flipwise .txt file"
-              onClick={() => toView('anki')}
-              trailing={<ChevronRight size={15} className="row-chevron" />}
-            />
-            <Row
-              title="AI & Robotics starter set"
-              subtitle="For AAU AI & Robotics students"
-              onClick={() => toView('starter')}
-              trailing={<ChevronRight size={15} className="row-chevron" />}
-            />
-          </Group>
-        </>
-      );
-      actions = realDecks ? (
-        <Button variant="primary" size="full" onClick={advanceAfterStart}>
-          Continue
-        </Button>
-      ) : (
-        <Button variant="plain" className="ob-link" onClick={advanceAfterStart}>
-          Skip for now
-        </Button>
-      );
-    } else if (view === 'starter') {
-      body = (
-        <StarterPicker
-          choices={choices}
-          onChoices={setChoices}
-          onAdd={onAddStarter}
-          onDone={advanceAfterStart}
-        />
-      );
-    } else if (view === 'anki') {
-      body = (
-        <>
-          <header className="ob-head on-stage">
-            <h1 className="ob-title">Bring your Anki decks</h1>
-          </header>
-          <Group ariaLabel="Export from Anki" className="ob-steps">
-            <Row leading={<span className="ob-step-num">1</span>} title="In Anki, choose File › Export…" />
-            <Row
-              leading={<span className="ob-step-num">2</span>}
-              title="Pick “Anki Deck Package (.apkg)”"
-              subtitle="Tick “Include scheduling information” to keep your progress, and “Support older Anki versions”."
-            />
-            <Row
-              leading={<span className="ob-step-num">3</span>}
-              title="Choose the file below"
-              subtitle="Flipwise keeps your decks, lectures and progress."
-            />
-          </Group>
-          <div className="ob-embed">{renderImport(advanceAfterStart)}</div>
-        </>
-      );
-      if (realDecks) {
-        actions = (
-          <Button variant="primary" size="full" onClick={advanceAfterStart}>
-            Continue
-          </Button>
-        );
-      }
-    } else if (view === 'ai') {
-      body = (
-        <>
-          <header className="ob-head on-stage">
-            <h1 className="ob-title">Import with your AI</h1>
-          </header>
-          <div className="ob-embed">
-            {renderAiImport
-              ? renderAiImport(advanceAfterStart, () => toView('ai-advanced'))
-              : renderAiGuide(() => toView('anki'))}
-          </div>
-        </>
-      );
-      if (realDecks) {
-        actions = (
-          <Button variant="primary" size="full" onClick={advanceAfterStart}>
-            Continue
-          </Button>
-        );
-      }
-    } else {
-      body = (
-        <>
-          <header className="ob-head on-stage">
-            <h1 className="ob-title">Make decks with AI (coding agents)</h1>
-          </header>
-          <div className="ob-embed">{renderAiGuide(() => toView('anki'))}</div>
-        </>
-      );
-      actions = (
-        <Button variant="secondary" size="full" onClick={() => toView('anki')}>
-          I have my .apkg
-        </Button>
-      );
-    }
-  } else if (step === 'account') {
-    const configured = !!account;
-    const snap = account?.snapshot;
-    const offlineOk = canContinueOffline({ configured, online });
-    body = (
-      <>
-        <header className="ob-head on-stage">
-          <h1 className="ob-title">Keep your cards on every device</h1>
-          <p className="ob-lead">
-            Your cards, reviews and settings sync between your phone, tablet and computer. Flipwise still works offline; it catches up when you’re back.
-          </p>
-          {!configured && !(snap?.phase === 'signedIn' && snap.user) ? (
-            <p className="ob-note">
-              Sign-in isn’t set up on this copy of Flipwise. Everything stays on this device.
-            </p>
-          ) : !online && !(snap?.phase === 'signedIn' && snap.user) ? (
-            <p className="ob-note" role="status">
-              You’re offline. Sign in later from Settings.
-            </p>
-          ) : null}
-          {snap?.error && (
-            <p className="ob-note ob-note-error" role="alert">
-              {snap.error}
-            </p>
-          )}
-        </header>
-        {snap?.phase === 'signedIn' && snap.user ? (
-          <Group ariaLabel="Account">
-            <Row
-              title={snap.user.name}
-              subtitle={snap.user.email || undefined}
-              value={<span role="status">Checking your decks…</span>}
-            />
-          </Group>
-        ) : null}
-      </>
-    );
-    actions = (
-      <>
-        {configured && snap?.phase !== 'signedIn' && (
-          <Button
-            variant="primary"
-            size="full"
-            disabled={!online || snap?.phase === 'loading' || snap?.phase === 'signingIn'}
-            onClick={() => void account!.controller.signIn()}
-          >
-            {snap?.phase === 'signingIn'
-              ? 'Signing in…'
-              : snap?.error
-                ? 'Try again'
-                : 'Sign in with Google'}
-          </Button>
-        )}
-        {snap?.phase !== 'signedIn' && (
-          <Button variant="plain" className="ob-link" onClick={() => go('done')}>
-            {offlineOk ? 'Continue offline' : 'Not now'}
-          </Button>
-        )}
-      </>
-    );
   } else {
-    const subjects = imported?.subjects.filter((s) => s.lectures.some((l) => l.cards.length)) ?? [];
-    const cards = subjects.reduce(
-      (n, s) => n + s.lectures.reduce((m, l) => m + l.cards.length, 0),
-      0,
-    );
+    const { subjects, cards } = libraryStats(imported);
     body = (
       <>
         <div className="ob-card ob-done-card">
@@ -426,7 +421,7 @@ export function Onboarding({
           <p className="ob-lead ob-done-lead">
             {cards
               ? `${plural(cards, 'card')} across ${plural(subjects.length, 'course')}. Open Flipwise once a day: Today shows what’s due.`
-              : 'Add decks any time from Subjects › Add cards. Open Flipwise once a day: Today shows what’s due.'}
+              : 'Ask your AI to “Onboard me to Flipwise” any time, or add decks from Subjects. Open Flipwise once a day: Today shows what’s due.'}
           </p>
         </div>
         <div>
@@ -441,6 +436,9 @@ export function Onboarding({
     );
   }
 
+  const skipTo: OnboardingStep | null =
+    gate.loading || gate.finish ? null : step === 'learn' ? 'done' : step === 'power' ? 'learn' : null;
+
   return (
     <OnboardingStage stageIndex={segIndex} stageMode={stageMode}>
       <div className="ob-top">
@@ -452,8 +450,8 @@ export function Onboarding({
           <span className="ob-back-spacer" aria-hidden="true" />
         )}
         <OnboardingProgress index={segIndex} total={TOTAL_SEGMENTS} />
-        {!gate.loading && !gate.finish && isIntroStep(step) ? (
-          <button type="button" className="ob-skip" onClick={() => go('start')}>
+        {skipTo ? (
+          <button type="button" className="ob-skip" onClick={() => go(skipTo)}>
             Skip
           </button>
         ) : (

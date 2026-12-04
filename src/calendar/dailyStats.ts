@@ -358,6 +358,9 @@ export function weekSummary(
  * Current streak stays alive if today has reviews OR yesterday had reviews
  * (so opening the app before today's session doesn't zero out an active streak).
  */
+/** One study day isn't a streak yet: the pill and summary show it from the second day in a row. */
+export const MIN_STREAK = 2;
+
 export function streak(
   byDay: ReadonlyMap<string, DayStats>,
   todayKey: string,

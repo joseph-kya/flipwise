@@ -70,7 +70,7 @@ describe('routes', () => {
     expect(resolve('#/settings/study').parent(null)).toEqual({ href: '#/settings', label: 'Settings' });
     expect(resolve('#/settings').parent(null)).toBeNull();
     expect(resolve('#/intro').parent('#/add')).toEqual({ href: '#/add', label: 'Add cards' });
-    expect(resolve('#/intro').parent(null)).toEqual({ href: '#/settings/about', label: 'About' });
+    expect(resolve('#/intro').parent(null)).toEqual({ href: '#/settings/setup', label: 'Setup' });
     expect(resolve('#/add').parent('#/subjects')).toEqual({ href: '#/subjects', label: 'Subjects' });
     expect(resolve('#/add').parent('#/notes')).toEqual({ href: '#/subjects', label: 'Subjects' });
     expect(resolve('#/add').parent(null)).toEqual({ href: '#/subjects', label: 'Subjects' });

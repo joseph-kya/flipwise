@@ -48,7 +48,7 @@ export function consentPage(v: ConsentView, headers: Headers): Response {
 <p>After you approve, you’ll sign in to Flipwise and access is sent to <b>${esc(v.redirectHost)}</b>.</p>
 ${v.redirectIsLoopback ? '<p class="warn">This goes to an app on this computer (localhost). Only continue if you started it.</p>' : ''}
 <label><input type="checkbox" checked disabled> <span><b>Read your flashcards</b> <small>(flipwise:read, always)</small><br><small>Subjects, decks, cards, notes and due counts.</small></span></label>
-<label><input type="checkbox" name="write" value="1"${v.writeRequested ? ' checked' : ''}> <span><b>Change your flashcards</b> <small>(flipwise:write, optional)</small><br><small>Create, edit, move and soft-delete subjects, decks and cards. Your devices sync the changes.</small></span></label>
+<label><input type="checkbox" name="write" value="1"${v.writeRequested ? ' checked' : ''}> <span><b>Change your flashcards</b> <small>(flipwise:write, optional)</small><br><small>Create, edit, move and soft-delete subjects, decks and cards. Your devices sync the changes. Tick this so your AI can set up your courses for you (“Onboard me”).</small></span></label>
 <div class="row"><button class="primary" name="decision" value="approve">Continue to sign-in</button><button name="decision" value="deny">Cancel</button></div>
 </form></div>`,
     { headers },

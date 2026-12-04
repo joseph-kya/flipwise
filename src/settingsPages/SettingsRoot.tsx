@@ -13,6 +13,7 @@ import {
   UserIcon,
 } from '../ui';
 import { APP_VERSION } from './AboutSettings';
+import { SETUP_TOTAL, setupDone, useSetupStatus } from './SetupSettings';
 import { THEME_OPTIONS } from './AppearanceSettings';
 import { SettingsPage } from './settingsUi';
 
@@ -24,7 +25,7 @@ function RowIcon({ children }: { children: ReactNode }) {
   );
 }
 
-/** Settings home: one row per area with a minimal leading icon and one-line summary, plus Redo onboarding. */
+/** Settings home: one row per area with a minimal leading icon and one-line summary, plus Setup. */
 export function SettingsRoot({
   settings,
   account,
@@ -34,6 +35,7 @@ export function SettingsRoot({
   account?: AccountSnapshot;
 }) {
   const theme = THEME_OPTIONS.find((o) => o.value === settings.theme)?.label ?? 'Auto';
+  const done = setupDone(useSetupStatus(settings, account));
   return (
     <SettingsPage title="Settings" className="settings-root">
       <Group ariaLabel="Settings" className="group-settings">
@@ -79,10 +81,10 @@ export function SettingsRoot({
 
       <Group ariaLabel="Onboarding" className="group-settings">
         <NavRow
-          href="#/intro"
+          href="#/settings/setup"
           leading={<RowIcon><ReplayIcon size={18} /></RowIcon>}
-          title="Redo onboarding"
-          subtitle="Pick a look and replay the intro"
+          title="Setup & onboarding"
+          subtitle={done >= SETUP_TOTAL ? 'All steps done' : `${done} of ${SETUP_TOTAL} steps done`}
         />
       </Group>
     </SettingsPage>

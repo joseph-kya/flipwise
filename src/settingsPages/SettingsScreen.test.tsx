@@ -42,7 +42,7 @@ function render(over: Partial<SettingsScreenProps> = {}) {
 const rowTitles = (el: Element) => Array.from(el.querySelectorAll('.row-title')).map((n) => n.textContent);
 
 describe('Settings', () => {
-  it('home lists each area with an icon, one-line summary, and Redo onboarding (no Account row without sign-in)', () => {
+  it('home lists each area with an icon, one-line summary, and Setup (no Account row without sign-in)', () => {
     const { host } = render({ settings: { ...DEFAULT_SETTINGS, theme: 'dark', retention: 0.9, newPerDay: 40 } });
     expect(host.querySelector('.settings-root')).toBeTruthy();
     const rows = Array.from(host.querySelectorAll('a.group-row'));
@@ -52,8 +52,8 @@ describe('Settings', () => {
       ['#/settings/study', '90% retention · 40 new/day'],
       ['#/settings/ai', 'Optional quizzes, feedback and chat'],
       ['#/settings/data', 'Add cards · Export .apkg'],
-      ['#/settings/about', 'Version 0.1.0'],
-      ['#/intro', 'Pick a look and replay the intro'],
+      ['#/settings/about', 'Version 0.2.0'],
+      ['#/settings/setup', '1 of 5 steps done'],
     ]);
     for (const row of rows) {
       expect(row.querySelector('.settings-row-icon svg')).toBeTruthy();
@@ -86,11 +86,12 @@ describe('Settings', () => {
     expect(props.onChange).toHaveBeenCalledWith({ gradientSurfaces: true, gradientMotion: 'animated' });
   });
 
-  it('Study, Data and About sub-pages render under their own titles', () => {
+  it('Study, Data, About and Setup sub-pages render under their own titles', () => {
     for (const [area, title, text] of [
       ['study', 'Study', 'Desired retention'],
       ['data', 'Data', 'Export Anki package (.apkg)'],
-      ['about', 'About', 'Replay intro'],
+      ['about', 'About', 'Version'],
+      ['setup', 'Setup', 'Connect your AI'],
     ] as const) {
       const { host } = render({ area });
       expect(host.querySelector('h1')!.textContent).toBe(title);

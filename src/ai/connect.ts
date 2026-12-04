@@ -47,9 +47,23 @@ export async function geminiModels(key: string): Promise<AiModel[]> {
   return models;
 }
 const VERIFIER = 'flipwise.ai.pkce';
+const RETURN = 'flipwise.ai.return';
+/** Where the app lands after the OpenRouter redirect (Settings › AI unless a flow asked otherwise). */
+export function openRouterReturnHash(): string {
+  try {
+    const h = sessionStorage.getItem(RETURN);
+    return h && h.startsWith('#/') ? h : '#/settings/ai';
+  } catch {
+    return '#/settings/ai';
+  }
+}
 export async function beginOpenRouter(
   root = new URL(import.meta.env.BASE_URL, location.origin).href,
+  returnHash = '#/settings/ai',
 ): Promise<string> {
+  try {
+    sessionStorage.setItem(RETURN, returnHash);
+  } catch {}
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   const verifier = base64(bytes);
   sessionStorage.setItem(VERIFIER, verifier);
@@ -79,8 +93,9 @@ export function finishOpenRouter(): Promise<boolean> {
   callback = (async () => {
     const verifier = sessionStorage.getItem(VERIFIER);
     url.searchParams.delete('code');
-    history.replaceState(null, '', url.pathname + url.search + '#/settings/ai');
+    history.replaceState(null, '', url.pathname + url.search + openRouterReturnHash());
     sessionStorage.removeItem(VERIFIER);
+    sessionStorage.removeItem(RETURN);
     if (!verifier)
       throw new Error('Connection expired. Connect OpenRouter again.');
     try {

@@ -14,9 +14,10 @@ import { Group, Row } from '../ui';
 import { AboutSettings } from './AboutSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SettingsRoot } from './SettingsRoot';
+import { SetupSettings } from './SetupSettings';
 import { SettingsPage } from './settingsUi';
 
-export const SETTINGS_AREAS = ['account', 'appearance', 'study', 'data', 'about'] as const;
+export const SETTINGS_AREAS = ['account', 'appearance', 'study', 'data', 'about', 'setup'] as const;
 export type SettingsArea = (typeof SETTINGS_AREAS)[number];
 
 const TITLES: Record<SettingsArea, string> = {
@@ -25,6 +26,7 @@ const TITLES: Record<SettingsArea, string> = {
   study: 'Study',
   data: 'Data',
   about: 'About',
+  setup: 'Setup',
 };
 
 export interface SettingsScreenProps {
@@ -110,6 +112,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
       break;
     case 'about':
       content = <AboutSettings signedIn={props.account?.snapshot.phase === 'signedIn'} />;
+      break;
+    case 'setup':
+      content = <SetupSettings settings={props.settings} account={props.account?.snapshot} />;
       break;
   }
   return <SubPage title={TITLES[area]}>{content}</SubPage>;

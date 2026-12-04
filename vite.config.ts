@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { deckMakerAssets } from './build/deckMakerAssets';
@@ -10,8 +11,11 @@ const base = (() => {
   return `/${raw.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/$/, '/');
 })();
 
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
 export default defineConfig({
   base,
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [tailwindcss(), deckMakerAssets(), serviceWorker()],
   // mcp-auth.html: standalone sign-in hand-off page for the remote MCP Worker (mcp/worker).
   build: { rollupOptions: { input: { main: 'index.html', mcpAuth: 'mcp-auth.html' } } },

@@ -2,6 +2,7 @@ import { ChatPage } from './ai/ChatPage';
 import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
 import { PowerUpPage } from './ai/PowerUpPage';
+import { openRouterReturnHash } from './ai/connect';
 import { PracticePage } from './quiz/PracticePage';
 import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
@@ -49,7 +50,7 @@ import { Ambient, installPageVisibility, useGradientState } from './gradient/Amb
 import './pwa/runtime';
 import { UpdatePrompt } from './pwa/InstallApp';
 import { type ReviewEvent } from './reviewLog';
-import { aggregateByDay, streak, toStudyDateKey } from './calendar/dailyStats';
+import { aggregateByDay, MIN_STREAK, streak, toStudyDateKey } from './calendar/dailyStats';
 import type { RangeKey, SubjectFilter } from './insights/aggregate';
 import {
   applyAppearance,
@@ -222,7 +223,7 @@ export function App() {
     [media],
   );
 
-  const [hash, setHash] = useState(() => new URLSearchParams(location.search).has('code') ? '#/settings/ai' : canonicalHashNow());
+  const [hash, setHash] = useState(() => new URLSearchParams(location.search).has('code') ? openRouterReturnHash() : canonicalHashNow());
   // The screen we came from, so pages with more than one way in (Import, AI guide) can go back to it.
   const [prevHash, setPrevHash] = useState<string | null>(null);
   const [openSubjectIds, setOpenSubjectIds] = useState<Set<string>>(() => loadOpenSubjectIds());
@@ -912,7 +913,15 @@ export function App() {
           }}
         >
           <Suspense fallback={<main id="main" className="onboarding" aria-busy="true" />}>
-            <HowItWorksPage appearance={settings} onAppearance={updateSettings} />
+            <HowItWorksPage
+              appearance={settings}
+              onAppearance={updateSettings}
+              startAt={parts[1]}
+              account={accountRef.current && accountSnapshot && accountSnapshot.phase !== 'unavailable'
+                ? { controller: accountRef.current, snapshot: accountSnapshot } : null}
+              imported={imported}
+              online={online}
+            />
           </Suspense>
         </ErrorBoundary>
       </ContentContext.Provider>
@@ -1037,9 +1046,9 @@ export function App() {
                 </span>
                 <h1 className="home-headline">All caught up</h1>
                 <p className="home-sub">Nothing left to review today.</p>
-                {streakStats.current > 0 && (
+                {streakStats.current >= MIN_STREAK && (
                   <div className="home-streak-pill tabular">
-                    <FlameIcon size={15} />
+                    <FlameIcon size={15} className="streak-flame" />
                     <span>{plural(streakStats.current, 'day')} streak</span>
                   </div>
                 )}
@@ -1067,9 +1076,9 @@ export function App() {
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
-                {streakStats.current > 0 && (
+                {streakStats.current >= MIN_STREAK && (
                   <div className="home-streak-pill tabular">
-                    <FlameIcon size={15} />
+                    <FlameIcon size={15} className="streak-flame" />
                     <span>{plural(streakStats.current, 'day')} streak</span>
                   </div>
                 )}

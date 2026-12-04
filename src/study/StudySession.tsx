@@ -30,6 +30,7 @@ import {
 } from '../scheduler';
 import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
+import { MIN_STREAK } from '../calendar/dailyStats';
 import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
@@ -855,10 +856,14 @@ export function StudySession({
             <Row
               title="Streak"
               value={
-                <span className="streak-value tabular">
-                  <FlameIcon size={16} className="streak-flame" />
-                  {streakDays} {streakDays === 1 ? 'day' : 'days'}
-                </span>
+                streakDays >= MIN_STREAK ? (
+                  <span className="streak-value tabular">
+                    <FlameIcon size={16} className="streak-flame" />
+                    {streakDays} days
+                  </span>
+                ) : (
+                  <span className="streak-value streak-pending">Starts tomorrow</span>
+                )
               }
               valueStrong
             />

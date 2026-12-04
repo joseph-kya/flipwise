@@ -4,30 +4,38 @@
 
 **When it shows:** on a device with no `flipwise.onboarded.v1` flag **and** no real decks.
 Real decks means any imported, synced or starter card; the built-in demo decks never count.
-The decision is made when local storage loads. An unfinished persisted flow also resumes after
-adding decks, so a reload in the explainer does not discard progress. It can be replayed from Settings → About → "Show welcome again".
+An unfinished persisted flow past Pick a look also resumes after decks arrive, so cards the AI
+creates mid-flow don't end onboarding early. Any step can be replayed from Settings › Setup.
 
-**Steps:**
-1. **Welcome**
-2. **Sign in**
-   - Uses the existing account controller.
-   - "Continue offline" appears only when Firebase isn't configured or the device is offline,
-     and “Continue without account” appears after two failures/cancellations or an auth timeout.
-     Sign-in remains available later in Settings.
-   - Once signed in, the step waits for the first sync. If the cloud already had decks, it
-     finishes onboarding; otherwise it goes to step 3. Signed-in users never revisit Welcome.
-3. **Choose your start**
-   - **AI & Robotics starter set:** pick courses, then add them through the normal import path
-     (see `docs/starter-pack.md`).
-   - **Import my own decks:** a short Anki-export how-to with the real Import screen embedded,
-     or the AI deck-maker how-to with the real AI guide embedded.
-4. **How Flipwise works:** three panels.
-   - FSRS, with a forgetting-curve sketch.
-   - Rating honestly.
-   - The daily habit: course caps and catch-up.
+**The standard path is the AI connection (MCP), not copy-paste:**
+1. **Pick a look** (gradient palette).
+2. **Sign in with Google.** Required for the AI connection (it writes into the account).
+   "Continue offline"/"Not now" goes on; the connect step then offers sign-in again plus the other ways.
+   A restored signed-in session whose cloud already has decks finishes onboarding.
+3. **Connect your AI** (`ConnectStep.tsx`, data in `aiClients.ts`): ChatGPT / Claude picker (both call
+   the feature "plugins"; Gemini is left out until its app supports them), an animated mock of that
+   app walking through each step (Settings › Plugins, add a plugin with the MCP link,
+   Google sign-in with "Change your flashcards" ticked, then say "Onboard me to Flipwise"), copy
+   buttons for the link and the phrase, and a live "Waiting for your AI" panel that polls sync and
+   turns into "N cards in M courses" as the AI creates them (also sets `flipwise.ai-connected.v1`).
+   The MCP link is `VITE_MCP_URL` or the deployed Worker's `/mcp`.
+   **Other ways** (legacy, secondary): copy a prompt into any AI and import its file, Anki `.apkg`,
+   the AI & Robotics starter set, and the coding-agent skill.
+4. **Turn on AI in Flipwise:** OpenRouter sign-in (Google works; free account and free models).
+   The redirect returns to the stored hash (`flipwise.ai.return`), the flow resumes on this step,
+   and a fresh connection also switches AI power-up on.
+5. **How Flipwise works:** three panels, now using the user's own course names.
+6. **Done.**
 
-   The same panels are at Settings → About → "How Flipwise works" (`#/how-it-works`).
-5. **Done:** sets the flag and opens Today.
+**On the MCP side** (`mcp/src/core/onboarding.ts`): server `instructions` tell the client to call
+`onboarding_guide` when the user says "onboard me" or the library is empty; the tool returns the
+library state, whether the grant can write, and the interview + build playbook (courses, term label,
+exam dates, lectures so far, daily time → new/day, card style), then `create_subject`, `create_deck`,
+`update_study_settings` and `add_cards`. There is also an `onboard` prompt, and `list_subjects`
+hints at onboarding when empty. Read-only grants are told to reconnect with write access.
+
+**Settings › Setup** (`#/settings/setup`) lists every step with Done / Not yet and reopens any one
+on the full-screen stage (`#/intro/look|connect|power|learn`; `#/intro` walks through all of them).
 
 **Demo decks:** when the first real decks arrive (from import, the starter set or sync), the
 built-in demo decks are hidden and the generated demo history is cleared. Demo data never syncs.
