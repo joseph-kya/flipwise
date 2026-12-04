@@ -45,6 +45,8 @@ export interface SettingsScreenProps {
   unseenBySubject: ReadonlyMap<string, number>;
   today: Date;
   onOpenCourseOptions: (subjectId: string) => void;
+  /** The user has real decks (not demo), e.g. synced from another device. */
+  hasLibrary?: boolean;
 }
 
 function SubPage({ title, children }: { title: string; children: ReactNode }) {
@@ -63,7 +65,7 @@ function SubPage({ title, children }: { title: string; children: ReactNode }) {
 export function SettingsScreen(props: SettingsScreenProps) {
   const subjects = useSubjects();
   const area = SETTINGS_AREAS.find((a) => a === props.area);
-  if (!area) return <SettingsRoot settings={props.settings} account={props.account?.snapshot} />;
+  if (!area) return <SettingsRoot settings={props.settings} account={props.account?.snapshot} hasLibrary={props.hasLibrary} />;
 
   let content: ReactNode;
   switch (area) {
@@ -114,7 +116,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
       content = <AboutSettings signedIn={props.account?.snapshot.phase === 'signedIn'} />;
       break;
     case 'setup':
-      content = <SetupSettings settings={props.settings} account={props.account?.snapshot} />;
+      content = <SetupSettings settings={props.settings} account={props.account?.snapshot} hasLibrary={props.hasLibrary} />;
       break;
   }
   return <SubPage title={TITLES[area]}>{content}</SubPage>;

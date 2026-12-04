@@ -124,7 +124,7 @@ export function persistProgress(progress: OnboardingProgress, s: Store | null = 
 
 /**
  * Derive the visible gate before rendering, so the intro never flashes during auth restoration
- * and a signed-in user with cloud decks finishes immediately.
+ * and a signed-in user with cloud decks goes straight to the per-device OpenRouter step.
  * `restoring` is true until the user first navigates: only then may Pick a look be skipped.
  */
 export function onboardingGate(o: {
@@ -142,7 +142,9 @@ export function onboardingGate(o: {
     if (o.completed) return { loading: false, step: 'done', finish: true };
     if (o.step === 'account' || (o.step === 'look' && o.restoring !== false)) {
       const outcome = accountOutcome(o.account, o.realDecks);
-      if (outcome === 'done') return { loading: false, step: 'done', finish: true };
+      // Cloud decks already exist (a new device): skip the connect step, but still offer
+      // OpenRouter, whose key is per device and never syncs.
+      if (outcome === 'done') return { loading: false, step: 'power', finish: false };
       if (outcome === 'checking') return { loading: true, step: o.step, finish: false };
       return { loading: false, step: 'connect', finish: false };
     }

@@ -140,9 +140,12 @@ export function Onboarding({
     restoring,
   });
 
+  /** Signed in on a new device whose account already had decks: power, then done. */
+  const [returning, setReturning] = useState(false);
   useEffect(() => {
     if (gate.finish) onFinish();
     else if (!gate.loading && gate.step !== step) {
+      if (gate.step === 'power') setReturning(true);
       setDir('forward');
       setStep(gate.step);
     }
@@ -182,7 +185,7 @@ export function Onboarding({
       return setPanel(panel - 1);
     }
     if (step === 'learn') return go('power', 'back');
-    if (step === 'power') return go('connect', 'back');
+    if (step === 'power') return go(returning ? 'look' : 'connect', 'back');
     if (step === 'connect') return go(signedIn ? 'look' : 'account', 'back');
     if (step === 'account') return go('look', 'back');
   };
@@ -365,12 +368,8 @@ export function Onboarding({
       if (realDecks) actions = continueButton();
     }
   } else if (step === 'power') {
-    body = <PowerStep returnHash="#/" />;
-    actions = (
-      <>
-        {continueButton('Continue', 'learn')}
-      </>
-    );
+    body = <PowerStep returnHash="#/" newDevice={returning} />;
+    actions = continueButton('Continue', returning ? 'done' : 'learn');
   } else if (step === 'learn') {
     body = (
       <Explainer

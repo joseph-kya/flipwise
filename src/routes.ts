@@ -51,7 +51,7 @@ export const ALIASES: ReadonlyArray<readonly [RegExp, (m: RegExpMatchArray) => s
   [/^#\/calendar\/?$/, () => '#/progress'],
   [/^#\/insights\/?$/, () => '#/progress/stats'],
   [/^#\/insights\/([\w-]+)\/?$/, (m) => `#/progress/stats/${m[1]}`],
-  [/^#\/settings\/(?!(?:account|appearance|study|data|about|ai)\/?$).+$/, () => '#/settings'],
+  [/^#\/settings\/(?!(?:account|appearance|study|data|about|ai|setup)\/?$).+$/, () => '#/settings'],
 ];
 
 const LABELS: Record<string, string> = {

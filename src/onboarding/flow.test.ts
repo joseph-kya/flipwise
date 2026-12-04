@@ -103,10 +103,11 @@ describe('resumable account gate', () => {
     }
   });
 
-  it('finishes for existing cloud decks at look(restoring)/account or when onboarding is already completed', () => {
-    expect(onboardingGate({ step: 'account', account: signedIn, realDecks: true, completed: false }).finish).toBe(true);
-    expect(onboardingGate({ step: 'look', account: signedIn, realDecks: true, completed: false }).finish).toBe(true);
-    expect(onboardingGate({ step: 'look', account: signedIn, realDecks: true, completed: false, restoring: false }).finish).toBe(false);
+  it('sends a new device with existing cloud decks to the OpenRouter step; finishes when already completed', () => {
+    const newDevice = { loading: false, step: 'power', finish: false };
+    expect(onboardingGate({ step: 'account', account: signedIn, realDecks: true, completed: false })).toEqual(newDevice);
+    expect(onboardingGate({ step: 'look', account: signedIn, realDecks: true, completed: false })).toEqual(newDevice);
+    expect(onboardingGate({ step: 'look', account: signedIn, realDecks: true, completed: false, restoring: false }).step).toBe('look');
     expect(onboardingGate({ step: 'learn', account: signedIn, realDecks: false, completed: true }).finish).toBe(true);
   });
 

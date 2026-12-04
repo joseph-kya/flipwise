@@ -1395,6 +1395,7 @@ export function App() {
               onClearDemoHistory={() => void clearDemoHistory()}
               account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}
               unseenBySubject={unseenBySubject}
+              hasLibrary={hasRealDecks(imported)}
               today={previewAt}
               onOpenCourseOptions={(subjectId) => openStudySheet({ subjectId })}
             />

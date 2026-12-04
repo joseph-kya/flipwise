@@ -138,7 +138,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
         footer={
           router
             ? 'Recommended. The default model is fast and rarely fails. Data policies vary by model.'
-            : 'Recommended. Sign in to use free models; the default is fast and rarely fails. Data policies vary by model.'
+            : 'Recommended. Sign in to use free models; the default is fast and rarely fails. Connect on each device: the key stays here and never syncs. Data policies vary by model.'
         }
       >
         <Group ariaLabel="OpenRouter">

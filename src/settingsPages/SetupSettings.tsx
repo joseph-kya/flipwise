@@ -15,7 +15,8 @@ export interface SetupStatus {
   learned: boolean;
 }
 
-export function useSetupStatus(settings: AppearanceSettings, account?: AccountSnapshot): SetupStatus {
+/** `hasLibrary`: the account already has real decks (e.g. set up on another device). */
+export function useSetupStatus(settings: AppearanceSettings, account?: AccountSnapshot, hasLibrary = false): SetupStatus {
   const [openRouter, setOpenRouter] = useState(false);
   useEffect(() => {
     let live = true;
@@ -30,9 +31,9 @@ export function useSetupStatus(settings: AppearanceSettings, account?: AccountSn
   return {
     look: LOOK_CHOICES.find((c) => c.id === look)?.label ?? 'Plain',
     signedIn: account?.phase === 'signedIn',
-    aiConnected: isAiConnected(),
+    aiConnected: isAiConnected() || (account?.phase === 'signedIn' && hasLibrary),
     openRouter,
-    learned: isOnboardingComplete(),
+    learned: isOnboardingComplete() || hasLibrary,
   };
 }
 
@@ -45,14 +46,22 @@ const Done = () => <SettingsStatus tone="ok">Done</SettingsStatus>;
 const Todo = () => <SettingsStatus>Not yet</SettingsStatus>;
 
 /** Settings › Setup: every onboarding step, what's already done, and a way back into each one. */
-export function SetupSettings({ settings, account }: { settings: AppearanceSettings; account?: AccountSnapshot }) {
-  const s = useSetupStatus(settings, account);
+export function SetupSettings({
+  settings,
+  account,
+  hasLibrary = false,
+}: {
+  settings: AppearanceSettings;
+  account?: AccountSnapshot;
+  hasLibrary?: boolean;
+}) {
+  const s = useSetupStatus(settings, account, hasLibrary);
   const showAccount = account && account.phase !== 'unavailable';
   return (
     <>
       <SettingsSection
         title="Your setup"
-        footer="Tap a step to open it again. Nothing you already set up is undone."
+        footer="Tap a step to open it again. Nothing you already set up is undone. Your account, cards and AI plugin carry over to every device; OpenRouter is connected per device."
       >
         <Group ariaLabel="Setup steps">
           <NavRow href="#/intro/look" title="Pick a look" subtitle={s.look} value={<Done />} />
@@ -73,7 +82,7 @@ export function SetupSettings({ settings, account }: { settings: AppearanceSetti
           <NavRow
             href="#/intro/power"
             title="AI features in Flipwise"
-            subtitle="Free OpenRouter sign-in"
+            subtitle={s.openRouter ? 'OpenRouter connected on this device' : 'Free OpenRouter sign-in · connect on each device'}
             value={s.openRouter ? <Done /> : <Todo />}
           />
           <NavRow

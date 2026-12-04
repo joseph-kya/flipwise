@@ -41,7 +41,16 @@ export function useOpenRouter() {
   return { connected, error, setError };
 }
 
-export function PowerStep({ returnHash, heading = true }: { returnHash: string; heading?: boolean }) {
+export function PowerStep({
+  returnHash,
+  heading = true,
+  newDevice = false,
+}: {
+  returnHash: string;
+  heading?: boolean;
+  /** Signed in on another device before: say why this step is here again. */
+  newDevice?: boolean;
+}) {
   const { connected, error, setError } = useOpenRouter();
   const [busy, setBusy] = useState(false);
 
@@ -60,10 +69,11 @@ export function PowerStep({ returnHash, heading = true }: { returnHash: string; 
     <>
       {heading && (
         <header className="ob-head on-stage">
-          <h1 className="ob-title">Turn on AI in Flipwise</h1>
+          <h1 className="ob-title">{newDevice ? 'Welcome back. One more thing' : 'Turn on AI in Flipwise'}</h1>
           <p className="ob-lead">
-            Sign in to OpenRouter with your Google account. It’s free, and it powers quizzes, answer feedback and chat
-            right here in the app.
+            {newDevice
+              ? 'Your cards are here. AI features connect per device, so sign in to OpenRouter on this one too. It’s free and takes a few seconds.'
+              : 'Sign in to OpenRouter with your Google account. It’s free, and it powers quizzes, answer feedback and chat right here in the app.'}
           </p>
         </header>
       )}
@@ -107,7 +117,8 @@ export function PowerStep({ returnHash, heading = true }: { returnHash: string; 
             {busy ? 'Opening OpenRouter…' : 'Connect OpenRouter (free)'}
           </Button>
           <p className="ob-note pw-fine">
-            18+. Your key stays on this device. Requests send the cards and notes you use to the model provider.
+            Connect once on each device: the key stays on this device and never syncs. 18+. Requests send the cards
+            and notes you use to the model provider.
           </p>
         </div>
       )}

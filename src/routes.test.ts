@@ -3,6 +3,8 @@ import { ALIASES, canonicalize, findByRouteParam, resolve } from './routes';
 
 describe('routes', () => {
   it('maps every alias to its canonical hash, once and idempotently', () => {
+    expect(canonicalize('#/settings/setup')).toBe('#/settings/setup');
+    expect(canonicalize('#/intro/connect')).toBe('#/intro/connect');
     expect(canonicalize('#/how-it-works')).toBe('#/intro');
     expect(canonicalize('#/import')).toBe('#/add');
     expect(canonicalize('#/import/')).toBe('#/add');

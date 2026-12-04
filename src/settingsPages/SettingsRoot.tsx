@@ -29,13 +29,15 @@ function RowIcon({ children }: { children: ReactNode }) {
 export function SettingsRoot({
   settings,
   account,
+  hasLibrary = false,
 }: {
   settings: AppearanceSettings;
+  hasLibrary?: boolean;
   /** Absent when sign-in isn't configured on this copy (the Account row is hidden). */
   account?: AccountSnapshot;
 }) {
   const theme = THEME_OPTIONS.find((o) => o.value === settings.theme)?.label ?? 'Auto';
-  const done = setupDone(useSetupStatus(settings, account));
+  const done = setupDone(useSetupStatus(settings, account, hasLibrary));
   return (
     <SettingsPage title="Settings" className="settings-root">
       <Group ariaLabel="Settings" className="group-settings">

@@ -298,7 +298,7 @@ describe('onboarding screens', () => {
     expect(o.el.textContent).toContain('You’re set');
   });
 
-  it('a signed-in account whose cloud already has decks skips straight to done', () => {
+  it('a new device whose account already has decks skips to OpenRouter, then done', () => {
     const o = mount({ account: account(snap({ phase: 'loading', authSettled: false })), online: true });
     expect(o.el.textContent).toContain('Restoring your account');
     expect(o.el.textContent).not.toContain('Pick a look');
@@ -326,7 +326,12 @@ describe('onboarding screens', () => {
         }),
       ),
     });
-    expect(o.finished).toEqual(['done']);
+    expect(o.finished).toEqual([]);
+    expect(o.el.textContent).toContain('Welcome back');
+    expect(o.el.textContent).toContain('connect per device');
+    const cont = Array.from(o.el.querySelectorAll('button')).find((b) => b.textContent === 'Continue')!;
+    act(() => cont.click());
+    expect(o.el.textContent).toContain('You’re set');
   });
 
   it('moves from look to account on auth timeout and exposes error + Not now', () => {
