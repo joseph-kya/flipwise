@@ -1442,63 +1442,82 @@ export function App() {
       )}
       <PracticeBackdrop active={immersive} pointerTarget={appRef} />
 
-      {showTabBar && (
-        <nav className="tabbar" aria-label="Tab navigation">
-          <div className="tabbar-inner">
-            <a
-              className="tab-item"
-              href="#/"
-              aria-current={route.tab === 'today' ? 'page' : undefined}>
-                <span className="tab-icon">
-                <TodayTabIcon />
-              </span>
-              <span>Today</span>
-            </a>
-            <a
-              className="tab-item"
-              href="#/subjects"
-              aria-current={route.tab === 'subjects' ? 'page' : undefined}
+      {showTabBar && (() => {
+        const mobileTabIds: ReadonlyArray<Exclude<typeof route.tab, null>> = showNotesTab
+          ? ['today', 'subjects', 'notes', 'progress', 'settings']
+          : ['today', 'subjects', 'progress', 'settings'];
+        const activeTabIndex = route.tab ? mobileTabIds.indexOf(route.tab) : -1;
+        return (
+          <nav className="tabbar" aria-label="Tab navigation">
+            <div
+              className="tabbar-inner"
+              style={{ '--tab-count': mobileTabIds.length } as CSSProperties}
             >
-              <span className="tab-icon">
-                <SubjectsTabIcon />
-              </span>
-              <span>Subjects</span>
-            </a>
-            {showNotesTab && (
+              {activeTabIndex >= 0 && (
+                <span
+                  className="tabbar-indicator"
+                  aria-hidden="true"
+                  style={{
+                    transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
+                  }}
+                />
+              )}
               <a
                 className="tab-item"
-                href="#/notes"
-                aria-current={route.tab === 'notes' ? 'page' : undefined}
+                href="#/"
+                aria-current={route.tab === 'today' ? 'page' : undefined}
               >
                 <span className="tab-icon">
-                  <NotesTabIcon />
+                  <TodayTabIcon />
                 </span>
-                <span>Notes</span>
+                <span className="tab-label">Today</span>
               </a>
-            )}
-            <a
-              className="tab-item"
-              href="#/progress"
-              aria-current={route.tab === 'progress' ? 'page' : undefined}
+              <a
+                className="tab-item"
+                href="#/subjects"
+                aria-current={route.tab === 'subjects' ? 'page' : undefined}
               >
-              <span className="tab-icon">
+                <span className="tab-icon">
+                  <SubjectsTabIcon />
+                </span>
+                <span className="tab-label">Subjects</span>
+              </a>
+              {showNotesTab && (
+                <a
+                  className="tab-item"
+                  href="#/notes"
+                  aria-current={route.tab === 'notes' ? 'page' : undefined}
+                >
+                  <span className="tab-icon">
+                    <NotesTabIcon />
+                  </span>
+                  <span className="tab-label">Notes</span>
+                </a>
+              )}
+              <a
+                className="tab-item"
+                href="#/progress"
+                aria-current={route.tab === 'progress' ? 'page' : undefined}
+              >
+                <span className="tab-icon">
                   <CalendarTabIcon />
-              </span>
-              <span>Progress</span>
-            </a>
-            <a
-              className="tab-item"
-              href="#/settings"
-              aria-current={route.tab === 'settings' ? 'page' : undefined}
-            >
-              <span className="tab-icon">
-                <SettingsTabIcon />
-              </span>
-              <span>Settings</span>
-            </a>
-          </div>
-        </nav>
-      )}
+                </span>
+                <span className="tab-label">Progress</span>
+              </a>
+              <a
+                className="tab-item"
+                href="#/settings"
+                aria-current={route.tab === 'settings' ? 'page' : undefined}
+              >
+                <span className="tab-icon">
+                  <SettingsTabIcon />
+                </span>
+                <span className="tab-label">Settings</span>
+              </a>
+            </div>
+          </nav>
+        );
+      })()}
       </div>
     {sheetSubject && (
       <ErrorBoundary
