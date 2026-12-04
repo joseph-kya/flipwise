@@ -4310,3 +4310,80 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
 @media (prefers-reduced-motion: reduce) {
   .onboarding :is(.cd-pulse, .ob-sync-link)::after, .onboarding .pw-ring { animation: none !important; }
 }
+
+/* ---------- Tab bar glass, refined ----------
+   One backdrop-filter (the capsule). Sheen, rim and edge glow are static pseudo-element layers
+   (no blur, no animation), so the cost stays one composited blur per frame. */
+.tabbar {
+  --tabbar-bg: light-dark(rgba(255, 255, 255, 0.56), rgba(28, 28, 34, 0.52));
+  --tabbar-border: transparent;
+  --tabbar-rim-hi: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.34));
+  --tabbar-rim-lo: light-dark(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.06));
+  --tabbar-rim-edge: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.10));
+  --tabbar-sheen: light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.10));
+  --tabbar-glow: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.07));
+  isolation: isolate;
+  box-shadow:
+    0 0 0 0.5px var(--tabbar-rim-edge),
+    0 18px 40px -12px var(--tabbar-shadow-far),
+    0 4px 12px -4px var(--tabbar-shadow-near);
+  -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.04);
+  backdrop-filter: blur(28px) saturate(180%) brightness(1.04);
+}
+/* Rim: a gradient hairline, bright where light hits the top edge, fading round the sides. */
+.tabbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(180deg, var(--tabbar-rim-hi) 0%, var(--tabbar-rim-lo) 38%, transparent 62%, var(--tabbar-rim-lo) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+/* Sheen + edge glow: a soft diagonal highlight top-left and light pooling along the bottom edge,
+   like light refracting through a thick glass lens. */
+.tabbar::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(120% 140% at 18% -40%, var(--tabbar-sheen) 0%, transparent 46%),
+    radial-gradient(90% 60% at 50% 135%, var(--tabbar-glow) 0%, transparent 70%);
+  pointer-events: none;
+}
+.tabbar-inner { z-index: 1; }
+/* The active pill: a smaller glass droplet with its own top highlight. */
+.tabbar-indicator {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, transparent 55%),
+    linear-gradient(180deg, var(--tabbar-pill-top-bg) 0%, var(--tabbar-pill-bottom-bg) 100%);
+  box-shadow:
+    inset 0 1px 0.5px 0 var(--tabbar-pill-top),
+    inset 0 -1px 1px 0 light-dark(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.05)),
+    inset 0 0 0 0.5px var(--tabbar-pill-rim),
+    0 3px 10px -2px var(--tabbar-pill-shadow-color);
+}
+:root[data-theme="black"] .tabbar { --tabbar-bg: rgba(18, 18, 22, 0.62); }
+/* Over the live Home gradient: tinted smoked glass that lets the colour through. */
+:root[data-gradient="on"][data-home-bg="on"] .tabbar.tabbar {
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  --tabbar-bg: linear-gradient(180deg,
+    color-mix(in srgb, var(--g0) 30%, rgba(255, 255, 255, 0.10)) 0%,
+    color-mix(in srgb, var(--g0) 44%, rgba(0, 0, 0, 0.12)) 100%);
+  --tabbar-rim-hi: rgba(255, 255, 255, 0.46);
+  --tabbar-rim-lo: rgba(255, 255, 255, 0.10);
+  --tabbar-rim-edge: rgba(255, 255, 255, 0.08);
+  --tabbar-sheen: rgba(255, 255, 255, 0.16);
+  --tabbar-glow: rgba(255, 255, 255, 0.10);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tabbar { --tabbar-bg: light-dark(rgb(250, 250, 252), rgb(30, 30, 34)); }
+  .tabbar::after { display: none; }
+}
