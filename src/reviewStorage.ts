@@ -22,6 +22,8 @@ import {
 } from "./sync/merge";
 import type { AccountPreparation, SettingsIO, SyncLocalStore, SyncSnapshot } from "./sync/engine";
 
+export const REVIEW_DATABASE_NAME = 'flipwise';
+
 export interface LogStorage {
   read(): Promise<ReviewEvent[]>;
   /** Replace the log. Removed syncable entries become tombstones. */
@@ -108,7 +110,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
   let channel: BroadcastChannel | null = null;
   try {
     if (typeof BroadcastChannel !== "undefined") {
-      channel = new BroadcastChannel(`flipwise-storage:${options.name ?? "flipwise"}`);
+      channel = new BroadcastChannel(`flipwise-storage:${options.name ?? REVIEW_DATABASE_NAME}`);
       channel.onmessage = () => notify(external);
       (channel as unknown as { unref?: () => void }).unref?.(); // never keeps a test runner alive
     }
@@ -121,7 +123,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
   const subscribeExternal = (l: () => void) => { external.add(l); return () => { external.delete(l); }; };
   try {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open(options.name ?? "flipwise", 3);
+      const r = indexedDB.open(options.name ?? REVIEW_DATABASE_NAME, 3);
       r.onupgradeneeded = () => {
         for (const name of ["reviewLog", "decks", "sync"])
           if (!r.result.objectStoreNames.contains(name))

@@ -9,6 +9,7 @@ import type { EffectiveMotion } from './settings';
 import { Button, Group, PageHeader, RatingButton, Row, SectionFooter, Select, SubjectTile, Switch, type SelectOption } from './ui';
 import { AccuracyRing, AnimatedNumber, springSamples } from './motion';
 import { useAnswerTimer } from './study/answerTimer';
+import { SessionPaws, type GameReward } from './game/ui/SessionPaws';
 
 export type CatchupCard = QueueCard & DemoCard;
 
@@ -18,7 +19,7 @@ const SWIPE_COMMIT = 0.32;    // fraction of card width
 const FLICK_VELOCITY = 0.5;   // px/ms
 
 export function CatchupPage({
-  scope, subjects, catalog, log, retention, media, motion, onAppend, onRemove, onActiveChange,
+  scope, subjects, catalog, log, retention, media, motion, gameReward, onAppend, onRemove, onActiveChange,
 }: {
   scope: { subjectId: string; lessonId: string };
   subjects: readonly Subject[];
@@ -27,6 +28,7 @@ export function CatchupPage({
   retention: number;
   media: Record<string, string>;
   motion: EffectiveMotion;
+  gameReward?: GameReward;
   onAppend: (event: ReviewEvent) => Promise<ReviewEvent[]>;
   onRemove: (ids: string[]) => Promise<ReviewEvent[]>;
   onActiveChange: (active: boolean) => void;
@@ -41,6 +43,7 @@ export function CatchupPage({
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState('');
   const [started, setStarted] = useState(0);
+  const startingPaws = useRef<number | undefined>(undefined);
   const logRef = useRef(log);
   logRef.current = log;
   const everythingId = useId();
@@ -59,6 +62,7 @@ export function CatchupPage({
   useEffect(() => { setPhase('setup'); setAnswers([]); }, [scope.subjectId, scope.lessonId]);
 
   const start = () => {
+    startingPaws.current = gameReward?.earnedTotal;
     setItems(catchupItems(scoped, logRef.current, new Date(), everything));
     setAnswers([]);
     setRevealed(false);
@@ -166,7 +170,19 @@ export function CatchupPage({
     );
   }
 
-  if (phase === 'summary') return <CatchupSummary answers={answers} scopeName={scopeName} started={started} motion={motion} backHref={backHref} onUndo={() => void undo()} />;
+  if (phase === 'summary') return (
+    <CatchupSummary
+      answers={answers}
+      scopeName={scopeName}
+      started={started}
+      motion={motion}
+      backHref={backHref}
+      onUndo={() => void undo()}
+      reward={gameReward && startingPaws.current !== undefined && (
+        <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={motion} />
+      )}
+    />
+  );
 
   /** Hand the answered card to the exit layer; the next card is live underneath immediately. */
   const commit: (knew: boolean, fromTransform?: string, velocity?: number) => void = (knew: boolean, fromTransform = 'translate3d(0,0,0) rotate(0deg)', velocity = knew ? 1.6 : -1.6) => {
@@ -395,8 +411,8 @@ function SwipeCard({ children, motion, entering, onCommit, onTap }: {
 }
 
 /** End of session: counts roll up and an accuracy ring draws in. A calm celebration, no confetti. */
-function CatchupSummary({ answers, scopeName, started, motion, backHref, onUndo }: {
-  answers: Answer[]; scopeName: string; started: number; motion: EffectiveMotion; backHref: string; onUndo: () => void;
+function CatchupSummary({ answers, scopeName, started, motion, backHref, onUndo, reward }: {
+  answers: Answer[]; scopeName: string; started: number; motion: EffectiveMotion; backHref: string; onUndo: () => void; reward: React.ReactNode;
 }) {
   const knew = answers.filter((a) => a.knew).length;
   const saved = answers.filter((a) => a.eventId).length;
@@ -417,6 +433,7 @@ function CatchupSummary({ answers, scopeName, started, motion, backHref, onUndo 
         <Row title="Reviews saved" subtitle="Due cards, rescheduled by FSRS" value={n(saved)} />
         {answers.length - saved > 0 && <Row title="Practice" subtitle="Not due, schedule unchanged" value={n(answers.length - saved)} />}
       </Group>
+      {reward}
       {answers.length - knew > 0 && <SectionFooter>Cards you didn’t know come back within minutes in regular study.</SectionFooter>}
       <div className="catchup-summary-actions">
         <Button variant="primary" size="full" href={backHref}>Done</Button>

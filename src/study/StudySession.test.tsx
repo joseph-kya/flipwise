@@ -5,6 +5,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
+import { earnedPaws, FIRST_REVIEW_BONUS, PAWS_PER_RATING } from '../game/points';
 import type { ReviewEvent } from '../reviewLog';
 import { DEFAULT_LIMITS, intervalLabel, queue, replay } from '../scheduler';
 import { createEmptyCard, State, type Card } from 'ts-fsrs';
@@ -405,8 +406,10 @@ describe('StudySession Anki parity', () => {
   afterEach(() => vi.useRealTimers());
 
   /** A parent that owns the log and recomputes the queue with the real scheduler, like main.tsx. */
-  function Harness({ scope = ONE, onAppend }: { scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void }) {
-    const [log, setLog] = useState<ReviewEvent[]>([]);
+  function Harness({ scope = ONE, onAppend, puppy = false, initialLog = [] }: {
+    scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void; puppy?: boolean; initialLog?: ReviewEvent[];
+  }) {
+    const [log, setLog] = useState(initialLog);
     const nowMs = Date.now();
     const cards = queue(scope, log, new Date(nowMs));
     return (
@@ -419,6 +422,8 @@ describe('StudySession Anki parity', () => {
           states: replay(log),
           previewAt: new Date(nowMs),
           now: nowMs,
+          gameReward: puppy ? { name: 'Honey', hungry: true, earnedTotal: earnedPaws(log, nowMs).total } : undefined,
+          ...(puppy ? { effectiveMotion: 'off' as const } : {}),
           onAppendEvent: async (e) => { onAppend?.(e); const next = [...log, e]; setLog(next); return next; },
           onRemoveEvents: async (ids) => { const next = log.filter((e) => !ids.includes(e.id)); setLog(next); return next; },
         })}
@@ -429,6 +434,27 @@ describe('StudySession Anki parity', () => {
     await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })); });
   };
   const SPACE = { key: ' ', code: 'Space' };
+
+  it('shows only this session’s earned paws and a care reminder for a hungry puppy', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const previous: ReviewEvent = {
+      id: 'previous', cardId: 'math/lesson/old', subjectId: 'math', lessonId: 'lesson',
+      rating: 'good', at: '2026-11-20T12:00:00Z', durationMs: 1000, isNew: true,
+    };
+    const realCard = { ...CATALOG[1], cardId: 'math/lesson/new', queuePosition: 1 };
+    const host = mount(<Harness puppy scope={[CATALOG[0], realCard]} initialLog={[previous]} />);
+
+    await key(SPACE);
+    await key({ key: '4' });
+    await key(SPACE);
+    await key({ key: '4' });
+
+    expect(host.querySelector('.complete-title')?.textContent).toBe('Session complete');
+    expect(host.querySelector('.gm-reward-title .sr-only')?.textContent)
+      .toBe(`+${PAWS_PER_RATING.easy + FIRST_REVIEW_BONUS} paws for Honey`);
+    expect(host.querySelector('.gm-reward-nudge')?.textContent).toBe('Honey is hungry. Time for a meal!');
+  });
 
   it('Space/Enter reveal, then rate Good; 1–4 rate; a focused button keeps its own Enter', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });

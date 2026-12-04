@@ -3,6 +3,7 @@ import { parseChatRoute } from './ai/chatScope';
 import { openRouterReturnHash } from './ai/connect';
 import { useGame } from './game/store';
 import { applyModeChoice, currentChoice } from './game/ui/applyChoice';
+import { HUNGRY_FULLNESS } from './game/state';
 
 /** The warm, orange-leaning palette game mode switches gradients to. */
 const GAME_PALETTE = 'ember';
@@ -158,6 +159,7 @@ const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ d
 const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ default: m.AiImportFlow })));
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 const GameHome = preloadableLazy(() => loadGameHome().then((m) => ({ default: m.GameHome })));
+const GameSoundSetting = lazy(() => import('./game/ui/GameSound').then((m) => ({ default: m.GameSoundSetting })));
 const ModePicker = preloadableLazy(() => loadModePicker().then((m) => ({ default: m.ModePicker })));
 const ChatPage = preloadableLazy(() => loadChatPage().then((m) => ({ default: m.ChatPage })));
 const PracticePage = preloadableLazy(() => loadPracticePage().then((m) => ({ default: m.PracticePage })));
@@ -796,6 +798,12 @@ export function App() {
   const game = useGame(gameLog);
   const gameOn = game.state.mode === 'game' && !!game.state.puppy;
   const gameHome = isHomeRoute && gameOn;
+  const puppy = gameOn ? game.state.puppy : undefined;
+  const gameReward = puppy ? {
+    name: puppy.name,
+    hungry: (game.condition?.fullness ?? Infinity) < HUNGRY_FULLNESS,
+    earnedTotal: game.earnedTotal,
+  } : undefined;
 
   // Game mode wears a warm palette and orange accent everywhere (sheets, heroes, practice) without touching the
   // saved choice: switching back to Focus restores the user's own palette.
@@ -975,6 +983,93 @@ export function App() {
     ? sheetSubject.lectures.find((l) => l.id === activeStudySheet.lectureId)
     : undefined;
 
+  const homeStage = isHomeRoute ? (
+    <section className="home-stage" aria-label="Today">
+      <p className="home-date">{formatTodayLabel()}</p>
+      {(!storageReady || (subjects.length === 0 && !realDecks && showDemo)) ? (
+        <div className="home-center" aria-busy="true">
+          <div className="home-count tabular" aria-hidden="true">—</div>
+          <p className="home-sub">Loading your cards…</p>
+        </div>
+      ) : subjects.length === 0 ? (
+        <div className="home-center">
+          <h1 className="home-headline">Add your first deck</h1>
+          <p className="home-sub">
+            Turn lecture slides into flashcards with your AI, or import an Anki package.
+          </p>
+          <div className="home-actions">
+            <Button variant="primary" className="home-cta" onClick={openAiSheet}>
+              Import with your AI
+            </Button>
+            <Button variant="secondary" className="home-secondary" href="#/add">
+              Import .apkg
+            </Button>
+          </div>
+        </div>
+      ) : todayCounts.total === 0 ? (
+        <div className="home-center">
+          <span className="home-done-mark" aria-hidden="true">
+            <CheckIcon size={26} />
+          </span>
+          <h1 className="home-headline">All caught up</h1>
+          <p className="home-sub">Nothing left to review today.</p>
+          {streakStats.current >= MIN_STREAK && (
+            <div className="home-streak-pill tabular">
+              <FlameIcon size={15} className="streak-flame" />
+              <span>{plural(streakStats.current, 'day')} streak</span>
+            </div>
+          )}
+          <div className="home-actions">
+            <Button variant="secondary" className="home-secondary" href="#/subjects">
+              Browse subjects
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="home-center">
+          <h1 className="sr-only">Today</h1>
+          <div className="home-count tabular" aria-live="polite">
+            <AnimatedNumber value={todayCounts.total} motion={effectiveMotion} />
+          </div>
+          <p className="home-label">
+            {todayCounts.total === 1 ? 'card due today' : 'cards due today'}
+          </p>
+          <p className="home-breakdown tabular">
+            {[
+              todayCounts.new > 0 ? `${todayCounts.new} new` : null,
+              todayCounts.review > 0 ? `${todayCounts.review} review` : null,
+              todayCounts.learning > 0 ? `${todayCounts.learning} learning` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {streakStats.current >= MIN_STREAK && (
+            <div className="home-streak-pill tabular">
+              <FlameIcon size={15} className="streak-flame" />
+              <span>{plural(streakStats.current, 'day')} streak</span>
+            </div>
+          )}
+          <div className="home-actions">
+            <a
+              className="btn btn-primary home-cta"
+              href="#/study/global/all"
+              onPointerEnter={preloadStudy}
+              onPointerDown={preloadStudy}
+              onFocus={preloadStudy}
+            >
+              Study
+            </a>
+            {backlog > CATCHUP_BACKLOG && (
+              <a className="home-catchup" href="#/catchup/global/all">
+                Catch up on {plural(backlog, 'due card')}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  ) : null;
+
   return (
     <ContentContext.Provider value={subjects}>
       <NoteOpenContext.Provider value={(target) => { prefetchNoteDocument(target.courseSlug, target.noteSlug); setNoteOverlay(target); }}>
@@ -1058,90 +1153,11 @@ export function App() {
             }}
           >
           {parts[0] === '' ? (
-          <section className="home-stage" aria-label="Today">
-            <p className="home-date">{formatTodayLabel()}</p>
-            {(!storageReady || (subjects.length === 0 && !realDecks && showDemo)) ? (
-              <div className="home-center" aria-busy="true">
-                <div className="home-count tabular" aria-hidden="true">—</div>
-                <p className="home-sub">Loading your cards…</p>
-              </div>
-            ) : subjects.length === 0 ? (
-              <div className="home-center">
-                <h1 className="home-headline">Add your first deck</h1>
-                <p className="home-sub">
-                  Turn lecture slides into flashcards with your AI, or import an Anki package.
-                </p>
-                <div className="home-actions">
-                  <Button variant="primary" className="home-cta" onClick={openAiSheet}>
-                    Import with your AI
-                  </Button>
-                  <Button variant="secondary" className="home-secondary" href="#/add">
-                    Import .apkg
-                  </Button>
-                </div>
-              </div>
-            ) : todayCounts.total === 0 ? (
-              <div className="home-center">
-                <span className="home-done-mark" aria-hidden="true">
-                  <CheckIcon size={26} />
-                </span>
-                <h1 className="home-headline">All caught up</h1>
-                <p className="home-sub">Nothing left to review today.</p>
-                {streakStats.current >= MIN_STREAK && (
-                  <div className="home-streak-pill tabular">
-                    <FlameIcon size={15} className="streak-flame" />
-                    <span>{plural(streakStats.current, 'day')} streak</span>
-                  </div>
-                )}
-                <div className="home-actions">
-                  <Button variant="secondary" className="home-secondary" href="#/subjects">
-                    Browse subjects
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="home-center">
-                <h1 className="sr-only">Today</h1>
-                <div className="home-count tabular" aria-live="polite">
-                  <AnimatedNumber value={todayCounts.total} motion={effectiveMotion} />
-                </div>
-                <p className="home-label">
-                  {todayCounts.total === 1 ? 'card due today' : 'cards due today'}
-                </p>
-                <p className="home-breakdown tabular">
-                  {[
-                    todayCounts.new > 0 ? `${todayCounts.new} new` : null,
-                    todayCounts.review > 0 ? `${todayCounts.review} review` : null,
-                    todayCounts.learning > 0 ? `${todayCounts.learning} learning` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-                {streakStats.current >= MIN_STREAK && (
-                  <div className="home-streak-pill tabular">
-                    <FlameIcon size={15} className="streak-flame" />
-                    <span>{plural(streakStats.current, 'day')} streak</span>
-                  </div>
-                )}
-                <div className="home-actions">
-                  <a
-                    className="btn btn-primary home-cta"
-                    href="#/study/global/all"
-                    onPointerEnter={preloadStudy}
-                    onPointerDown={preloadStudy}
-                    onFocus={preloadStudy}
-                  >
-                    Study
-                  </a>
-                  {backlog > CATCHUP_BACKLOG && (
-                    <a className="home-catchup" href="#/catchup/global/all">
-                      Catch up on {plural(backlog, 'due card')}
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
+          gameHome ? (
+            <Suspense fallback={homeStage}>
+              <GameHome game={game}>{homeStage}</GameHome>
+            </Suspense>
+          ) : homeStage
         ) : parts[0] === 'subjects' && !parts[1] ? (
           <div className="section-stack">
             <PageHeader
@@ -1310,6 +1326,7 @@ export function App() {
               retention={settings.retention}
               media={media}
               effectiveMotion={effectiveMotion}
+              gameReward={gameReward}
               streakDays={streakStats.current}
               noteOverlayOpen={Boolean(noteOverlay)}
               hasStorage={Boolean(storageRef.current)}
@@ -1397,6 +1414,7 @@ export function App() {
               retention={settings.retention}
               media={media}
               motion={effectiveMotion}
+              gameReward={gameReward}
               onActiveChange={setCatchupActive}
               onAppend={async (event) => { const next = await storageRef.current!.append(event); setLog(next); return next; }}
               onRemove={async (ids) => { const next = await storageRef.current!.remove(ids); setLog(next); return next; }}
@@ -1428,6 +1446,7 @@ export function App() {
                   location.hash = '#/';
                 }}
               />
+              <GameSoundSetting />
             </Suspense>
           </div>
         ) : route.screen === 'settings' && route.params[0] === 'ai' ? (
@@ -1484,11 +1503,6 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
-      {gameHome && (
-        <Suspense fallback={null}>
-          <GameHome game={game} />
-        </Suspense>
-      )}
       {isHomeRoute && !gameOn && (
         <>
           {gradientReduced ? (

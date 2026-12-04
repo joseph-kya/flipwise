@@ -295,7 +295,8 @@ export class AccountController {
 
   /** Flush first; if changes remain (e.g. offline), ask before signing out. They stay queued for this account. */
   async signOut(force = false) {
-    if (!this.client) return;
+    const client = this.client ?? (force && this.setup ? await this.load() : null);
+    if (!client) return;
     if (!force) {
       await Promise.race([this.syncNow(), new Promise((r) => setTimeout(r, 8_000))]);
       const pending = (this.storage.sync ? await this.storage.sync.pending() : 0) +
@@ -303,7 +304,7 @@ export class AccountController {
       if (pending > 0) { this.set({ confirmSignOut: pending }); return; }
     }
     this.set({ confirmSignOut: null });
-    await this.client.signOut();
+    await client.signOut();
   }
 
   cancelSignOut() {

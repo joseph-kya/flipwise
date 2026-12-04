@@ -96,6 +96,8 @@ export function toLocalDateKey(input: string | Date, timeZone?: string): string 
   return `${year.padStart(4, '0')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
+export const STUDY_DAY_START_HOUR = 4;
+
 /** Study dates use the local 04:00 boundary, including named time zones. */
 export function toStudyDateKey(input: string | Date, timeZone?: string): string {
   const date = typeof input === 'string' ? new Date(input) : input;
@@ -103,7 +105,7 @@ export function toStudyDateKey(input: string | Date, timeZone?: string): string 
     throw new RangeError(`Invalid date: ${String(input)}`);
   }
   if (!timeZone) {
-    if (date.getHours() < 4) {
+    if (date.getHours() < STUDY_DAY_START_HOUR) {
       const prev = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
       return formatDateKey(prev.getFullYear(), prev.getMonth(), prev.getDate());
     }
@@ -111,7 +113,7 @@ export function toStudyDateKey(input: string | Date, timeZone?: string): string 
   }
   const hour = Number(getHourFormatter(timeZone).format(date)) % 24;
   const key = toLocalDateKey(date, timeZone);
-  return hour < 4 ? shiftDateKey(key, -1) : key;
+  return hour < STUDY_DAY_START_HOUR ? shiftDateKey(key, -1) : key;
 }
 
 export function formatDateKey(year: number, monthIndex: number, day: number): string {

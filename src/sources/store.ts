@@ -5,10 +5,10 @@ import { makeSource, type Source } from './source';
  * Imported sources live in their own IndexedDB database on this device. They are not part of
  * cloud sync: sync works on subject, deck, card and settings records only.
  */
-const DB_NAME = 'flipwise-sources';
+export const SOURCES_DATABASE_NAME = 'flipwise-sources';
 const STORE = 'sources';
 
-let dbName = DB_NAME;
+let dbName = SOURCES_DATABASE_NAME;
 let cache: Map<string, Source> | null = null;
 let loading: Promise<Map<string, Source>> | null = null;
 const listeners = new Set<() => void>();

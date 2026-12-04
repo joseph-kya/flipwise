@@ -42,6 +42,8 @@ export interface GameActions {
 export interface GameApi {
   state: GameState;
   balance: number;
+  /** Lifetime review earnings before spending. */
+  earnedTotal: number;
   today: number;
   condition: PuppyCondition | null;
   actions: GameActions;
@@ -93,5 +95,5 @@ export function useGame(log: readonly ReviewEvent[] = emptyLog, timeZone?: strin
     };
   }, [studyLog, snapshot, timeZone]);
 
-  return { state, balance: pawBalance(state, earned.total), today: earned.today, condition: puppyCondition(state, now), actions };
+  return { state, balance: pawBalance(state, earned.total), earnedTotal: earned.total, today: earned.today, condition: puppyCondition(state, now), actions };
 }

@@ -20,17 +20,22 @@ export const defaultSettings: AiSettings = {
   // New settings start migrated, so explicit picks made on a fresh install are never reset.
   migrated: [liteReset, providerAuto],
 };
+export const AI_DATABASE_NAME = 'flipwise-ai';
+
 /** Separate device-only database. Never enters deck, settings-sync or review payloads. */
 export async function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('flipwise-ai', 2);
+    const request = indexedDB.open(AI_DATABASE_NAME, 2);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains('local'))
         request.result.createObjectStore('local');
       if (!request.result.objectStoreNames.contains('vectors'))
         request.result.createObjectStore('vectors', { keyPath: 'id' });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
     request.onerror = () => reject(new Error('Device storage unavailable'));
   });
 }

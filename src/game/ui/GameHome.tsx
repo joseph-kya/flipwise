@@ -1,32 +1,19 @@
-/**
- * Game mode home layer: a warm room with the puppy on the rug (left), a paws counter, the shop
- * and the inventory. Phone: inventory opens in a sheet. Laptop (≥ 900px): inventory and the
- * puppy's status stay open in a side panel.
- */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { ItemArt, Puppy, Room } from '../art';
-import { itemById, SHOP_ITEMS, type CosmeticItem, type ShopItem } from '../catalog';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ItemArt, PuppyStage, Room } from '../art';
+import { SHOP_ITEMS, type CosmeticItem, type ShopItem } from '../catalog';
+import { HUNGRY_FULLNESS, type PuppyCondition } from '../state';
 import type { GameApi } from '../store';
 import { Button, Segmented, Sheet } from '../../ui';
 import { plural } from '../../plural';
-import { PawGlyph } from './ModePicker';
+import { GameSoundButton } from './GameSound';
+import { PawGlyph } from './PawGlyph';
+import { PawsExplainer } from './PawsExplainer';
 import './game-ui.css';
 
 const sv = (v: Record<string, string | number>) => v as CSSProperties;
 
-function useWide() {
-  const q = '(min-width: 900px)';
-  const [wide, setWide] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(q).matches);
-  useEffect(() => {
-    const m = matchMedia(q);
-    const on = () => setWide(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return wide;
-}
-
-const MOOD_LINE: Record<string, (n: string) => string> = {
+const MOOD_LINE: Record<PuppyCondition['mood'], (n: string) => string> = {
   happy: (n) => `${n} is happy and full`,
   content: (n) => `${n} is doing fine`,
   hungry: (n) => `${n} is getting hungry`,
@@ -34,21 +21,11 @@ const MOOD_LINE: Record<string, (n: string) => string> = {
   starving: (n) => `${n} is starving. Feed them soon`,
 };
 
-export function PawsPill({ balance, today }: { balance: number; today?: number }) {
-  return (
-    <span className="gm-paws tabular" aria-label={`${balance} paws`}>
-      <PawGlyph size={15} />
-      <span className="gm-paws-n">{balance}</span>
-      {today ? <span className="gm-paws-today">+{today} today</span> : null}
-    </span>
-  );
-}
-
 function FullnessBar({ value }: { value: number }) {
   const v = Math.max(0, Math.min(100, Math.round(value)));
   return (
     <span className="gm-meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={v} aria-label="Fullness">
-      <span className="gm-meter-fill" style={sv({ '--v': v / 100 })} data-low={v < 40 ? '' : undefined} />
+      <span className="gm-meter-fill" style={sv({ '--v': v / 100 })} data-low={value < HUNGRY_FULLNESS ? '' : undefined} />
     </span>
   );
 }
@@ -60,7 +37,7 @@ function Inventory({ game, onUse }: { game: GameApi; onUse: (item: ShopItem) => 
   const cosmetics = SHOP_ITEMS.filter((i): i is CosmeticItem => i.kind === 'cosmetic' && state.owned.includes(i.id));
   const equipped = state.puppy?.equipped ?? {};
   if (!foods.length && !cosmetics.length) {
-    return <p className="gm-empty">Your bag is empty. Earn paws by studying, then visit the shop.</p>;
+    return <p className="gm-empty">Your bag is empty. Study to earn paws for the shop.</p>;
   }
   return (
     <div className="gm-inv">
@@ -112,18 +89,15 @@ function Shop({ game, onBought }: { game: GameApi; onBought: (item: ShopItem) =>
   const items = SHOP_ITEMS.filter((i) => i.kind === tab);
   return (
     <div className="gm-shop">
-      <div className="gm-shop-top">
-        <PawsPill balance={game.balance} />
-        <Segmented
-          ariaLabel="Shop section"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'food', label: 'Food & care' },
-            { value: 'cosmetic', label: 'Cosmetics' },
-          ]}
-        />
-      </div>
+      <Segmented
+        ariaLabel="Shop section"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'food', label: 'Food & care' },
+          { value: 'cosmetic', label: 'Cosmetics' },
+        ]}
+      />
       <div className="gm-grid gm-shop-grid">
         {items.map((it, i) => {
           const owned = it.kind === 'cosmetic' && game.state.owned.includes(it.id);
@@ -140,6 +114,7 @@ function Shop({ game, onBought }: { game: GameApi; onBought: (item: ShopItem) =>
                   type="button"
                   className="gm-buy tabular"
                   disabled={short}
+                  aria-label={`Buy ${it.name} for ${plural(it.price, 'paw')}`}
                   onClick={() => {
                     setError('');
                     try {
@@ -159,106 +134,99 @@ function Shop({ game, onBought }: { game: GameApi; onBought: (item: ShopItem) =>
         })}
       </div>
       {error && <p className="gm-error" role="alert">{error}</p>}
-      <p className="gm-shop-foot">Earn paws by studying: every review counts, more for clearing your day and keeping a streak.</p>
     </div>
   );
 }
 
-export function GameHome({ game }: { game: GameApi }) {
-  const wide = useWide();
-  const [sheet, setSheet] = useState<'shop' | 'bag' | null>(null);
-  const [action, setAction] = useState<'idle' | 'eating' | 'happy'>('idle');
+export function GameHome({ game, children }: { game: GameApi; children: ReactNode }) {
+  const [sheet, setSheet] = useState<'shop' | 'bag' | 'paws' | null>(null);
+  const [gift, setGift] = useState<{ itemId: string; key: number } | null>(null);
   const [toast, setToast] = useState('');
   const pup = game.state.puppy;
-  const cond = game.condition;
+  const mood = game.condition?.mood ?? 'content';
+  const fullness = game.condition?.fullness ?? 0;
+  const stinky = game.condition?.stinky;
 
-  useEffect(() => {
-    if (action === 'idle') return;
-    const id = window.setTimeout(() => setAction(action === 'eating' ? 'happy' : 'idle'), action === 'eating' ? 2200 : 1800);
-    return () => window.clearTimeout(id);
-  }, [action]);
   useEffect(() => {
     if (!toast) return;
     const id = window.setTimeout(() => setToast(''), 2200);
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  const use = (item: ShopItem) => {
+  if (!pup) return null;
+  const status = MOOD_LINE[mood](pup.name);
+  const showGift = (itemId: string) => setGift((previous) => ({ itemId, key: (previous?.key ?? 0) + 1 }));
+  const useItem = (item: ShopItem) => {
     try {
       if (item.kind === 'food') {
         game.actions.feed(item.id);
-        setAction('eating');
-        setToast(item.id === 'bath' ? `${pup?.name} is squeaky clean` : `${pup?.name} loved the ${item.name.toLowerCase()}`);
-        if (!wide) setSheet(null);
+        showGift(item.id);
+        if (sheet === 'bag') setSheet(null);
+      } else if (pup.equipped[item.slot] === item.id) {
+        game.actions.unequip(item.slot);
       } else {
-        const on = pup?.equipped[item.slot] === item.id;
-        if (on) game.actions.unequip(item.slot);
-        else game.actions.equip(item.id);
-        setAction('happy');
+        game.actions.equip(item.id);
+        showGift(item.id);
+        if (sheet === 'bag') setSheet(null);
       }
     } catch (e) {
       setToast(e instanceof Error ? e.message : 'That didn’t work');
     }
   };
 
-  const mood = cond?.mood ?? 'content';
-  const status = useMemo(() => (pup ? MOOD_LINE[mood]?.(pup.name) ?? '' : ''), [pup, mood]);
-  if (!pup) return null;
-
-  const panel = (
-    <>
-      <div className="gm-status">
-        <span className="gm-status-name">{pup.name}</span>
-        <span className="gm-status-line">{status}{cond?.stinky ? ' · needs a bath' : ''}</span>
-        <FullnessBar value={cond?.fullness ?? 0} />
-      </div>
-      <Inventory game={game} onUse={use} />
-    </>
+  const condition = (
+    <div className="gm-status">
+      <span className="gm-status-line">{status}{stinky && '. Time for a bath!'}</span>
+      <FullnessBar value={fullness} />
+    </div>
   );
 
   return (
-    <>
-      <div className="gm-home" aria-hidden="true">
+    <div className="gm-layout">
+      <div className="gm-hud">
+        <button
+          type="button"
+          className="gm-paws tabular"
+          aria-haspopup="dialog"
+          aria-label={`${plural(game.balance, 'paw')}. How to earn paws`}
+          onClick={() => setSheet('paws')}
+        >
+          <PawGlyph size={19} />
+          <span>{game.balance}</span>
+          {game.today > 0 && <span className="gm-paws-today">+{game.today} today</span>}
+        </button>
+        <div className="gm-hud-actions">
+          <GameSoundButton />
+          <button type="button" className="gm-hud-btn gm-hud-bag" aria-haspopup="dialog" onClick={() => setSheet('bag')}>Bag</button>
+          <button type="button" className="gm-hud-btn gm-hud-shop" aria-haspopup="dialog" onClick={() => setSheet('shop')}>Shop</button>
+        </div>
+      </div>
+      <button type="button" className="gm-pup-status" aria-haspopup="dialog" onClick={() => setSheet('bag')} aria-label={`${status}. Open bag`}>
+        <span>{status}</span>
+        <FullnessBar value={fullness} />
+      </button>
+
+      <div className="gm-study">{children}</div>
+      <div className="gm-home">
         <Room>
-          <Puppy
+          <PuppyStage
             breed={pup.breed}
             mood={mood}
-            stinky={cond?.stinky}
+            stinky={stinky}
             cosmetics={pup.equipped}
-            action={action}
+            title={pup.name}
+            gift={gift}
             className="gm-home-pup"
           />
         </Room>
       </div>
+      <aside className="gm-panel" aria-label={`${pup.name}’s bag`}>
+        <h2 className="gm-panel-title">{pup.name}’s bag</h2>
+        {condition}
+        <Inventory game={game} onUse={useItem} />
+      </aside>
 
-      <div className="gm-hud">
-        <PawsPill balance={game.balance} today={game.today} />
-        <div className="gm-hud-actions">
-          {!wide && (
-            <button type="button" className="gm-hud-btn" onClick={() => setSheet('bag')}>
-              Bag
-            </button>
-          )}
-          <button type="button" className="gm-hud-btn gm-hud-shop" onClick={() => setSheet('shop')}>
-            Shop
-          </button>
-        </div>
-      </div>
-
-      {!wide && (
-        <button type="button" className="gm-pup-status" onClick={() => setSheet('bag')}>
-          <span>{status}</span>
-          <FullnessBar value={cond?.fullness ?? 0} />
-        </button>
-      )}
-
-      {wide && <aside className="gm-panel" aria-label={`${pup.name}’s bag`}>{panel}</aside>}
-
-      {toast && (
-        <div className="gm-toast" role="status">
-          {toast}
-        </div>
-      )}
+      {toast && createPortal(<div className="gm-toast" role="status">{toast}</div>, document.body)}
 
       <Sheet band={false} open={sheet === 'shop'} title="Shop" subtitle={`${plural(game.balance, 'paw')} to spend`} onClose={() => setSheet(null)}>
         <Shop
@@ -269,10 +237,13 @@ export function GameHome({ game }: { game: GameApi }) {
         />
       </Sheet>
       <Sheet band={false} open={sheet === 'bag'} title={`${pup.name}’s bag`} onClose={() => setSheet(null)}>
-        <div className="gm-sheet-body">{panel}</div>
+        <div className="gm-sheet-body">
+          {condition}
+          <Inventory game={game} onUse={useItem} />
+          <Button className="gm-bag-shop" variant="plain" onClick={() => setSheet('shop')}>Visit shop</Button>
+        </div>
       </Sheet>
-    </>
+      <PawsExplainer balance={game.balance} today={game.today} open={sheet === 'paws'} onClose={() => setSheet(null)} />
+    </div>
   );
 }
-
-export { itemById };

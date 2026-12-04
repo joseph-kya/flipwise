@@ -1,6 +1,7 @@
 import { createEmptyCard, fsrs, Rating as Grade, State, type Card } from 'ts-fsrs';
 import type { ReviewEvent, Rating } from './reviewLog';
-export const STUDY_CONFIG = { globalNew: 40, defaultNew: 20, rolloverHour: 4, courseNew: { 'analysis-1': 6, 'robotics': 11, 'physics-1': 18, 'programming-1': 5 } };
+import { STUDY_DAY_START_HOUR } from './calendar/dailyStats';
+export const STUDY_CONFIG = { globalNew: 40, defaultNew: 20, rolloverHour: STUDY_DAY_START_HOUR, courseNew: { 'analysis-1': 6, 'robotics': 11, 'physics-1': 18, 'programming-1': 5 } };
 export const grades = { again: Grade.Again, hard: Grade.Hard, good: Grade.Good, easy: Grade.Easy };
 const engineCache = new Map<string, ReturnType<typeof fsrs>>();
 export function engine(retention = .9, fuzz = true) {

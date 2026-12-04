@@ -113,7 +113,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
       );
       break;
     case 'about':
-      content = <AboutSettings signedIn={props.account?.snapshot.phase === 'signedIn'} />;
+      content = <AboutSettings account={props.account} />;
       break;
     case 'setup':
       content = <SetupSettings settings={props.settings} account={props.account?.snapshot} hasLibrary={props.hasLibrary} />;

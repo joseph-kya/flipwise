@@ -3966,6 +3966,27 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
   text-transform: uppercase;
   color: var(--label-secondary);
 }
+
+.device-reset-copy {
+  display: grid;
+  gap: var(--spacing-3);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--label-secondary);
+}
+.device-reset-copy p { margin: 0; }
+.device-reset-warning {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--sem-red) 10%, var(--surface));
+  color: var(--sem-red);
+  font-weight: 650;
+}
+.btn-reset-device {
+  background: light-dark(#b62925, #af302c);
+  color: #fff;
+  font-weight: 650;
+}
 .settings-page .section-footer {
   padding: 7px var(--spacing-4) 0;
   font-size: var(--settings-secondary-size);

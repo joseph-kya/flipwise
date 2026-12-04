@@ -34,6 +34,7 @@ import { MIN_STREAK } from '../calendar/dailyStats';
 import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
+import { SessionPaws, type GameReward } from '../game/ui/SessionPaws';
 
 export type StudyCard = DemoCard & QueueCard;
 
@@ -147,6 +148,7 @@ export interface StudySessionProps {
   retention: number;
   media: Record<string, string>;
   effectiveMotion: EffectiveMotion;
+  gameReward?: GameReward;
   streakDays: number;
   noteOverlayOpen: boolean;
   hasStorage: boolean;
@@ -173,6 +175,7 @@ export function StudySession({
   retention,
   media,
   effectiveMotion,
+  gameReward,
   streakDays,
   noteOverlayOpen,
   hasStorage,
@@ -185,12 +188,18 @@ export function StudySession({
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
   const [session, setSession] = useState<ReviewEvent[]>([]);
   const [started, setStarted] = useState(() => Date.now());
+  const startingPaws = useRef(storageReady ? gameReward?.earnedTotal : undefined);
   // Bumped on every rating, undo and restart so the same card shown again is a new presentation.
   const [presentation, setPresentation] = useState(0);
   const [saving, setSaving] = useState(false);
   const [swipeHint, setSwipeHint] = useState<SwipeHint>(null);
 
   const pendingWrite = useRef(false);
+
+  useEffect(() => {
+    if (storageReady) startingPaws.current ??= gameReward?.earnedTotal;
+  }, [storageReady, gameReward?.earnedTotal]);
+
   const cardShellRef = useRef<HTMLDivElement>(null);
   const cardAnimRef = useRef<Animation | null>(null);
   const prevCardIdRef = useRef<string | undefined>(undefined);
@@ -343,6 +352,7 @@ export function StudySession({
 
   const rate = async (rating: Rating) => {
     if (!subject || !card || !revealed || pendingWrite.current || !hasStorage) return;
+    const earnedBeforeRating = gameReward?.earnedTotal;
     const { presentedAt: at } = timer.current!.timer;
     const event = ratingEvent(
       card,
@@ -369,6 +379,7 @@ export function StudySession({
     }
     window.clearTimeout(slowTimer);
     pendingWrite.current = false;
+    startingPaws.current ??= earnedBeforeRating;
     setSaving(false);
     setSession((events) => [...events, event]);
     setRevealedCardId(null);
@@ -383,6 +394,7 @@ export function StudySession({
     setRevealedCardId(null);
     setSession([]);
     setStarted(Date.now());
+    startingPaws.current = gameReward?.earnedTotal;
     setPresentation((n) => n + 1);
     setSwipeHint(null);
   };
@@ -873,6 +885,10 @@ export function StudySession({
               valueStrong
             />
           </Group>
+
+          {gameReward && startingPaws.current !== undefined && (
+            <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={effectiveMotion} />
+          )}
 
           <div className="complete-actions">
             <Button variant="primary" size="full" href={exitHref}>
