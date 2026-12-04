@@ -10,4 +10,9 @@ const base = (() => {
   return `/${raw.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/$/, '/');
 })();
 
-export default defineConfig({ base, plugins: [tailwindcss(), deckMakerAssets(), serviceWorker()] });
+export default defineConfig({
+  base,
+  plugins: [tailwindcss(), deckMakerAssets(), serviceWorker()],
+  // mcp-auth.html: standalone sign-in hand-off page for the remote MCP Worker (mcp/worker).
+  build: { rollupOptions: { input: { main: 'index.html', mcpAuth: 'mcp-auth.html' } } },
+});

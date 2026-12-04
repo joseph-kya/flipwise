@@ -25,6 +25,8 @@ env:
   VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET || 'flipwise-51efa.firebasestorage.app' }}
   VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID || '1026499034434' }}
   VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || '1:1026499034434:web:2459ed73a962eab14bdcdb' }}
+  # Origin of the Flipwise MCP Worker that mcp-auth.html may send sign-ins to (mcp/worker/DEPLOY.md).
+  VITE_MCP_WORKER_ORIGIN: ${{ vars.VITE_MCP_WORKER_ORIGIN || '' }}
 
 jobs:
   build:

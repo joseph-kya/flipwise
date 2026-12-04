@@ -20,7 +20,9 @@
     "test": "vitest run",
     "test:emulator": "npx -y firebase-tools@15.37.0 emulators:exec --config ../firebase.json --only auth,firestore --project demo-flipwise 'vitest run --config vitest.emulator.config.ts'",
     "smoke": "npx -y firebase-tools@15.37.0 emulators:exec --config ../firebase.json --only auth,firestore --project demo-flipwise 'node scripts/smoke-client.mjs'",
-    "start": "node dist/cli.js"
+    "start": "node dist/cli.js",
+    "test:worker": "npm --prefix worker test",
+    "e2e:worker": "npx -y firebase-tools@15.37.0 emulators:exec --config ../firebase.json --only auth,firestore --project demo-flipwise 'node worker/scripts/e2e.mjs'"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -31,6 +33,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@cfworker/json-schema": "4.1.6",
     "@types/node": "^22.10.0",
     "typescript": "^5.7.0",
     "vitest": "^3.2.0"

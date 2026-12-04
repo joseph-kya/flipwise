@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `wrangler dev --env local` (never commit .dev.vars).
+# openssl rand -base64 32
+TOKEN_ENC_KEY=
+FIREBASE_API_KEY=demo-key

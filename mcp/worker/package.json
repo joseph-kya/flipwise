@@ -1,0 +1,22 @@
+{
+  "name": "flipwise-mcp-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote Streamable HTTP MCP server for Flipwise on Cloudflare Workers (OAuth 2.1, Firebase Auth sign-in)",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261117.1",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.0",
+    "wrangler": "4.163.0"
+  }
+}

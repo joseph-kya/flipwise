@@ -5,7 +5,9 @@
 
 > **Phase 0 status:** The local read-only `stdio` prototype is implemented in [`mcp/`](../mcp/) (`flipwise-mcp`), with a Workers-ready transport-agnostic core (`mcp/src/core/`), Firebase Auth loopback/password CLI login (`flipwise-mcp login`, storing only the refresh token at `~/.flipwise-mcp/credentials.json` `0600`), the 5 read-only tools (`list_subjects`, `search`, `get_card`, `get_note`, `due_stats` via exact FSRS replay), unit + Firebase emulator integration tests, and a real MCP stdio smoke client (`cd mcp && npm run smoke`).
 >
-> **Phase 2 status (FG-22, local):** 15 write tools are implemented in the same core against the `feat/robust-sync` record contract, registered only with the `flipwise:write` scope (`flipwise-mcp --write` / `FLIPWISE_MCP_WRITE=1`; read-only remains the default). See [§6 Write tools (implemented)](#6-write-tools-implemented). Remote Cloudflare Worker OAuth (Phase 1) is still pending approval.
+> **Phase 2 status (FG-22, local):** 15 write tools are implemented in the same core against the `feat/robust-sync` record contract, registered only with the `flipwise:write` scope (`flipwise-mcp --write` / `FLIPWISE_MCP_WRITE=1`; read-only remains the default). See [§6 Write tools (implemented)](#6-write-tools-implemented). Remote Cloudflare Worker OAuth (Phase 1) is built (below) but not deployed.
+>
+> **Phase 1 status (FG-23, local only, not deployed):** [`mcp/worker/`](../mcp/worker/) wraps the same core in a Cloudflare Worker: stateless Streamable HTTP at `/mcp` (no Durable Objects, Free tier), OAuth 2.1 via `@cloudflare/workers-oauth-provider` (PKCE S256 only, RFC 8414 + RFC 9728 metadata, RFC 8707 `resource` bound to `<worker>/mcp`, DCR with a redirect allowlist for the Claude/ChatGPT callbacks, CIMD enabled via `global_fetch_strictly_public`), a Worker consent screen (`flipwise:read` always, `flipwise:write` opt-in), and sign-in delegated to the app's `mcp-auth.html` (Firebase Google sign-in → form POST to `/auth/callback`; ID token verified against Google's securetoken JWKS; refresh token sealed with AES-GCM `TOKEN_ENC_KEY` inside the grant). Write tools are registered only for `flipwise:write` grants and write calls from read grants get HTTP `403 insufficient_scope`. Verified with unit tests and `npm run e2e:worker` (wrangler dev + local KV + Firebase emulators + MCP SDK client). Deploy steps for Joseph: [`mcp/worker/DEPLOY.md`](../mcp/worker/DEPLOY.md).
 
 ## Recommendation
 
@@ -305,7 +307,7 @@ Annotations are **hints only** (per MCP spec). Hard enforcement happens server-s
 No external service, billing change, or deploy will happen without explicit sign-off on each item:
 
 - [ ] **Phase 0 (zero-cost local prototype):** Approve creating a local `packages/flipwise-mcp` (or `mcp/`) prototype tested only against the local Firebase emulator.
-- [ ] **Cloudflare Workers deploy (Phase 1, $0 Free tier):** Approve creating/using a Cloudflare account and deploying one Worker + one KV namespace (Free tier; **$0**, no credit card required).
+- [ ] **Cloudflare Workers deploy (Phase 1, $0 Free tier; code ready in `mcp/worker/`, steps in `mcp/worker/DEPLOY.md`):** Approve creating/using a Cloudflare account and deploying one Worker + one KV namespace (Free tier; **$0**, no credit card required).
 - [ ] **Auth origin choice (Phase 1):** Approve either (a) adding a lightweight `#/mcp-auth` consent route to the live site at `https://joseph-kya.github.io/flipwise/` — first checking that `joseph-kya.github.io` is in the Firebase project's **Authorized Domains** list (note the Firebase project owner may differ from the GitHub Pages owner, so do not assume it is already authorized), or (b) adding the Worker domain to Firebase Auth → Authorized Domains.
 - [ ] **Optional paid escalation (only if needed later):** Approve Cloudflare Workers Paid (**$5/mo** flat) *only* if real-world large decks hit the Free tier's 10 ms CPU cap. *(Firebase stays on **Spark**; **no Blaze plan upgrade** is needed unless you choose Option A2 instead.)*
 - [ ] **User notes sync decision (Phase 3):** Coordinate with `feat/robust-sync` on whether `flipwise-sources` (`Source`) should become a synced Firestore record type.
@@ -371,7 +373,7 @@ No external service, billing change, or deploy will happen without explicit sign
 
 ### Known limits / open items
 
-- Each write call lists all `records` (reads ∝ library size); fine locally, the Worker should add a per-user cache keyed by max `srv`.
+- Each write call lists all `records` (reads ∝ library size). The Worker caches per request and per isolate (20 s, per uid, tagged with the newest `updateTime`, dropped on every commit), so a batch of calls reads once; across isolates each call still reads the library.
 - A device that pushes a stale settings doc before it pulls can overwrite fields MCP changed in that window — the same device↔device race the contract already has; the next device merge republishes the newest per-field values it holds.
 - `restore_*` only works for MCP tombstones (device tombstones carry no payload).
 - Lecture notes are still not synced, so `import_cards` imports only the card block of an AI export.

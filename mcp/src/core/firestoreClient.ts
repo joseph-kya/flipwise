@@ -89,7 +89,8 @@ export class FirestoreRestClient implements FlipwiseDataSource, FlipwiseWriteSto
     this.projectId = options.projectId.trim();
     this.getToken = options.getToken;
     this.baseUrl = (options.baseUrl ?? PROD_FIRESTORE_BASE_URL).replace(/\/+$/, '');
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    // Bound wrapper: Workers throw "Illegal invocation" when fetch is called as a method of another object.
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.pageSize = Math.min(300, Math.max(1, options.pageSize ?? 300));
     this.maxPages = Math.max(1, options.maxPages ?? 100);
   }

@@ -1,0 +1,39 @@
+// Flipwise remote MCP Worker. Placeholders only: no account id, no real KV ids (see DEPLOY.md).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flipwise-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // nodejs_compat: the MCP SDK imports a few node built-ins; global_fetch_strictly_public: required by
+  // workers-oauth-provider for Client ID Metadata Documents (CIMD) so a client_id URL can't hit private hosts.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "kv_namespaces": [
+    // `npx wrangler kv namespace create OAUTH_KV`, then paste the id here.
+    { "binding": "OAUTH_KV", "id": "REPLACE_WITH_OAUTH_KV_NAMESPACE_ID" }
+  ],
+  "vars": {
+    "PUBLIC_URL": "https://flipwise-mcp.REPLACE_WITH_SUBDOMAIN.workers.dev",
+    "FIREBASE_PROJECT_ID": "flipwise-51efa",
+    "SIGNIN_URL": "https://joseph-kya.github.io/flipwise/mcp-auth.html",
+    "ALLOW_LOOPBACK_REDIRECTS": "0",
+    "EXTRA_REDIRECT_URIS": ""
+  },
+  // Secrets (wrangler secret put): TOKEN_ENC_KEY, FIREBASE_API_KEY
+  "observability": { "enabled": true },
+  "env": {
+    // Local only: `wrangler dev --env local` against the Firebase emulator (used by npm run e2e).
+    "local": {
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local-oauth-kv" }],
+      "vars": {
+        "PUBLIC_URL": "http://127.0.0.1:8787",
+        "FIREBASE_PROJECT_ID": "demo-flipwise",
+        "SIGNIN_URL": "http://127.0.0.1:5173/mcp-auth.html",
+        "EMULATOR": "1",
+        "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099",
+        "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080",
+        "ALLOW_LOOPBACK_REDIRECTS": "1",
+        "EXTRA_REDIRECT_URIS": ""
+      }
+    }
+  }
+}

@@ -160,7 +160,11 @@ npm run build
 npm test                 # Unit tests (decoder, search, due_stats, read + write tools, parity with app code, auth)
 npm run test:emulator    # Auth + Firestore emulators: read tools, MCP writes read back by the app's SyncEngine, device+MCP convergence
 npm run smoke            # Real MCP stdio client: read tools, then --write add_cards dry_run + real + search
+npm run test:worker      # Remote Worker unit tests (token sealing, ID token verification, scope gate, cache)
+npm run e2e:worker       # Remote Worker end to end: wrangler dev (local KV) + emulators, OAuth + MCP client
 ```
+
+`npm run test:worker` / `e2e:worker` need `npm ci` in both `mcp/` and `mcp/worker/` (the Worker bundles `src/core` with `mcp/node_modules`).
 
 ## Architecture note
 
@@ -168,11 +172,12 @@ npm run smoke            # Real MCP stdio client: read tools, then --write add_c
   - `syncContract.ts`: pure port of the app's record contract (`decompose`, `materialize`, settings sanitizer); `vendor/`: the app's AI-import parser copied verbatim. `test/vendor.unit.ts` fails if either drifts from the app source.
   - `writeEngine.ts`: snapshot → mutate → diff (the app's `stampDecks` rules) → chunked precondition commits; `writeTools.ts`: the write tools and the `flipwise:read` / `flipwise:write` scopes.
 - `src/auth/` handles local CLI login, `0600` credential storage, and ID token refresh.
-- `src/server.ts` / `src/cli.ts` wrap `core/` in a `stdio` MCP server (`@modelcontextprotocol/sdk`).
+- `src/core/mcpServer.ts` builds the MCP server (read tools; write tools only with `flipwise:write`); `src/server.ts` / `src/cli.ts` wrap it in `stdio`.
+- [`worker/`](worker/) wraps the same core in a Cloudflare Worker: stateless Streamable HTTP at `/mcp`, OAuth 2.1 (`@cloudflare/workers-oauth-provider`), Firebase sign-in via the app's `mcp-auth.html`. Built and tested locally only; deploying needs Joseph — see [`worker/DEPLOY.md`](worker/DEPLOY.md).
 
 ## Not yet supported
 
 - **Writes to review history** (reset scheduling, editing reviews) and suspend/cloze — see Safety notes.
 - **Lecture notes** — user-imported notes (`flipwise-sources`) are not synced to Firestore yet, and bundled static notes are not served here (`get_note` returns a clear status message without failing).
 - **Media blobs** (Anki images) — stored locally in IndexedDB only.
-- **Remote Streamable HTTP / OAuth 2.1** (claude.ai, Claude iOS, ChatGPT) — planned for Phase 1 on Cloudflare Workers.
+- **Remote Streamable HTTP / OAuth 2.1** (claude.ai, Claude iOS, ChatGPT) — implemented in [`worker/`](worker/) and tested locally (FG-23); not deployed yet.
