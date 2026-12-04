@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
 import type { ReviewEvent } from '../reviewLog';
-import { DEFAULT_LIMITS } from '../scheduler';
+import { DEFAULT_LIMITS, intervalLabel, queue, replay } from '../scheduler';
 import { createEmptyCard, State, type Card } from 'ts-fsrs';
 import { StudySession, type StudyCard } from './StudySession';
 
@@ -396,5 +396,111 @@ describe('StudySession catch-up offer', () => {
     const small = overdue(50);
     const host = mount(<StudySession {...baseProps({ lectureId: 'all', catalog: small.cards, cards: small.cards, states: small.states })} />);
     expect(host.querySelector('.catchup-offer')).toBeNull();
+  });
+});
+
+describe('StudySession Anki parity', () => {
+  const T = new Date('2026-11-24T12:00:00Z');
+  const ONE: StudyCard[] = [CATALOG[0]];
+  afterEach(() => vi.useRealTimers());
+
+  /** A parent that owns the log and recomputes the queue with the real scheduler, like main.tsx. */
+  function Harness({ scope = ONE, onAppend }: { scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void }) {
+    const [log, setLog] = useState<ReviewEvent[]>([]);
+    const nowMs = Date.now();
+    const cards = queue(scope, log, new Date(nowMs));
+    return (
+      <StudySession
+        {...baseProps({
+          catalog: scope,
+          cards,
+          log,
+          studyLog: log,
+          states: replay(log),
+          previewAt: new Date(nowMs),
+          now: nowMs,
+          onAppendEvent: async (e) => { onAppend?.(e); const next = [...log, e]; setLog(next); return next; },
+          onRemoveEvents: async (ids) => { const next = log.filter((e) => !ids.includes(e.id)); setLog(next); return next; },
+        })}
+      />
+    );
+  }
+  const key = async (init: KeyboardEventInit, target: EventTarget = window) => {
+    await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init })); });
+  };
+  const SPACE = { key: ' ', code: 'Space' };
+
+  it('Space/Enter reveal, then rate Good; 1–4 rate; a focused button keeps its own Enter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const saved: ReviewEvent[] = [];
+    const host = mount(<Harness scope={CATALOG.slice(0, 2)} onAppend={(e) => saved.push(e)} />);
+    await key(SPACE);
+    expect(host.querySelector('.card-face-back')).toBeTruthy();
+    await key({ key: 'Enter' });
+    expect(saved.map((e) => e.rating)).toEqual(['good']);
+    expect(host.querySelector('.card-face-back')).toBeNull();
+
+    await key({ key: 'Enter' }); // reveal c2
+    const hardBtn = host.querySelector<HTMLButtonElement>('.rating-hard')!;
+    hardBtn.focus();
+    await key({ key: 'Enter' }, hardBtn); // the focused control owns Enter: no Good from the shortcut
+    expect(saved).toHaveLength(1);
+    await key({ key: '2' });
+    expect(saved.map((e) => e.rating)).toEqual(['good', 'hard']);
+  });
+
+  it('Again on the last card brings it back (learn-ahead) instead of confetti; complete only when nothing remains', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const host = mount(<Harness />);
+    await key(SPACE);
+    await key({ key: '1' });
+    expect(host.textContent).not.toContain('Session complete');
+    expect(host.querySelector('canvas')).toBeNull(); // no confetti
+    expect(host.querySelector('.card-face-front')?.textContent).toContain('Define limit');
+
+    await key(SPACE);
+    await key({ key: '4' }); // Easy graduates it: nothing left today
+    expect(host.textContent).toContain('Session complete');
+  });
+
+  it('shows a calm countdown, not "Session complete", while a learning card is pending beyond 20 min', () => {
+    const answered = new Date(+T + 15 * 60_000);
+    const log: ReviewEvent[] = [{ id: 'e1', cardId: ONE[0].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'good', at: answered.toISOString(), durationMs: 1000, isNew: true, fuzz: false }];
+    const onCompleteChange = vi.fn();
+    const host = mount(
+      <StudySession {...baseProps({ catalog: ONE, cards: [], log, studyLog: log, states: replay(log), now: +T, onCompleteChange })} />,
+    );
+    expect(host.textContent).toContain('Next card in 25 min');
+    expect(host.textContent).not.toContain('Session complete');
+    expect(host.textContent).not.toContain('All caught up');
+    expect(onCompleteChange).not.toHaveBeenCalledWith(true);
+  });
+
+  it('saves the frozen presentation time with capped visible duration, and resets the timer after undo', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const saved: ReviewEvent[] = [];
+    const host = mount(<Harness scope={CATALOG.slice(0, 2)} onAppend={(e) => saved.push(e)} />);
+    const goodPreview = () => host.querySelector('.rating-good .rating-interval')?.textContent;
+
+    vi.setSystemTime(+T + 5 * 60_000); // away for 5 min: capped at 60 s
+    await key(SPACE);
+    const preview = goodPreview();
+    await key({ key: '3' });
+    expect(saved[0].durationMs).toBe(60_000);
+    expect(saved[0].at).toBe(T.toISOString()); // same timestamp as the preview
+    expect(intervalLabel(replay(saved).get(saved[0].cardId)!, T)).toBe(preview);
+
+    // Undo brings c1 back as a fresh presentation: its timer restarts.
+    await act(async () => { host.querySelector<HTMLButtonElement>('.sidebar-undo-btn')!.click(); });
+    const undoneAt = +T + 5 * 60_000;
+    vi.setSystemTime(undoneAt + 4_000);
+    await key(SPACE);
+    await key({ key: '3' });
+    expect(saved[1].cardId).toBe(saved[0].cardId);
+    expect(saved[1].durationMs).toBe(4_000);
+    expect(saved[1].at).toBe(new Date(undoneAt).toISOString());
   });
 });

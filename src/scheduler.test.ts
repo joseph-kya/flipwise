@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createEmptyCard, State } from 'ts-fsrs';
-import { sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, STUDY_CONFIG } from './scheduler';
+import { sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, intervalLabel, STUDY_CONFIG } from './scheduler';
 import type { ReviewEvent } from './reviewLog';
 const at=new Date(2026,10,23,12);
 const event=(cardId: string, rating: ReviewEvent['rating'], time=at): ReviewEvent=>({id:cardId+ +time,cardId,subjectId:'physics-1',lessonId:'a',rating,at:time.toISOString(),durationMs:1000,isNew:true,fuzz:false});
@@ -171,4 +171,102 @@ describe('messy history & negative delta_t resilience', () => {
     expect(q.length).toBeGreaterThan(0);
     expect(q.some((c) => c.cardId === 'c-fresh')).toBe(true);
   });
+});
+
+describe('Anki session parity', () => {
+ const card = (cardId: string, extra: { guid?: string; queuePosition?: number } = {}) => ({ cardId, subjectId: 'physics-1', lessonId: 'a', queuePosition: 0, ...extra });
+ const ev = (cardId: string, rating: ReviewEvent['rating'], time: Date): ReviewEvent => ({ id: cardId + +time, cardId, subjectId: 'physics-1', lessonId: 'a', rating, at: time.toISOString(), durationMs: 1000, isNew: true, fuzz: false });
+
+ it('brings the last card back via the 20m learn-ahead after Again instead of ending', () => {
+  const log = [ev('x', 'again', at)];
+  expect(queue([card('x')], log, at).map(c => c.cardId)).toEqual(['x']);
+  expect(sessionOutcome(true, 1, 1)).toBe('studying');
+ });
+ it('only learns ahead when nothing else is left', () => {
+  const log = [ev('x', 'again', at)];
+  expect(queue([card('x'), card('y', { queuePosition: 1 })], log, at).map(c => c.cardId)).toEqual(['y']);
+ });
+ it('waits (never completes) for learning cards beyond the learn-ahead window today', () => {
+  const answered = new Date(+at + 30 * 60_000); // Good → due 10 min after the answer
+  const log = [ev('x', 'good', answered)];
+  const early = new Date(+at + 15 * 60_000);  // due in 25 min: beyond 20m
+  expect(queue([card('x')], log, early)).toEqual([]);
+  const next = nextAvailableAt([card('x')], log, early)!;
+  expect(+next).toBe(+answered + 10 * 60_000);
+  expect(studyDay(next)).toBe(studyDay(early));
+  expect(sessionOutcome(true, 0, 3, true)).toBe('waiting');
+  expect(queue([card('x')], log, new Date(+early + 6 * 60_000)).map(c => c.cardId)).toEqual(['x']); // now within 20m
+ });
+ it('completes only when nothing remains today', () => {
+  expect(sessionOutcome(true, 0, 3, false)).toBe('complete');
+  expect(sessionOutcome(true, 0, 0, false)).toBe('caught-up');
+ });
+
+ it('buries new and review siblings of a note answered today, and brings them back after 4 AM', () => {
+  const fwd = card('fwd', { guid: 'n1' }), rev = card('rev', { guid: 'n1', queuePosition: 1 }), other = card('o', { queuePosition: 2 });
+  const log = [ev('fwd', 'good', at)];
+  expect(queue([fwd, rev, other], log, at).map(c => c.cardId)).toEqual(['o']);
+  // Next study day (after the 4 AM rollover) the sibling is back.
+  expect(queue([fwd, rev, other], log, new Date(2026, 10, 24, 4, 0)).map(c => c.cardId)).toContain('rev');
+  expect(queue([fwd, rev, other], log, new Date(2026, 10, 24, 3, 59)).map(c => c.cardId)).not.toContain('rev');
+  // Review-state siblings are buried too.
+  const past = new Date(2026, 9, 1, 12);
+  const reviewLog = [ev('fwd', 'easy', past), ev('rev', 'easy', past), ev('fwd', 'good', at)];
+  expect(queue([fwd, rev], reviewLog, at).map(c => c.cardId)).not.toContain('rev');
+  // Undo (removing the answer) unburies.
+  expect(queue([fwd, rev], [], at).map(c => c.cardId)).toEqual(['fwd', 'rev']);
+ });
+ it('does not bury learning siblings, nor cards without a note id', () => {
+  const fwd = card('fwd', { guid: 'n1' }), rev = card('rev', { guid: 'n1', queuePosition: 1 });
+  const log = [ev('rev', 'again', new Date(+at - 5 * 60_000)), ev('fwd', 'good', at)];
+  expect(queue([fwd, rev], log, at).map(c => c.cardId)).toContain('rev');
+  expect(queue([card('a'), card('b', { queuePosition: 1 })], [ev('a', 'good', at)], at).map(c => c.cardId)).toContain('b');
+ });
+
+ it('saves exactly the interval the button previewed for the same presentation timestamp (with fuzz)', () => {
+  const past = new Date(2026, 6, 1, 12);
+  const history: ReviewEvent[] = [{ ...ev('z', 'easy', past), fuzz: true }];
+  const state = replay(history).get('z')!;
+  const shownAt = new Date(+state.due + 123_456);
+  for (const r of ['again', 'hard', 'good', 'easy'] as const) {
+   const preview = intervalLabel(schedule(state, r, shownAt, .9), shownAt);
+   const saved = ratingEvent(card('z'), r, history, shownAt, 4000, .9, 'id-' + r);
+   expect(intervalLabel(replay([...history, saved]).get('z')!, shownAt)).toBe(preview);
+  }
+ });
+ it('formats long intervals as mo/y like Anki', () => {
+  const due = (days: number) => ({ ...createEmptyCard(at), due: new Date(+at + days * 86_400_000) });
+  expect(intervalLabel(due(12), at)).toBe('12d');
+  expect(intervalLabel(due(45), at)).toBe('1.5mo');
+  expect(intervalLabel(due(90), at)).toBe('3mo');
+  expect(intervalLabel(due(450), at)).toBe('1.2y');
+ });
+
+ it('nextAvailableAt gives today 4 AM between midnight and 3:59', () => {
+  const night = new Date(2026, 10, 24, 1, 30);
+  expect(nextAvailableAt([card('fresh')], [], night)).toEqual(new Date(2026, 10, 24, 4));
+  expect(nextAvailableAt([card('fresh')], [], new Date(2026, 10, 24, 4, 30))).toEqual(new Date(2026, 10, 25, 4));
+ });
+
+ it('replays old review logs (no guid, legacy fields) identically', () => {
+  const legacy = [
+   { id: '1', cardId: 'old', subjectId: 's', lessonId: 'l', rating: 'good', at: '2025-01-10T09:00:00.000Z', durationMs: 240000, isNew: true },
+   { id: '2', cardId: 'old', subjectId: 's', lessonId: 'l', rating: 'good', at: '2025-01-10T09:12:00.000Z', durationMs: 5000, isNew: false },
+   { id: '3', cardId: 'old', subjectId: 's', lessonId: 'l', rating: 'hard', at: '2025-01-14T09:00:00.000Z', durationMs: 7000, isNew: false, retention: .85, fuzz: true },
+   { id: '4', cardId: 'old', subjectId: 's', lessonId: 'l', rating: 'again', at: '2025-02-20T09:00:00.000Z', durationMs: 9000, isNew: false },
+  ] as ReviewEvent[];
+  const c = replay(legacy).get('old')!;
+  expect({ due: c.due.toISOString(), state: c.state, reps: c.reps, lapses: c.lapses, s: +c.stability.toFixed(4), d: +c.difficulty.toFixed(4) }).toMatchInlineSnapshot(`
+    {
+      "d": 8.259,
+      "due": "2025-02-20T09:10:00.000Z",
+      "lapses": 1,
+      "reps": 4,
+      "s": 1.7129,
+      "state": 3,
+    }
+  `);
+  // Stored durations are never rewritten by the 60 s cap: it applies only to new answers.
+  expect(legacy[0].durationMs).toBe(240000);
+ });
 });

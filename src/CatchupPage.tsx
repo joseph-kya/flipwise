@@ -8,6 +8,7 @@ import type { QueueCard } from './scheduler';
 import type { EffectiveMotion } from './settings';
 import { Button, Group, PageHeader, RatingButton, Row, SectionFooter, Select, SubjectTile, Switch, type SelectOption } from './ui';
 import { AccuracyRing, AnimatedNumber, springSamples } from './motion';
+import { useAnswerTimer } from './study/answerTimer';
 
 export type CatchupCard = QueueCard & DemoCard;
 
@@ -40,7 +41,6 @@ export function CatchupPage({
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState('');
   const [started, setStarted] = useState(0);
-  const cardStart = useRef(Date.now());
   const logRef = useRef(log);
   logRef.current = log;
   const everythingId = useId();
@@ -64,13 +64,14 @@ export function CatchupPage({
     setRevealed(false);
     setError('');
     setStarted(Date.now());
-    cardStart.current = Date.now();
     setPhase('session');
     window.scrollTo(0, 0);
   };
 
   const index = answers.length;
   const current = items[index];
+  // A new timer whenever a card is newly shown: next card, after undo, or a fresh start.
+  const timer = useAnswerTimer(`${phase}:${started}:${index}`);
   const answersRef = useRef(answers);
   answersRef.current = answers;
   const itemsRef = useRef(items);
@@ -85,13 +86,12 @@ export function CatchupPage({
     const done = answersRef.current, list = itemsRef.current;
     const item = list[done.length];
     if (!item) return;
-    const event = catchupAnswer(item.card, knew, logRef.current, new Date(), Date.now() - cardStart.current, retention, crypto.randomUUID());
+    const event = catchupAnswer(item.card, knew, logRef.current, new Date(), timer.current!.timer.durationMs(), retention, crypto.randomUUID());
     if (event) logRef.current = await onAppend(event);
     const next = [...done, { cardId: item.card.cardId, knew, eventId: event?.id ?? null }];
     answersRef.current = next;
     setAnswers(next);
     setRevealed(false);
-    cardStart.current = Date.now();
     if (next.length >= list.length) setPhase('summary');
   });
 

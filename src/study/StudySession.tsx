@@ -19,10 +19,10 @@ import {
   intervalLabel,
   isLeech,
   nextAvailableAt,
-  queue,
   ratingEvent,
   schedule,
   sessionOutcome,
+  studyDay,
   type QueueCard,
   type QueueLimits,
 } from '../scheduler';
@@ -30,6 +30,7 @@ import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
 import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
+import { useAnswerTimer } from './answerTimer';
 
 export type StudyCard = DemoCard & QueueCard;
 
@@ -119,12 +120,10 @@ export interface StudySessionProps {
   lectureId: string;
   subjects: readonly Subject[];
   catalog: readonly StudyCard[];
-  visibleIds: ReadonlySet<string>;
   cards: readonly StudyCard[];
   log: readonly ReviewEvent[];
   studyLog: readonly ReviewEvent[];
   states: ReadonlyMap<string, Card>;
-  limits: QueueLimits;
   previewAt: Date;
   now: number;
   retention: number;
@@ -147,12 +146,10 @@ export function StudySession({
   lectureId,
   subjects,
   catalog,
-  visibleIds,
   cards,
   log,
   studyLog,
   states,
-  limits,
   previewAt,
   now,
   retention,
@@ -170,7 +167,8 @@ export function StudySession({
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
   const [session, setSession] = useState<ReviewEvent[]>([]);
   const [started, setStarted] = useState(() => Date.now());
-  const [cardStarted, setCardStarted] = useState(() => Date.now());
+  // Bumped on every rating, undo and restart so the same card shown again is a new presentation.
+  const [presentation, setPresentation] = useState(0);
   const [saving, setSaving] = useState(false);
   const [swipeHint, setSwipeHint] = useState<SwipeHint>(null);
 
@@ -216,20 +214,44 @@ export function StudySession({
   const [offerDismissed, setOfferDismissed] = useState(() => readOfferDismissed());
   const catchupHref = globalStudy ? '#/catchup/global/all' : `#/catchup/${subjectId}/${lectureId || 'all'}`;
   const showCatchupOffer = !offerDismissed && (behindRef.current ?? 0) > CATCHUP_BACKLOG;
-  const outcome = sessionOutcome(studying, cards.length, session.length);
+  // When the queue is empty: the next card in scope, if any. A learning card due later today means
+  // waiting (calm countdown), never "Session complete".
+  const nextAvailable = useMemo(
+    () =>
+      studying && !card
+        ? nextAvailableAt(
+            catalog.filter(
+              (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
+            ),
+            studyLog,
+            new Date(now),
+          )
+        : null,
+    [studying, card, catalog, globalStudy, subjectId, lectureId, studyLog, now],
+  );
+  const learningPendingToday = nextAvailable !== null && studyDay(nextAvailable) === studyDay(new Date(now));
+  const outcome = sessionOutcome(studying, cards.length, session.length, learningPendingToday);
   const sessionComplete = outcome === 'complete';
   const caughtUp = outcome === 'caught-up';
+  const waiting = outcome === 'waiting';
 
+  useEffect(() => {
+    onCompleteChange(sessionComplete);
+  }, [sessionComplete]);
+
+  // One frozen timestamp per card presentation drives both the previews and the saved review.
+  const timer = useAnswerTimer(`${card?.cardId ?? ''}#${presentation}`);
+  const presentedAt = timer.current!.timer.presentedAt;
   const cardState = card ? states.get(card.cardId) : undefined;
   const ratingIntervals = useMemo(() => {
     if (!card) return null;
     return {
-      again: intervalLabel(schedule(cardState, 'again', previewAt, retention), previewAt),
-      hard: intervalLabel(schedule(cardState, 'hard', previewAt, retention), previewAt),
-      good: intervalLabel(schedule(cardState, 'good', previewAt, retention), previewAt),
-      easy: intervalLabel(schedule(cardState, 'easy', previewAt, retention), previewAt),
+      again: intervalLabel(schedule(cardState, 'again', presentedAt, retention), presentedAt),
+      hard: intervalLabel(schedule(cardState, 'hard', presentedAt, retention), presentedAt),
+      good: intervalLabel(schedule(cardState, 'good', presentedAt, retention), presentedAt),
+      easy: intervalLabel(schedule(cardState, 'easy', presentedAt, retention), presentedAt),
     };
-  }, [card?.cardId, cardState, previewAt, retention]);
+  }, [card?.cardId, cardState, presentedAt, retention]);
 
   // Warm KaTeX fonts once on session mount and pre-render the current card's back + next card's front
   // during idle so the first math card and rating→next never stall on font decoding or KaTeX parsing.
@@ -296,33 +318,23 @@ export function StudySession({
     );
   }, [card?.cardId, effectiveMotion]);
 
-  const nextAvailable = useMemo(
-    () =>
-      caughtUp
-        ? nextAvailableAt(
-            catalog.filter(
-              (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
-            ),
-            studyLog,
-            new Date(now),
-          )
-        : null,
-    [caughtUp, catalog, globalStudy, subjectId, lectureId, studyLog, now],
-  );
-
   const revealCard = () => {
     if (!studying || !card || revealed) return;
+    // The front face goes aria-hidden; don't leave focus (and Space/Enter) on its Show answer button.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('.card-face-front')) active.blur();
     setRevealedCardId(card.cardId);
   };
 
   const rate = async (rating: Rating) => {
     if (!subject || !card || !revealed || pendingWrite.current || !hasStorage) return;
+    const { presentedAt: at } = timer.current!.timer;
     const event = ratingEvent(
       card,
       rating,
       log,
-      new Date(),
-      Date.now() - cardStarted,
+      at,
+      timer.current!.timer.durationMs(),
       retention,
       crypto.randomUUID(),
     );
@@ -330,9 +342,8 @@ export function StudySession({
     const slowTimer = window.setTimeout(() => {
       if (pendingWrite.current) setSaving(true);
     }, 120);
-    let nextLog: ReviewEvent[];
     try {
-      nextLog = await onAppendEvent(event);
+      await onAppendEvent(event);
     } catch {
       window.clearTimeout(slowTimer);
       onStorageError('Could not save your rating. Please try again.');
@@ -346,23 +357,7 @@ export function StudySession({
     setSession((events) => [...events, event]);
     setRevealedCardId(null);
     setSwipeHint(null);
-
-    const isLastCard =
-      cards.length <= 1 &&
-      queue(
-        catalog.filter(
-          (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
-        ),
-        nextLog.filter((e) => visibleIds.has(e.cardId)),
-        new Date(),
-        limits,
-      ).length === 0;
-
-    if (isLastCard) {
-      onCompleteChange(true);
-    }
-
-    setCardStarted(Date.now());
+    setPresentation((n) => n + 1);
     if (window.scrollY > 0) {
       window.scrollTo(0, 0);
     }
@@ -372,9 +367,8 @@ export function StudySession({
     setRevealedCardId(null);
     setSession([]);
     setStarted(Date.now());
-    setCardStarted(Date.now());
+    setPresentation((n) => n + 1);
     setSwipeHint(null);
-    onCompleteChange(false);
   };
 
   const undo = async () => {
@@ -392,7 +386,7 @@ export function StudySession({
       await onRemoveEvents([session.at(-1)!.id]);
       setSession((prev) => prev.slice(0, -1));
       setRevealedCardId(null);
-      onCompleteChange(false);
+      setPresentation((n) => n + 1);
     } catch {
       onStorageError('Could not undo. Please try again.');
     } finally {
@@ -419,9 +413,13 @@ export function StudySession({
       if (!studying || !card || e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
-      if (e.code === 'Space') {
+      // Anki: Space/Enter reveals, then rates Good. A focused control keeps its own Space/Enter.
+      if (e.code === 'Space' || e.key === ' ' || e.key === 'Enter') {
+        if (e.target instanceof HTMLElement && e.target.closest('button,a,[role="button"]')) return;
         e.preventDefault();
         if (!revealed) revealCard();
+        else void rate('good');
+        return;
       }
       const rating = (['again', 'hard', 'good', 'easy'] as Rating[])[Number(e.key) - 1];
       if (rating && revealed) {
@@ -746,7 +744,7 @@ export function StudySession({
 
             <p className="study-hint">
               {states.get(card.cardId) && isLeech(states.get(card.cardId)!) ? 'leech · ' : ''}
-              {revealed ? 'Press 1–4 to rate' : 'Press Space to show answer'}
+              {revealed ? 'Press Space for Good, or 1–4 to rate' : 'Press Space to show answer'}
             </p>
           </div>
 
@@ -776,15 +774,18 @@ export function StudySession({
     );
   }
 
-  if (caughtUp) {
+  if (caughtUp || waiting) {
+    const waitMinutes = nextAvailable ? Math.max(1, Math.ceil((+nextAvailable - now) / 60_000)) : 0;
     return (
-      <Group divider={false} ariaLabel="Study queue empty" className="caught-up">
+      <Group divider={false} ariaLabel={waiting ? 'Waiting for the next card' : 'Study queue empty'} className="caught-up">
         <Ambient variant="band" />
-        <h1 className="page-title">All caught up</h1>
+        <h1 className="page-title">{waiting ? `Next card in ${waitMinutes} min` : 'All caught up'}</h1>
         <p className="caught-up-sub">
-          {nextAvailable
-            ? `Next available ${nextAvailable.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
-            : 'There are no cards waiting in this lesson.'}
+          {waiting && nextAvailable
+            ? `A card you’re learning comes back at ${nextAvailable.toLocaleTimeString([], { timeStyle: 'short' })}. It will appear here.`
+            : nextAvailable
+              ? `Next available ${nextAvailable.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
+              : 'There are no cards waiting in this lesson.'}
         </p>
         <div className="caught-up-actions">
           {subject && (

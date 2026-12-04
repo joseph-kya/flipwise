@@ -66,7 +66,18 @@ export function studyDay(at: Date): string {
 export function isDueState(s: Card | undefined, at: Date): boolean {
   return !!s && (s.state === State.Review ? studyDay(s.due) <= studyDay(at) : s.due <= at);
 }
-export interface QueueCard { cardId: string; subjectId: string; lessonId: string; queuePosition: number; dailyNew?: number }
+/** `guid` is the note id: cards sharing it are siblings (e.g. an Anki note's forward and reverse cards). */
+export interface QueueCard { cardId: string; subjectId: string; lessonId: string; queuePosition: number; dailyNew?: number; guid?: string }
+/** Anki's learn-ahead limit: when nothing else is left, learning cards due this soon are shown now. */
+export const LEARN_AHEAD_MS = 20 * 60_000;
+const isLearning = (s: Card) => s.state === State.Learning || s.state === State.Relearning;
+/** The start of the next study day (the next 4 AM rollover) after `at`. */
+export function nextRollover(at: Date): Date {
+  const next = new Date(at);
+  if (next.getHours() >= STUDY_CONFIG.rolloverHour) next.setDate(next.getDate() + 1);
+  next.setHours(STUDY_CONFIG.rolloverHour, 0, 0, 0);
+  return next;
+}
 /** Effective daily limits by level; absent/null = no limit at that level (see docs/study-pace.md). */
 export interface QueueLimits {
   globalNew: number;
@@ -96,12 +107,13 @@ export function retrievability(card: Card, at: Date, w: readonly number[] = engi
 function usageToday(events: readonly ReviewEvent[], at: Date) {
   const today = studyDay(at);
   const states = new Map<string, Card>(), seen = new Set<string>();
-  const usage = { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>() };
+  const usage = { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>(), answered: new Set<string>() };
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const e of chronologicalEvents(events)) {
     const prev = states.get(e.cardId);
     const atDate = new Date(e.at);
     if (studyDay(atDate) === today) {
+      usage.answered.add(e.cardId);
       if (!seen.has(e.cardId)) { usage.newTotal++; bump(usage.newBy, e.subjectId); bump(usage.newBy, `${e.subjectId}/${e.lessonId}`); }
       else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
     }
@@ -115,13 +127,19 @@ export function queue<T extends QueueCard>(cards: readonly T[], events: readonly
   const { states, usage } = usageToday(events, at);
   const room = (cap: number | null | undefined, used: number) => cap === null || cap === undefined || used < cap;
 
+  // Sibling burying: once one card of a note is answered today, its new and review siblings wait
+  // for the next study day. Derived from today's log, so undo unburies and replay stays pure.
+  const answeredNotes = new Map<string, Set<string>>();
+  for (const c of cards) if (c.guid && usage.answered.has(c.cardId)) answeredNotes.set(c.guid, (answeredNotes.get(c.guid) ?? new Set()).add(c.cardId));
+  const buried = (c: T) => !!c.guid && [...(answeredNotes.get(c.guid) ?? [])].some(id => id !== c.cardId);
+
   // Due cards: learning/relearning are never capped; review-state cards respect review caps,
   // admitting the lowest-retrievability (most at risk) first.
   const dueCards = cards.filter(c => isDueState(states.get(c.cardId), at));
   const learning = dueCards.filter(c => states.get(c.cardId)!.state !== State.Review);
   const reviewsUsed = { total: usage.reviewTotal, by: new Map(usage.reviewBy) };
   const w = engine().parameters.w;
-  const candidates = dueCards.filter(c => states.get(c.cardId)!.state === State.Review)
+  const candidates = dueCards.filter(c => states.get(c.cardId)!.state === State.Review && !buried(c))
     .map(c => ({ c, r: retrievability(states.get(c.cardId)!, at, w) }))
     .sort((a, b) => a.r - b.r || a.c.cardId.localeCompare(b.c.cardId));
   const reviews: T[] = [];
@@ -143,7 +161,7 @@ export function queue<T extends QueueCard>(cards: readonly T[], events: readonly
   // New cards: queue position order; admitted while lecture, course and global all have room.
   let total = usage.newTotal;
   const used = new Map(usage.newBy);
-  const fresh = [...cards].filter(c=>!states.has(c.cardId)).sort((a,b)=>a.queuePosition-b.queuePosition || a.cardId.localeCompare(b.cardId)).filter(c=>{
+  const fresh = [...cards].filter(c=>!states.has(c.cardId) && !buried(c)).sort((a,b)=>a.queuePosition-b.queuePosition || a.cardId.localeCompare(b.cardId)).filter(c=>{
     const lessonKey = `${c.subjectId}/${c.lessonId}`;
     const cap = limits.course(c.subjectId)?.newPerDay ?? c.dailyNew ?? STUDY_CONFIG.courseNew[c.subjectId as keyof typeof STUDY_CONFIG.courseNew] ?? STUDY_CONFIG.defaultNew;
     const lectureCap = limits.lecture(c.subjectId, c.lessonId)?.newPerDay;
@@ -151,11 +169,18 @@ export function queue<T extends QueueCard>(cards: readonly T[], events: readonly
     total++; used.set(c.subjectId, (used.get(c.subjectId) ?? 0) + 1); used.set(lessonKey, (used.get(lessonKey) ?? 0) + 1);
     return true;
   });
-  return [...due,...fresh];
+  if (due.length || fresh.length) return [...due,...fresh];
+  // Nothing else left: learning cards due within the learn-ahead limit come up now (Anki behaviour).
+  const limit = +at + LEARN_AHEAD_MS;
+  return cards.filter(c => { const s = states.get(c.cardId); return !!s && isLearning(s) && +s.due <= limit; })
+    .sort((a,b) => +states.get(a.cardId)!.due - +states.get(b.cardId)!.due || a.cardId.localeCompare(b.cardId));
 }
+const oneDecimal = (n: number) => n.toFixed(1).replace(/\.0$/, '');
+/** Anki-style: m, h, d under a month, then mo (30 d) and y (365 d) with one decimal. */
 export function intervalLabel(card: Card, at: Date): string {
-  const minutes=Math.max(0,(+card.due- +at)/60000);
-  return minutes<1 ? '<1m' : minutes<60 ? `${Math.round(minutes)}m` : minutes<1440 ? `${Math.round(minutes/60)}h` : `${Math.round(minutes/1440)}d`;
+  const minutes=Math.max(0,(+card.due- +at)/60000), days=minutes/1440;
+  return minutes<1 ? '<1m' : minutes<60 ? `${Math.round(minutes)}m` : minutes<1440 ? `${Math.round(minutes/60)}h`
+    : days<30 ? `${Math.round(days)}d` : days<365 ? `${oneDecimal(days/30)}mo` : `${oneDecimal(days/365)}y`;
 }
 export const isLeech = (card: Card) => card.lapses >= 8;
 
@@ -182,17 +207,21 @@ export function queueCounts(cards: readonly QueueCard[], events: readonly Review
   for (const card of cards) { const state=states.get(card.cardId); if (!state) counts.new++; else if(state.state===State.Review) counts.review++; else counts.learning++; }
   return counts;
 }
-/** An empty queue is only a completed session after at least one saved rating. */
-export function sessionOutcome(studying: boolean, available: number, ratings: number) {
-  return !studying ? 'idle' : available > 0 ? 'studying' : ratings > 0 ? 'complete' : 'caught-up';
+/**
+ * An empty queue is only a completed session after at least one saved rating, and only when
+ * nothing remains today: learning cards still pending later today mean waiting, not done.
+ */
+export function sessionOutcome(studying: boolean, available: number, ratings: number, learningPendingToday = false) {
+  return !studying ? 'idle' : available > 0 ? 'studying' : learningPendingToday ? 'waiting' : ratings > 0 ? 'complete' : 'caught-up';
 }
 export function nextAvailableAt(cards: readonly QueueCard[], events: readonly ReviewEvent[], at: Date): Date | null {
   const states = replay(events);
   const candidates = cards.map(c => {
     const state = states.get(c.cardId);
-    if (!state) { const next = new Date(at); next.setDate(next.getDate()+1); next.setHours(STUDY_CONFIG.rolloverHour,0,0,0); return next; }
+    // New cards (and reviews already due but held back by caps or burying) come at the next rollover.
+    if (!state) return nextRollover(at);
     const due = new Date(state.due);
-    if (state.state === State.Review) { if (due.getHours()<STUDY_CONFIG.rolloverHour) due.setDate(due.getDate()-1); due.setHours(STUDY_CONFIG.rolloverHour,0,0,0); }
+    if (state.state === State.Review) { if (due.getHours()<STUDY_CONFIG.rolloverHour) due.setDate(due.getDate()-1); due.setHours(STUDY_CONFIG.rolloverHour,0,0,0); if (due <= at) return nextRollover(at); }
     return due;
   }).filter(date => date > at).sort((a,b)=>+a- +b);
   return candidates[0] ?? null;

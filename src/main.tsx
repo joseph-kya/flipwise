@@ -1230,12 +1230,10 @@ export function App() {
               lectureId={resolvedLectureId}
               subjects={subjects}
               catalog={catalog}
-              visibleIds={visibleIds}
               cards={cards}
               log={log}
               studyLog={studyLog}
               states={states}
-              limits={limits}
               previewAt={previewAt}
               now={now}
               retention={settings.retention}
