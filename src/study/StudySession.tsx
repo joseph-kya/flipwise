@@ -352,6 +352,7 @@ export function StudySession({
       timer.current!.timer.durationMs(),
       retention,
       crypto.randomUUID(),
+      states,
     );
     pendingWrite.current = true;
     const slowTimer = window.setTimeout(() => {
@@ -585,10 +586,14 @@ export function StudySession({
     [cards, scopeCards, states, previewAt],
   );
   const remaining = counts.new + counts.learning + counts.review;
-  const stats = sessionStats(
-    log.filter((e) => session.some((review) => review.id === e.id)),
-    session.length + remaining,
-  );
+  const stats = useMemo(() => {
+    if (session.length === 0) return sessionStats([], remaining);
+    const sessionIds = new Set(session.map((review) => review.id));
+    return sessionStats(
+      log.filter((e) => sessionIds.has(e.id)),
+      session.length + remaining,
+    );
+  }, [log, session, remaining]);
   const canUndo =
     session.length > 0 &&
     hasStorage &&

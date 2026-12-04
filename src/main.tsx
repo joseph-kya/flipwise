@@ -1,14 +1,11 @@
-import { ChatPage } from './ai/ChatPage';
 import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
-import { PowerUpPage } from './ai/PowerUpPage';
 import { openRouterReturnHash } from './ai/connect';
 import { useGame } from './game/store';
 import { applyModeChoice, currentChoice } from './game/ui/applyChoice';
 
 /** The warm, orange-leaning palette game mode switches gradients to. */
 const GAME_PALETTE = 'ember';
-import { PracticePage } from './quiz/PracticePage';
 import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -114,6 +111,9 @@ const loadAiImportFlow = () => import('./ai-import/AiImportFlow');
 const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
 const loadGameHome = () => import('./game/ui/GameHome');
 const loadModePicker = () => import('./game/ui/ModePicker');
+const loadChatPage = () => import('./ai/ChatPage');
+const loadPracticePage = () => import('./quiz/PracticePage');
+const loadPowerUpPage = () => import('./ai/PowerUpPage');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function preloadableLazy<T extends ComponentType<any>>(
@@ -159,6 +159,9 @@ const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ def
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 const GameHome = preloadableLazy(() => loadGameHome().then((m) => ({ default: m.GameHome })));
 const ModePicker = preloadableLazy(() => loadModePicker().then((m) => ({ default: m.ModePicker })));
+const ChatPage = preloadableLazy(() => loadChatPage().then((m) => ({ default: m.ChatPage })));
+const PracticePage = preloadableLazy(() => loadPracticePage().then((m) => ({ default: m.PracticePage })));
+const PowerUpPage = preloadableLazy(() => loadPowerUpPage().then((m) => ({ default: m.PowerUpPage })));
 
 const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
 const todayDateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
@@ -483,7 +486,9 @@ export function App() {
   };
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') setNow(Date.now());
+    }, 15_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -685,18 +690,14 @@ export function App() {
   const unseenBySubject = useMemo(() => {
     const map = new Map<string, number>();
     if (inOnboardingFlow) return map;
-    for (const s of subjects) {
-      let unseen = 0;
-      for (const l of s.lectures) {
-        for (const c of l.cards) {
-          const st = states.get(stableCardId(s.id, l.id, c));
-          if (!st || st.state === State.New) unseen++;
-        }
-      }
-      map.set(s.id, unseen);
+    for (const s of subjects) map.set(s.id, 0);
+    for (let i = 0; i < catalog.length; i++) {
+      const c = catalog[i];
+      const st = states.get(c.cardId);
+      if (!st || st.state === State.New) map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
     }
     return map;
-  }, [inOnboardingFlow, subjects, states]);
+  }, [inOnboardingFlow, subjects, catalog, states]);
   const limits = useMemo(
     () => queueLimits(subjects, settings, unseenBySubject, previewAt),
     [subjects, settings, unseenBySubject, previewAt],
@@ -777,7 +778,10 @@ export function App() {
   );
 
   const todayKey = toStudyDateKey(new Date(now));
-  const needsStreak = (isStudyRoute || parts[0] === '') && !inOnboardingFlow;
+  // Streak is only rendered on Home and the Session Complete screen — skip full daily aggregation on every active study rating.
+  const needsStreak =
+    (parts[0] === '' || (isStudyRoute && (cards.length === 0 || completedStudyKey === studySessionKey))) &&
+    !inOnboardingFlow;
   const dailyAggregate = useMemo(
     () => (needsStreak ? aggregateByDay(log) : new Map()),
     [needsStreak, log],
@@ -1252,10 +1256,12 @@ export function App() {
                   })()
                 : parsed;
             return (
-              <ChatPage key={hash} subjects={subjects} scope={normalizedScope} onDraft={draft => {
-                setChatDraft(draft);
-                openAiSheet();
-              }} />
+              <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
+                <ChatPage key={hash} subjects={subjects} scope={normalizedScope} onDraft={draft => {
+                  setChatDraft(draft);
+                  openAiSheet();
+                }} />
+              </Suspense>
             );
           })()
         ) : parts[0] === 'practice' ? (
@@ -1270,7 +1276,9 @@ export function App() {
             const practiceLectureId =
               practiceLecture?.id ?? (parts[3] ? safeDecodeParam(parts[3]) : undefined);
             return (
-              <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+              <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
+                <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+              </Suspense>
             );
           })()
         ) : isStudyRoute ? (
@@ -1361,6 +1369,8 @@ export function App() {
             <InsightsRoute
               chartId={route.params[1]}
               log={log}
+              studyLog={studyLog}
+              catalog={catalog}
               subjects={subjects}
               retention={settings.retention}
               range={insightsRange}
@@ -1421,7 +1431,9 @@ export function App() {
             </Suspense>
           </div>
         ) : route.screen === 'settings' && route.params[0] === 'ai' ? (
-          <PowerUpPage subjects={subjects} />
+          <Suspense fallback={<div className="section-stack"><PageHeader backHref="#/settings" backLabel="Settings" title="AI" /></div>}>
+            <PowerUpPage subjects={subjects} />
+          </Suspense>
         ) : route.screen === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
             <SettingsScreen

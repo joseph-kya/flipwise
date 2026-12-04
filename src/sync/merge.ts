@@ -411,13 +411,42 @@ export const legacyReviewId = (e: Pick<ReviewEvent, 'cardId' | 'at' | 'rating'>)
 
 /** Dedupe by id, sort by (at, id), recompute isNew = first live review of the card. */
 export function canonicalLog(events: readonly ReviewEvent[]): ReviewEvent[] {
+  const n = events.length;
+  if (n === 0) return [];
+  // O(n) fast-path when IDs are unique and timestamps are already in (at, id) order
+  // (the common case for local review appends), avoiding O(n log n) Date.parse calls.
+  const seenIds = new Set<string>();
+  const seenCards = new Set<string>();
+  let prevMs = -Infinity;
+  let prevId = '';
+  let fast = true;
+  const out: ReviewEvent[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const e = events[i];
+    if (seenIds.has(e.id)) {
+      fast = false;
+      break;
+    }
+    const ms = Date.parse(e.at);
+    if (!Number.isFinite(ms) || ms < prevMs || (ms === prevMs && e.id < prevId)) {
+      fast = false;
+      break;
+    }
+    seenIds.add(e.id);
+    prevMs = ms;
+    prevId = e.id;
+    const isNew = !seenCards.has(e.cardId);
+    seenCards.add(e.cardId);
+    out[i] = e.isNew === isNew ? e : { ...e, isNew };
+  }
+  if (fast) return out;
+
   const byId = new Map<string, ReviewEvent>();
   for (const e of events) if (!byId.has(e.id)) byId.set(e.id, e);
-  const sorted = [...byId.values()].sort(
-    (a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+  const keyed = [...byId.values()].map((e) => ({ e, ms: Date.parse(e.at) }));
+  keyed.sort((a, b) => a.ms - b.ms || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0));
   const seen = new Set<string>();
-  return sorted.map((e) => {
+  return keyed.map(({ e }) => {
     const isNew = !seen.has(e.cardId);
     seen.add(e.cardId);
     return e.isNew === isNew ? e : { ...e, isNew };

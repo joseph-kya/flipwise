@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -20,8 +21,8 @@ import type { HeatmapCell, HistogramBin, StackedBucket } from './aggregate';
 function useContainerWidth(ref: RefObject<HTMLDivElement | null>, fallback: number): number {
   const [width, setWidth] = useState(() => {
     if (typeof window === 'undefined') return fallback;
-    // Phone single-column card inner width ≈ viewport - 64px; avoids layout thrash on mount.
-    return window.innerWidth < 768 ? Math.max(160, Math.round(window.innerWidth - 64)) : fallback;
+    // Phone single-column card inner width = viewport - 32px page-pad - 32px card-pad - 2px border; avoids ResizeObserver re-renders on mount.
+    return window.innerWidth < 768 ? Math.max(160, Math.round(window.innerWidth - 66)) : fallback;
   });
 
   useEffect(() => {
@@ -730,15 +731,35 @@ export function YearHeatmap({
   const viewWidth = leftPad + weeks * pitch;
   const viewHeight = topPad + 7 * pitch + 2;
 
-  // Group cells by week so we keep animated elements <= 52 columns (well under 60)
-  const cellLookup = new Map<string, HeatmapCell>();
-  for (const c of cells) {
-    cellLookup.set(`${c.weekIndex}:${c.dayOfWeek}`, c);
-  }
+  const cellLookup = useMemo(() => {
+    if (!interactive) return null;
+    const map = new Map<string, HeatmapCell>();
+    for (const c of cells) {
+      map.set(`${c.weekIndex}:${c.dayOfWeek}`, c);
+    }
+    return map;
+  }, [cells, interactive]);
+
+  // Collapse ~365 rounded-rect cells into 5 <path> layers (one per intensity level) — pixel-identical
+  // to <rect width="11" height="11" rx="2.5"> while cutting SVG DOM nodes by ~70x on mount.
+  const levelPaths = useMemo(() => {
+    const r = 2.5;
+    const s = cellSize - 2 * r;
+    const parts: string[][] = [[], [], [], [], []];
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i];
+      const x = leftPad + c.weekIndex * pitch;
+      const y = topPad + c.dayOfWeek * pitch;
+      parts[c.level].push(
+        `M${x + r},${y}h${s}a${r},${r} 0 0 1 ${r},${r}v${s}a${r},${r} 0 0 1 -${r},${r}h-${s}a${r},${r} 0 0 1 -${r},-${r}v-${s}a${r},${r} 0 0 1 ${r},-${r}z`,
+      );
+    }
+    return parts.map((p) => p.join(''));
+  }, [cells, leftPad, topPad, pitch]);
 
   const pickCell = (clientX: number, clientY: number): HeatmapCell | null => {
     const svg = svgRef.current;
-    if (!svg) return null;
+    if (!svg || !cellLookup) return null;
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const xSvg = ((clientX - rect.left) / rect.width) * viewWidth - leftPad;
@@ -879,26 +900,23 @@ export function YearHeatmap({
             </>
           )}
 
-          {/* Cells grouped as one softly fading layer so GPU stays idle */}
+          {/* Cells grouped into 5 per-level paths inside one softly fading layer so GPU stays idle */}
           <g className={motion !== 'off' ? 'chart-fade-anim' : undefined}>
-            {cells.map((c) => {
-              const x = leftPad + c.weekIndex * pitch;
-              const y = topPad + c.dayOfWeek * pitch;
-              const isSelected = activeCell?.dateKey === c.dateKey;
-              return (
-                <rect
-                  key={c.dateKey}
-                  x={x}
-                  y={y}
-                  width={cellSize}
-                  height={cellSize}
-                  rx={2.5}
-                  fill={levelFill(c.level)}
-                  stroke={isSelected ? 'var(--label)' : 'none'}
-                  strokeWidth={isSelected ? 1.5 : 0}
-                />
-              );
-            })}
+            {levelPaths.map((d, lvl) =>
+              d ? <path key={lvl} d={d} fill={levelFill(lvl as HeatmapCell['level'])} /> : null,
+            )}
+            {activeCell && (
+              <rect
+                x={leftPad + activeCell.weekIndex * pitch}
+                y={topPad + activeCell.dayOfWeek * pitch}
+                width={cellSize}
+                height={cellSize}
+                rx={2.5}
+                fill="none"
+                stroke="var(--label)"
+                strokeWidth={1.5}
+              />
+            )}
           </g>
         </svg>
       </div>

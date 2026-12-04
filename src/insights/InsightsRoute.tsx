@@ -3,13 +3,15 @@ import type { Subject } from '../demoSubjects';
 import type { ReviewEvent } from '../reviewLog';
 import type { EffectiveMotion } from '../settings';
 import { Button, PageHeader } from '../ui';
-import { buildDefaultCatalog, computeInsights, type RangeKey, type SubjectFilter } from './aggregate';
+import { buildDefaultCatalog, computeInsights, type CatalogItem, type RangeKey, type SubjectFilter } from './aggregate';
 import { InsightDetailPage, isValidChartId } from './InsightDetailPage';
 import { InsightsView } from './InsightsView';
 
 export function InsightsRoute({
   chartId,
   log,
+  studyLog,
+  catalog,
   subjects,
   retention,
   range,
@@ -20,6 +22,8 @@ export function InsightsRoute({
 }: {
   chartId?: string;
   log: readonly ReviewEvent[];
+  studyLog?: readonly ReviewEvent[];
+  catalog?: readonly CatalogItem[];
   subjects: Subject[];
   retention: number;
   range: RangeKey;
@@ -28,12 +32,16 @@ export function InsightsRoute({
   onRangeChange: (next: RangeKey) => void;
   onSubjectChange: (next: SubjectFilter) => void;
 }) {
-  const insightsCatalog = useMemo(() => buildDefaultCatalog(subjects), [subjects]);
-  const catalogIds = useMemo(() => new Set(insightsCatalog.map((c) => c.cardId)), [insightsCatalog]);
+  const insightsCatalog = useMemo(() => catalog ?? buildDefaultCatalog(subjects), [catalog, subjects]);
+  const filteredLog = useMemo(() => {
+    if (studyLog) return studyLog;
+    const catalogIds = new Set(insightsCatalog.map((c) => c.cardId));
+    return log.filter((e) => catalogIds.has(e.cardId));
+  }, [studyLog, log, insightsCatalog]);
   const insightsData = useMemo(
     () =>
       computeInsights(
-        log.filter((e) => catalogIds.has(e.cardId)),
+        filteredLog,
         insightsCatalog,
         {
           range,
@@ -42,7 +50,7 @@ export function InsightsRoute({
         },
         subjects,
       ),
-    [log, catalogIds, insightsCatalog, range, subjectId, retention, subjects],
+    [filteredLog, insightsCatalog, range, subjectId, retention, subjects],
   );
 
   if (!chartId) {

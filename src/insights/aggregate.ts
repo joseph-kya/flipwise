@@ -7,6 +7,7 @@ import { isLeech, schedule, studyDay } from '../scheduler';
 import { formatSubjectDisplay } from '../ui';
 import {
   aggregateByDay,
+  formatDateKey,
   parseDateKey,
   shiftDateKey,
   streak,
@@ -220,18 +221,15 @@ export const RANGE_DAYS: Record<RangeKey, number> = {
   '1y': 365,
 };
 
-const shortDayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const shortMonthFmt = new Intl.DateTimeFormat('en-GB', { month: 'short' });
+const SHORT_MONTHS = Array.from({ length: 12 }, (_, m) =>
+  shortMonthFmt.format(new Date(2026, m, 1, 12, 0, 0)),
+);
 const localHourFmtCache = new Map<string, Intl.DateTimeFormat>();
 
 function shortDayLabel(dateKey: string): string {
-  const { year, monthIndex, day } = parseDateKey(dateKey);
-  return shortDayFmt.format(new Date(year, monthIndex, day, 12, 0, 0));
-}
-
-function shortMonthLabel(dateKey: string): string {
-  const { year, monthIndex } = parseDateKey(dateKey);
-  return shortMonthFmt.format(new Date(year, monthIndex, 1, 12, 0, 0));
+  const { monthIndex, day } = parseDateKey(dateKey);
+  return `${day} ${SHORT_MONTHS[monthIndex]}`;
 }
 
 function median(values: number[]): number {
@@ -273,16 +271,152 @@ interface ReplayEntry {
   stateBefore: State;
 }
 
+interface ReplaySnapshot {
+  id: string;
+  cardId: string;
+  subjectId: string;
+  lessonId: string;
+  rating: Rating;
+  at: string;
+  durationMs: number;
+  retention: number | undefined;
+  fuzz: boolean | undefined;
+}
+
+interface ReplayHistoryCache {
+  timeZone: string | undefined;
+  snapshots: ReplaySnapshot[];
+  states: Map<string, Card>;
+  entries: ReplayEntry[];
+}
+
+const replayCacheSlots: ReplayHistoryCache[] = [];
+const MAX_REPLAY_CACHE_SLOTS = 2;
+
+function toSnapshot(e: ReviewEvent): ReplaySnapshot {
+  return {
+    id: e.id,
+    cardId: e.cardId,
+    subjectId: e.subjectId,
+    lessonId: e.lessonId,
+    rating: e.rating,
+    at: e.at,
+    durationMs: e.durationMs,
+    retention: e.retention,
+    fuzz: e.fuzz,
+  };
+}
+
+function prefixMatches(events: readonly ReviewEvent[], snapshots: readonly ReplaySnapshot[]): boolean {
+  const m = snapshots.length;
+  if (events.length < m) return false;
+  for (let i = 0; i < m; i++) {
+    const e = events[i];
+    const s = snapshots[i];
+    if (
+      e.id !== s.id ||
+      e.cardId !== s.cardId ||
+      e.rating !== s.rating ||
+      e.at !== s.at ||
+      e.retention !== s.retention ||
+      e.fuzz !== s.fuzz ||
+      e.subjectId !== s.subjectId ||
+      e.lessonId !== s.lessonId ||
+      e.durationMs !== s.durationMs
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function replayHistory(
   events: readonly ReviewEvent[],
   timeZone?: string,
 ): { states: Map<string, Card>; entries: ReplayEntry[] } {
-  const ordered = [...events]
-    .map((event, idx) => ({ event, ms: Date.parse(event.at), idx }))
-    .filter((item) => Number.isFinite(item.ms))
-    .sort((a, b) => a.ms - b.ms || a.idx - b.idx);
+  const n = events.length;
+  let prevMs = -Infinity;
+  let sorted = true;
+  const timestamps = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const ms = Date.parse(events[i].at);
+    timestamps[i] = ms;
+    if (!Number.isFinite(ms) || ms < prevMs) {
+      sorted = false;
+      break;
+    }
+    prevMs = ms;
+  }
+
+  if (sorted) {
+    let bestSlotIdx = -1;
+    let bestLen = -1;
+    for (let s = 0; s < replayCacheSlots.length; s++) {
+      const slot = replayCacheSlots[s];
+      if (slot.timeZone === timeZone && slot.snapshots.length > bestLen && prefixMatches(events, slot.snapshots)) {
+        bestSlotIdx = s;
+        bestLen = slot.snapshots.length;
+      }
+    }
+
+    if (bestSlotIdx >= 0) {
+      const slot = replayCacheSlots[bestSlotIdx];
+      if (bestLen === n) {
+        return { states: slot.states, entries: slot.entries };
+      }
+      const states = new Map(slot.states);
+      const entries = slot.entries.slice();
+      const snapshots = slot.snapshots.slice();
+      for (let i = bestLen; i < n; i++) {
+        const event = events[i];
+        const at = new Date(timestamps[i]);
+        const prev = states.get(event.cardId);
+        const stateBefore = prev ? prev.state : State.New;
+        const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);
+        states.set(event.cardId, next);
+        entries.push({
+          event,
+          dateKey: toStudyDateKey(at, timeZone),
+          stateBefore,
+        });
+        snapshots.push(toSnapshot(event));
+      }
+      replayCacheSlots[bestSlotIdx] = { timeZone, snapshots, states, entries };
+      return { states, entries };
+    }
+
+    const states = new Map<string, Card>();
+    const entries: ReplayEntry[] = [];
+    const snapshots: ReplaySnapshot[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const event = events[i];
+      const at = new Date(timestamps[i]);
+      const prev = states.get(event.cardId);
+      const stateBefore = prev ? prev.state : State.New;
+      const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);
+      states.set(event.cardId, next);
+      entries.push({
+        event,
+        dateKey: toStudyDateKey(at, timeZone),
+        stateBefore,
+      });
+      snapshots[i] = toSnapshot(event);
+    }
+    if (n > 0) {
+      if (replayCacheSlots.length >= MAX_REPLAY_CACHE_SLOTS) replayCacheSlots.shift();
+      replayCacheSlots.push({ timeZone, snapshots, states, entries });
+    }
+    return { states, entries };
+  }
+
   const states = new Map<string, Card>();
   const entries: ReplayEntry[] = [];
+  const ordered: Array<{ event: ReviewEvent; ms: number; idx: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const ms = Date.parse(events[i].at);
+    if (Number.isFinite(ms)) ordered.push({ event: events[i], ms, idx: i });
+  }
+  ordered.sort((a, b) => a.ms - b.ms || a.idx - b.idx);
 
   for (const { event, ms } of ordered) {
     const at = new Date(ms);
@@ -335,6 +469,20 @@ export function buildDefaultCatalog(subjects: Subject[] = demoSubjects): Catalog
   );
 }
 
+interface InsightsCacheEntry {
+  allEvents: readonly ReviewEvent[];
+  catalog: readonly CatalogItem[];
+  subjects: readonly Subject[];
+  range: RangeKey;
+  subjectId: SubjectFilter;
+  targetRetention: number;
+  todayKey: string;
+  timeZone: string | undefined;
+  result: InsightsData;
+}
+const insightsCache: InsightsCacheEntry[] = [];
+const MAX_INSIGHTS_CACHE = 4;
+
 /**
  * Pure aggregation engine powering all 12 Insights charts and detail views.
  */
@@ -342,10 +490,25 @@ export function computeInsights(
   allEvents: readonly ReviewEvent[],
   catalog: readonly CatalogItem[],
   filter: InsightsFilter,
-  subjects: Subject[] = demoSubjects,
+  subjects: readonly Subject[] = demoSubjects,
 ): InsightsData {
   const today = filter.today ?? new Date();
   const todayKey = toStudyDateKey(today, filter.timeZone);
+  for (let i = 0; i < insightsCache.length; i++) {
+    const c = insightsCache[i];
+    if (
+      c.allEvents === allEvents &&
+      c.catalog === catalog &&
+      c.subjects === subjects &&
+      c.range === filter.range &&
+      c.subjectId === filter.subjectId &&
+      c.targetRetention === filter.targetRetention &&
+      c.todayKey === todayKey &&
+      c.timeZone === filter.timeZone
+    ) {
+      return c.result;
+    }
+  }
   const rangeDays = RANGE_DAYS[filter.range];
   const rangeStartKey = shiftDateKey(todayKey, -(rangeDays - 1));
 
@@ -372,9 +535,9 @@ export function computeInsights(
 
   // 1. Year heatmap (52 weeks ending on the Sunday of today's week, or ending today aligned to Mon..Sun)
   const { year: ty, monthIndex: tm, day: td } = parseDateKey(todayKey);
-  const todayDow = (new Date(Date.UTC(ty, tm, td)).getUTCDay() + 6) % 7; // 0=Mon..6=Sun
+  const todayUtcMs = Date.UTC(ty, tm, td);
+  const todayDow = (new Date(todayUtcMs).getUTCDay() + 6) % 7; // 0=Mon..6=Sun
   const totalHeatmapDays = 51 * 7 + (todayDow + 1);
-  const heatmapStartKey = shiftDateKey(todayKey, -(totalHeatmapDays - 1));
 
   let maxHeat = 0;
   const rawHeat: Array<{ dateKey: string; count: number; weekIndex: number; dayOfWeek: number }> = [];
@@ -383,8 +546,14 @@ export function computeInsights(
   const monthLabels: Array<{ weekIndex: number; label: string }> = [];
   let lastMonthSeen = -1;
 
+  const heatmapCursor = new Date(Date.UTC(ty, tm, td - (totalHeatmapDays - 1)));
   for (let i = 0; i < totalHeatmapDays; i++) {
-    const dateKey = shiftDateKey(heatmapStartKey, i);
+    const monthIndex = heatmapCursor.getUTCMonth();
+    const dateKey = formatDateKey(
+      heatmapCursor.getUTCFullYear(),
+      monthIndex,
+      heatmapCursor.getUTCDate(),
+    );
     const count = byDayAll.get(dateKey)?.cardsStudied ?? 0;
     const weekIndex = Math.floor(i / 7);
     const dayOfWeek = i % 7;
@@ -393,12 +562,12 @@ export function computeInsights(
       totalYearReviews += count;
       activeYearDays++;
     }
-    const { monthIndex } = parseDateKey(dateKey);
     if (dayOfWeek === 0 && monthIndex !== lastMonthSeen) {
-      monthLabels.push({ weekIndex, label: shortMonthLabel(dateKey) });
+      monthLabels.push({ weekIndex, label: SHORT_MONTHS[monthIndex] });
       lastMonthSeen = monthIndex;
     }
     rawHeat.push({ dateKey, count, weekIndex, dayOfWeek });
+    heatmapCursor.setUTCDate(heatmapCursor.getUTCDate() + 1);
   }
 
   const heatmapCells: HeatmapCell[] = rawHeat.map((c) => ({
@@ -494,10 +663,9 @@ export function computeInsights(
       forecastCounts[0]++;
     } else {
       // Compute offset from todayKey
-      const a = parseDateKey(todayKey);
       const b = parseDateKey(dueKey);
       const diffDays = Math.round(
-        (Date.UTC(b.year, b.monthIndex, b.day) - Date.UTC(a.year, a.monthIndex, a.day)) / 86400000,
+        (Date.UTC(b.year, b.monthIndex, b.day) - todayUtcMs) / 86400000,
       );
       if (diffDays >= 0 && diffDays < 30) {
         forecastCounts[diffDays]++;
@@ -771,7 +939,7 @@ export function computeInsights(
     isMedian: medianSec !== null && medianSec >= r.min && medianSec < r.max,
   }));
 
-  return {
+  const result: InsightsData = {
     todayKey,
     rangeDays,
     totalReviewsInRange,
@@ -846,6 +1014,19 @@ export function computeInsights(
       sampleCount: durationsSec.length,
     },
   };
+  if (insightsCache.length >= MAX_INSIGHTS_CACHE) insightsCache.shift();
+  insightsCache.push({
+    allEvents,
+    catalog,
+    subjects,
+    range: filter.range,
+    subjectId: filter.subjectId,
+    targetRetention: filter.targetRetention,
+    todayKey,
+    timeZone: filter.timeZone,
+    result,
+  });
+  return result;
 }
 
 export interface WeakLesson {
