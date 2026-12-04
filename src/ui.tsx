@@ -1157,6 +1157,7 @@ export function Sheet({
   band = true,
   subtitle,
   leading,
+  footer = true,
 }: {
   open: boolean;
   title: string;
@@ -1168,6 +1169,8 @@ export function Sheet({
   band?: boolean;
   subtitle?: ReactNode;
   leading?: ReactNode;
+  /** Render the default Done footer. Set false when the body already has its own primary close. */
+  footer?: boolean;
 }) {
   const [rendered, setRendered] = useState(open);
   const [exiting, setExiting] = useState(false);
@@ -1457,7 +1460,7 @@ export function Sheet({
           </div>
         </div>
         {children}
-        <Button ref={closeRef} variant="secondary" size="full" onClick={onClose}>Done</Button>
+        {footer && <Button ref={closeRef} variant="secondary" size="full" onClick={onClose}>Done</Button>}
       </section>
     </div>,
     document.body,

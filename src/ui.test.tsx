@@ -213,6 +213,20 @@ describe('shared UI controls (Switch, Select, formatSubjectDisplay)', () => {
     }
   });
 
+  it('Sheet omits its default Done footer when footer={false}', () => {
+    document.documentElement.dataset.motion = 'off';
+    render(
+      <>
+        <Sheet open title="With" onClose={() => {}}><p>A</p></Sheet>
+        <Sheet open title="Without" footer={false} onClose={() => {}}><p>B</p></Sheet>
+      </>,
+    );
+    const dialogs = Array.from(document.body.querySelectorAll('[role="dialog"]'));
+    const dones = (d: Element) => Array.from(d.querySelectorAll('button')).filter((b) => b.textContent === 'Done');
+    expect(dones(dialogs[0])).toHaveLength(1);
+    expect(dones(dialogs[1])).toHaveLength(0);
+  });
+
   it('Sheet drag-to-dismiss dismisses past 30% height and cancels cleanly on pointercancel without React state per move', () => {
     const prevWidth = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });

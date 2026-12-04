@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ImportedData } from '../anki/types';
 import type { ReviewEvent } from '../reviewLog';
 import { Sheet } from '../ui';
@@ -22,12 +23,15 @@ export function AiImportSheet({
   onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
   onOpenApkg?: () => void;
 }) {
+  // The done step has its own primary Done, so the sheet's default footer would be a second one.
+  const [done, setDone] = useState(false);
   return (
     <Sheet
       open={open}
       onClose={onClose}
       onExited={onExited}
       wide
+      footer={!done}
       band={false}
       title="Import with your AI"
       subtitle={initialDraft ? "Review and edit your draft card" : "Turn lecture PDFs into flashcards with ChatGPT, Claude or Gemini"}
@@ -40,6 +44,7 @@ export function AiImportSheet({
         onCommit={onCommit}
         onDone={onClose}
         doneLabel="Done"
+        onStepChange={(step) => setDone(step === 'done')}
         onOpenApkg={onOpenApkg}
       />
     </Sheet>

@@ -79,6 +79,8 @@ export interface AiImportFlowProps {
   onDone?: () => void;
   /** Label for the post-import primary button. */
   doneLabel?: string;
+  /** Reports the current step so a host (e.g. a Sheet) can drop its own close button on 'done'. */
+  onStepChange?: (step: 'compose' | 'preview' | 'done') => void;
   /** Optional callback to open the legacy coding-agent / Obsidian guide (used inside onboarding). */
   onOpenAdvanced?: () => void;
   /** Optional callback to switch to .apkg import (used inside the Subjects sheet). */
@@ -94,6 +96,7 @@ export function AiImportFlow({
   onCommit,
   onDone,
   doneLabel = 'Go to subjects',
+  onStepChange,
   onOpenAdvanced,
   onOpenApkg,
   plainHero = false,
@@ -104,6 +107,9 @@ export function AiImportFlow({
   const [applySubjectMerges, setApplySubjectMerges] = useState<boolean>(false);
   const [previewOverride, setPreviewOverride] = useState<ImportedData | null>(null);
   const [step, setStep] = useState<'compose' | 'preview' | 'done'>('compose');
+  const onStepChangeRef = useRef(onStepChange);
+  onStepChangeRef.current = onStepChange;
+  useEffect(() => onStepChangeRef.current?.(step), [step]);
   const [importedData, setImportedData] = useState<ImportedData | null>(null);
   const [savedNotes, setSavedNotes] = useState<SavedNotes | null>(null);
 

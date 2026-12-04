@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allCards, type ImportedData } from '../anki/types';
 import { AiImportFlow } from './AiImportFlow';
+import { AiImportSheet } from './AiImportSheet';
 import { AI_IMPORT_PROMPT } from './prompt';
 import { loadSources } from '../sources/store';
 
@@ -193,5 +194,44 @@ describe('AiImportFlow', () => {
     const flow = mountFlow();
     const hrefs = Array.from(flow.el.querySelectorAll('.ai-advanced-disclosure a')).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual(['#/add', '#/add/advanced']);
+  });
+});
+
+describe('AiImportSheet', () => {
+  it('keeps the sheet Done until the done step, then only the flow Done', async () => {
+    document.documentElement.dataset.motion = 'off';
+    const onClose = vi.fn();
+    const el = document.createElement('div');
+    document.body.append(el);
+    const root = createRoot(el);
+    roots.push(root);
+    act(() => {
+      root.render(
+        <AiImportSheet open existing={null} events={[]} onClose={onClose} onCommit={async () => {}} />,
+      );
+    });
+    const doneButtons = () =>
+      Array.from(document.body.querySelectorAll('button')).filter((b) => b.textContent?.trim() === 'Done');
+    expect(doneButtons()).toHaveLength(1); // compose: sheet footer is the only close
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    const ta = document.body.querySelector<HTMLTextAreaElement>('textarea.ai-paste-textarea')!;
+    act(() => {
+      setter.call(ta, readFileSync(resolve('docs/ai-import-sample.txt'), 'utf8'));
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      vi.advanceTimersByTime(250);
+    });
+    const click = (re: RegExp) =>
+      Array.from(document.body.querySelectorAll('button')).find((b) => re.test(b.textContent ?? ''))!.click();
+    act(() => click(/Preview cards/));
+    expect(doneButtons()).toHaveLength(1); // preview: still the sheet footer
+    await act(async () => click(/Confirm import/));
+
+    expect(document.body.textContent).toContain('Cards added');
+    const done = doneButtons();
+    expect(done).toHaveLength(1);
+    expect(done[0].closest('.ai-done-actions')).not.toBeNull();
+    act(() => done[0].click());
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
