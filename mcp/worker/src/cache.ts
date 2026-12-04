@@ -1,45 +1,70 @@
 /**
  * Library read cache for the Worker.
  *
- * - Per request: `listRecordsVersioned`/`fetchRecords`/`fetchReviews` hit Firestore at most once,
- *   so a batch of tool calls (or a write tool's plan step) does not re-list the whole library.
- * - Per isolate: a short-TTL entry per uid, tagged with the newest record `updateTime`
- *   (the version of what it holds). Any commit, successful or conflicting, drops both levels,
- *   so a write's re-plan after a precondition conflict always re-reads fresh data, and stale
- *   reads can never cause a lost write (commits carry `updateTime` preconditions).
+ * Firestore's free tier bills one read per document listed, so re-listing a few-thousand-card
+ * library on every tool call burns the daily quota (and then the user's own devices can't sync).
+ *
+ * - Per request: records/reviews are loaded at most once.
+ * - Per isolate (per uid): the last library snapshot is kept for `maxAgeMs`. Within `freshMs` it is
+ *   reused as is; after that, or after any commit, it is refreshed with a delta query (`srv >=`
+ *   newest seen), which bills only the changed docs. Every writer stamps `srv` and nothing is
+ *   hard-deleted, so the delta is complete. Commits carry `updateTime` preconditions, so even a
+ *   stale snapshot can never cause a lost write; it only causes a conflict and a re-plan.
  */
 import type { CloudDoc, FlipwiseDataSource, FlipwiseWriteStore, RestWrite, VersionedDoc } from '../../src/core/index.js';
 
+type Sub = 'records' | 'reviews';
+
+interface Snapshot {
+  docs: VersionedDoc[];
+  /** Newest `srv` (ms) seen; the next delta asks for `srv >= maxSrv`. */
+  maxSrv: number;
+  checkedAt: number;
+  loadedAt: number;
+  dirty: boolean;
+}
+
 interface Entry {
-  at: number;
-  version: string;
-  records?: VersionedDoc[];
-  reviews?: CloudDoc[];
+  records?: Snapshot;
+  reviews?: Snapshot;
+  touchedAt: number;
 }
 
 export class IsolateLibraryCache {
   private readonly map = new Map<string, Entry>();
   constructor(
-    readonly ttlMs = 20_000,
+    /** Reuse without asking Firestore at all. */
+    readonly freshMs = 20_000,
     private readonly maxUsers = 16,
     private readonly now: () => number = Date.now,
+    /** After this, do a full list again (safety net). */
+    readonly maxAgeMs = 6 * 60 * 60_000,
   ) {}
 
-  get(uid: string): Entry | null {
-    const e = this.map.get(uid);
-    if (!e) return null;
-    if (this.now() - e.at > this.ttlMs) {
-      this.map.delete(uid);
-      return null;
-    }
-    return e;
+  time(): number {
+    return this.now();
   }
 
-  put(uid: string, patch: Partial<Omit<Entry, 'at'>>): void {
-    const prev = this.get(uid);
+  get(uid: string, sub: Sub): Snapshot | null {
+    const snap = this.map.get(uid)?.[sub];
+    if (!snap) return null;
+    if (this.now() - snap.loadedAt > this.maxAgeMs) return null;
+    return snap;
+  }
+
+  put(uid: string, sub: Sub, snap: Snapshot): void {
+    const prev = this.map.get(uid);
     this.map.delete(uid);
     if (this.map.size >= this.maxUsers) this.map.delete(this.map.keys().next().value as string);
-    this.map.set(uid, { at: prev?.at ?? this.now(), version: patch.version ?? prev?.version ?? '', records: patch.records ?? prev?.records, reviews: patch.reviews ?? prev?.reviews });
+    this.map.set(uid, { ...prev, [sub]: snap, touchedAt: this.now() });
+  }
+
+  /** After a write: keep the snapshot but refresh it (by delta) before the next use. */
+  markDirty(uid: string): void {
+    const e = this.map.get(uid);
+    if (!e) return;
+    if (e.records) e.records.dirty = true;
+    if (e.reviews) e.reviews.dirty = true;
   }
 
   invalidate(uid: string): void {
@@ -54,15 +79,30 @@ export class IsolateLibraryCache {
 export const isolateCache = new IsolateLibraryCache();
 
 export const versionOf = (docs: readonly VersionedDoc[]) => docs.reduce((m, d) => (d.updateTime > m ? d.updateTime : m), '');
+const maxSrvOf = (docs: readonly VersionedDoc[]) => docs.reduce((m, d) => Math.max(m, d.doc.srv ?? 0), 0);
+
+/** Replace by doc id, keeping order stable (changed docs move to the end). */
+function mergeDelta(base: readonly VersionedDoc[], delta: readonly VersionedDoc[]): VersionedDoc[] {
+  if (!delta.length) return base.slice();
+  const changed = new Map(delta.map((d) => [d.doc.id, d]));
+  return [...base.filter((d) => !changed.has(d.doc.id)), ...changed.values()];
+}
+
+type Inner = FlipwiseDataSource &
+  FlipwiseWriteStore & {
+    fetchReviewsVersioned?: () => Promise<VersionedDoc[]>;
+    listChangedSince?: (sub: Sub, sinceMs: number) => Promise<VersionedDoc[]>;
+  };
 
 export class CachedStore implements FlipwiseDataSource, FlipwiseWriteStore {
-  private records?: Promise<VersionedDoc[]>;
-  private reviews?: Promise<CloudDoc[]>;
-  /** Firestore list calls actually made (for tests / logging). */
+  private loads: Partial<Record<Sub, Promise<VersionedDoc[]>>> = {};
+  /** Full Firestore list calls actually made (for tests / logging). */
   listCalls = 0;
+  /** Delta queries made. */
+  deltaCalls = 0;
 
   constructor(
-    private readonly inner: FlipwiseDataSource & FlipwiseWriteStore,
+    private readonly inner: Inner,
     private readonly uidValue: string,
     private readonly shared: IsolateLibraryCache = isolateCache,
   ) {}
@@ -71,48 +111,56 @@ export class CachedStore implements FlipwiseDataSource, FlipwiseWriteStore {
     return Promise.resolve(this.uidValue);
   }
 
-  listRecordsVersioned(): Promise<VersionedDoc[]> {
-    if (!this.records) {
-      const hit = this.shared.get(this.uidValue)?.records;
-      this.records = hit
-        ? Promise.resolve(hit)
-        : (this.listCalls++,
-          this.inner.listRecordsVersioned().then(
-            (docs) => {
-              this.shared.put(this.uidValue, { records: docs, version: versionOf(docs) });
-              return docs;
-            },
-            (e) => {
-              this.records = undefined;
-              throw e;
-            },
-          ));
+  private async fullList(sub: Sub): Promise<VersionedDoc[]> {
+    this.listCalls++;
+    if (sub === 'records') return this.inner.listRecordsVersioned();
+    if (this.inner.fetchReviewsVersioned) return this.inner.fetchReviewsVersioned();
+    return (await this.inner.fetchReviews()).map((doc) => ({ doc, updateTime: '' }));
+  }
+
+  private async refresh(sub: Sub): Promise<VersionedDoc[]> {
+    const now = this.shared.time();
+    const snap = this.shared.get(this.uidValue, sub);
+    if (snap && !snap.dirty && now - snap.checkedAt <= this.shared.freshMs) return snap.docs;
+    if (snap && this.inner.listChangedSince) {
+      try {
+        this.deltaCalls++;
+        const delta = await this.inner.listChangedSince(sub, snap.maxSrv);
+        const docs = mergeDelta(snap.docs, delta);
+        this.shared.put(this.uidValue, sub, {
+          docs,
+          maxSrv: Math.max(snap.maxSrv, maxSrvOf(delta)),
+          checkedAt: now,
+          loadedAt: snap.loadedAt,
+          dirty: false,
+        });
+        return docs;
+      } catch {
+        // Fall through to a full list (e.g. a missing index or a transient error).
+      }
     }
-    return this.records;
+    const docs = await this.fullList(sub);
+    this.shared.put(this.uidValue, sub, { docs, maxSrv: maxSrvOf(docs), checkedAt: now, loadedAt: now, dirty: false });
+    return docs;
+  }
+
+  private load(sub: Sub): Promise<VersionedDoc[]> {
+    return (this.loads[sub] ??= this.refresh(sub).catch((e) => {
+      delete this.loads[sub];
+      throw e;
+    }));
+  }
+
+  listRecordsVersioned(): Promise<VersionedDoc[]> {
+    return this.load('records');
   }
 
   async fetchRecords(): Promise<CloudDoc[]> {
-    return (await this.listRecordsVersioned()).map((v) => v.doc);
+    return (await this.load('records')).map((v) => v.doc);
   }
 
-  fetchReviews(): Promise<CloudDoc[]> {
-    if (!this.reviews) {
-      const hit = this.shared.get(this.uidValue)?.reviews;
-      this.reviews = hit
-        ? Promise.resolve(hit)
-        : (this.listCalls++,
-          this.inner.fetchReviews().then(
-            (docs) => {
-              this.shared.put(this.uidValue, { reviews: docs });
-              return docs;
-            },
-            (e) => {
-              this.reviews = undefined;
-              throw e;
-            },
-          ));
-    }
-    return this.reviews;
+  async fetchReviews(): Promise<CloudDoc[]> {
+    return (await this.load('reviews')).map((v) => v.doc);
   }
 
   getDoc(path: string): Promise<VersionedDoc | null> {
@@ -127,9 +175,9 @@ export class CachedStore implements FlipwiseDataSource, FlipwiseWriteStore {
     }
   }
 
+  /** Drop this request's memo; the isolate snapshot is refreshed by delta on next use. */
   invalidate(): void {
-    this.records = undefined;
-    this.reviews = undefined;
-    this.shared.invalidate(this.uidValue);
+    this.loads = {};
+    this.shared.markDirty(this.uidValue);
   }
 }

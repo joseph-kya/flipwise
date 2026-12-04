@@ -223,3 +223,19 @@ describe('MCP writes against the Firebase emulator, read back by the app sync en
     });
   }
 });
+
+describe('delta reads (listChangedSince) against the emulator', () => {
+  it('returns only docs stamped at/after the given server time, for records and reviews', async () => {
+    const acc = await account('delta');
+    await acc.mcp('create_subject', { name: 'Delta A' });
+    const all = await acc.client.listRecordsVersioned();
+    const maxSrv = Math.max(...all.map((d) => d.doc.srv));
+    expect(await acc.client.listChangedSince('records', 0)).toHaveLength(all.length);
+    await new Promise((r) => setTimeout(r, 5));
+    await acc.mcp('create_subject', { name: 'Delta B' });
+    const delta = await acc.client.listChangedSince('records', maxSrv + 1);
+    expect(delta.map((d) => d.doc.data.c)).toEqual(['subject']);
+    expect(JSON.stringify(delta[0].doc.data)).toContain('Delta B');
+    expect(await acc.client.listChangedSince('reviews', 0)).toEqual([]);
+  });
+});

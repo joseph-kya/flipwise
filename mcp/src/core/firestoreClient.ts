@@ -175,12 +175,56 @@ export class FirestoreRestClient implements FlipwiseDataSource, FlipwiseWriteSto
     return this.listCollection('reviews');
   }
 
+  fetchReviewsVersioned(): Promise<VersionedDoc[]> {
+    return this.listVersioned('reviews');
+  }
+
   async uid(): Promise<string> {
     return (await this.getToken()).uid;
   }
 
   listRecordsVersioned(): Promise<VersionedDoc[]> {
     return this.listVersioned('records');
+  }
+
+  /**
+   * Docs whose server stamp `srv` is at or after `sinceMs` (every writer stamps it; nothing is
+   * hard-deleted). Bills one read per returned doc (one if none), instead of one per library doc.
+   */
+  async listChangedSince(subcollection: 'records' | 'reviews', sinceMs: number): Promise<VersionedDoc[]> {
+    const { idToken, uid } = await this.getToken();
+    const parent = `${this.baseUrl}/${this.docName(encodeURIComponent(uid), '').replace(/\/$/, '')}`;
+    const res = await this.fetchImpl(`${parent}:runQuery`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: subcollection }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'srv' },
+              op: 'GREATER_THAN_OR_EQUAL',
+              value: { timestampValue: new Date(Math.max(0, sinceMs)).toISOString() },
+            },
+          },
+          orderBy: [{ field: { fieldPath: 'srv' }, direction: 'ASCENDING' }],
+        },
+      }),
+    });
+    const body = (await res.json().catch(() => null)) as
+      | Array<{ document?: FirestoreRestDocument }>
+      | { error?: ListDocumentsResponse['error'] }
+      | null;
+    if (!res.ok || !Array.isArray(body)) {
+      throw restError(res.status, (body as { error?: ListDocumentsResponse['error'] } | null)?.error, `querying users/${uid}/${subcollection}`);
+    }
+    const out: VersionedDoc[] = [];
+    for (const row of body) {
+      if (!row.document) continue;
+      const doc = fromFirestoreDocument(row.document);
+      if (doc) out.push({ doc, updateTime: row.document.updateTime ?? '' });
+    }
+    return out;
   }
 
   private docName(uid: string, path: string): string {
