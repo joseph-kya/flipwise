@@ -152,6 +152,7 @@ async function main() {
     },
   });
   const client = new Client({ name: 'flipwise-smoke-client', version: '0.1.0' });
+  let writeClient;
 
   try {
     console.log('[smoke] Connecting to built flipwise-mcp server over stdio...');
@@ -198,8 +199,47 @@ async function main() {
     console.log(noteRes.content[0].text);
 
     console.log('\n[smoke] PASS: all read-only MCP tools verified end-to-end.');
+    await client.close().catch(() => undefined);
+
+    // --- Writes enabled (--write): add_cards dry_run, then real, then search finds it. ---
+    const wTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [serverEntry, '--write'],
+      env: { ...process.env, FLIPWISE_FIREBASE_EMULATOR: '1', FLIPWISE_MCP_CREDENTIALS_PATH: credPath, FLIPWISE_MCP_DEVICE_ID: 'mcp:smoke' },
+      stderr: 'ignore',
+    });
+    writeClient = new Client({ name: 'flipwise-smoke-write-client', version: '0.1.0' });
+    console.log('\n[smoke] Connecting to flipwise-mcp --write...');
+    await writeClient.connect(wTransport);
+    const wTools = (await writeClient.listTools()).tools;
+    console.log('\n=== tools/list (--write) ===');
+    console.log(wTools.map((t) => `${t.name}${t.annotations?.readOnlyHint ? '' : t.annotations?.destructiveHint ? ' [write, destructive]' : ' [write]'}`).join('\n'));
+    if (wTools.length !== 20) throw new Error(`Expected 20 tools with --write, got ${wTools.length}`);
+    const addArgs = {
+      deckId: `${subjectId}/kinematics`,
+      cards: [
+        { front: 'What is the **workspace** of a manipulator?', back: 'The set of all reachable end-effector poses.', tags: ['kinematics'] },
+        { front: 'What are the four Denavit-Hartenberg parameters?', back: 'duplicate of an existing card' },
+      ],
+    };
+    const dry = JSON.parse((await writeClient.callTool({ name: 'add_cards', arguments: addArgs })).content[0].text);
+    console.log('\n=== add_cards (dry_run default) ===');
+    console.log(JSON.stringify({ dryRun: dry.dryRun, added: dry.added, skipped: dry.skipped, writes: dry.writes, commits: dry.commits }));
+    if (!dry.dryRun || dry.added !== 1 || dry.commits !== 0 || dry.skipped[0]?.reason !== 'duplicate_front') throw new Error('Unexpected dry_run result');
+    const beforeSearch = JSON.parse((await writeClient.callTool({ name: 'search', arguments: { query: 'workspace' } })).content[0].text);
+    if (beforeSearch.returned !== 0) throw new Error('dry_run must not write');
+    const real = JSON.parse((await writeClient.callTool({ name: 'add_cards', arguments: { ...addArgs, dry_run: false, idempotency_key: `smoke-${run}` } })).content[0].text);
+    console.log('\n=== add_cards (dry_run=false) ===');
+    console.log(JSON.stringify({ added: real.added, addedCardIds: real.addedCardIds, writes: real.writes, commits: real.commits }));
+    if (real.added !== 1 || real.commits !== 1) throw new Error('Unexpected add_cards result');
+    const found = JSON.parse((await writeClient.callTool({ name: 'search', arguments: { query: 'workspace' } })).content[0].text);
+    console.log('\n=== search("workspace") after write ===');
+    console.log(JSON.stringify(found.hits.map((h) => ({ cardId: h.cardId, deckId: h.deckId }))));
+    if (found.returned !== 1 || found.hits[0].cardId !== real.addedCardIds[0]) throw new Error('search did not find the new card');
+    console.log('\n[smoke] PASS: write tools (add_cards dry_run + real) verified end-to-end.');
   } finally {
     await client.close().catch(() => undefined);
+    await writeClient?.close().catch(() => undefined);
     rmSync(tmpDir, { recursive: true, force: true });
   }
 }

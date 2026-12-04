@@ -1,11 +1,44 @@
 /**
- * Firestore REST v1 read-only client.
+ * Firestore REST v1 client (reads; writes via documents:commit when write tools are enabled).
  * Uses only standard `fetch` (no Node-only APIs, no Firebase Admin SDK).
  * Authenticates every request with `Authorization: Bearer <Firebase ID token>`,
  * so `firestore.rules` (`request.auth.uid == uid`) is enforced natively.
  */
 import { fromFirestoreDocument, type FirestoreRestDocument } from './decoder.js';
 import type { CloudDoc, FlipwiseDataSource, TokenProvider } from './types.js';
+import { toFirestoreFields } from './firestoreValue.js';
+
+/** A record doc plus the Firestore `updateTime` used as a commit precondition. */
+export interface VersionedDoc {
+  doc: CloudDoc;
+  updateTime: string;
+}
+
+/** One document write inside an atomic commit. `data: null` is not allowed (no hard deletes). */
+export interface RestWrite {
+  /** Path below `users/{uid}/`, e.g. `records/card~x` or `mcp/idem-abc`. */
+  path: string;
+  data: Record<string, unknown>;
+  /** `false` = must not exist; string = must still have this updateTime; undefined = none. */
+  precondition?: false | string;
+}
+
+/** Read + atomic-commit surface used by the write tools (REST client, or an in-memory fake). */
+export interface FlipwiseWriteStore {
+  uid(): Promise<string>;
+  listRecordsVersioned(): Promise<VersionedDoc[]>;
+  getDoc(path: string): Promise<VersionedDoc | null>;
+  /** Atomic: all writes apply or none. Stamps `srv` with the server time. Max 500 writes. */
+  commit(writes: readonly RestWrite[]): Promise<void>;
+}
+
+/** A failed precondition (someone wrote in between): callers re-read and retry. */
+export class CommitConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CommitConflictError';
+  }
+}
 
 export const PROD_FIRESTORE_BASE_URL = 'https://firestore.googleapis.com/v1';
 export const EMULATOR_FIRESTORE_BASE_URL = 'http://127.0.0.1:8080/v1';
@@ -41,7 +74,7 @@ interface ListDocumentsResponse {
   error?: { code?: number; message?: string; status?: string };
 }
 
-export class FirestoreRestClient implements FlipwiseDataSource {
+export class FirestoreRestClient implements FlipwiseDataSource, FlipwiseWriteStore {
   private readonly projectId: string;
   private readonly getToken: TokenProvider;
   private readonly baseUrl: string;
@@ -68,8 +101,12 @@ export class FirestoreRestClient implements FlipwiseDataSource {
   }
 
   async listCollection(subcollection: 'records' | 'reviews'): Promise<CloudDoc[]> {
+    return (await this.listVersioned(subcollection)).map((v) => v.doc);
+  }
+
+  private async listVersioned(subcollection: 'records' | 'reviews'): Promise<VersionedDoc[]> {
     const { idToken, uid } = await this.getToken();
-    const out: CloudDoc[] = [];
+    const out: VersionedDoc[] = [];
     let pageToken: string | undefined;
 
     for (let page = 0; page < this.maxPages; page++) {
@@ -118,7 +155,7 @@ export class FirestoreRestClient implements FlipwiseDataSource {
       if (Array.isArray(body.documents)) {
         for (const rawDoc of body.documents) {
           const decoded = fromFirestoreDocument(rawDoc);
-          if (decoded) out.push(decoded);
+          if (decoded) out.push({ doc: decoded, updateTime: rawDoc.updateTime ?? '' });
         }
       }
 
@@ -136,4 +173,67 @@ export class FirestoreRestClient implements FlipwiseDataSource {
   fetchReviews(): Promise<CloudDoc[]> {
     return this.listCollection('reviews');
   }
+
+  async uid(): Promise<string> {
+    return (await this.getToken()).uid;
+  }
+
+  listRecordsVersioned(): Promise<VersionedDoc[]> {
+    return this.listVersioned('records');
+  }
+
+  private docName(uid: string, path: string): string {
+    return `projects/${this.projectId}/databases/(default)/documents/users/${uid}/${path}`;
+  }
+
+  async getDoc(path: string): Promise<VersionedDoc | null> {
+    const { idToken, uid } = await this.getToken();
+    const url = `${this.baseUrl}/${this.docName(encodeURIComponent(uid), path.split('/').map(encodeURIComponent).join('/'))}`;
+    const res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${idToken}`, Accept: 'application/json' } });
+    if (res.status === 404) return null;
+    const body = (await res.json().catch(() => ({}))) as FirestoreRestDocument & ListDocumentsResponse;
+    if (!res.ok) throw restError(res.status, body.error, `reading users/${uid}/${path}`);
+    const doc = fromFirestoreDocument(body);
+    return doc ? { doc, updateTime: body.updateTime ?? '' } : null;
+  }
+
+  async commit(writes: readonly RestWrite[]): Promise<void> {
+    if (writes.length === 0) return;
+    if (writes.length > 500) throw new Error(`Commit of ${writes.length} writes exceeds Firestore's 500-write limit`);
+    const { idToken, uid } = await this.getToken();
+    const url = `${this.baseUrl}/projects/${encodeURIComponent(this.projectId)}/databases/(default)/documents:commit`;
+    const body = {
+      writes: writes.map((w) => ({
+        update: { name: this.docName(uid, w.path), fields: toFirestoreFields(w.data) },
+        // `srv` = server time, exactly like the app adapter's serverTimestamp().
+        updateTransforms: [{ fieldPath: 'srv', setToServerValue: 'REQUEST_TIME' }],
+        ...(w.precondition === false
+          ? { currentDocument: { exists: false } }
+          : typeof w.precondition === 'string' && w.precondition
+            ? { currentDocument: { updateTime: w.precondition } }
+            : {}),
+      })),
+    };
+    const res = await this.fetchImpl(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return;
+    const err = ((await res.json().catch(() => ({}))) as ListDocumentsResponse).error;
+    const status = err?.status ?? '';
+    if (['FAILED_PRECONDITION', 'ALREADY_EXISTS', 'ABORTED', 'NOT_FOUND'].includes(status) || res.status === 409) {
+      throw new CommitConflictError(err?.message ?? 'Precondition failed');
+    }
+    throw restError(res.status, err, `writing users/${uid}`);
+  }
+}
+
+function restError(status: number, err: ListDocumentsResponse['error'], what: string): FirestoreRestError {
+  const msg = err?.message ?? 'Firestore request failed';
+  if (status === 401)
+    return new FirestoreRestError(`Authentication rejected by Firestore (${msg}). Run \`flipwise-mcp login\` to sign in again.`, status, 'UNAUTHENTICATED');
+  if (status === 403)
+    return new FirestoreRestError(`Permission denied ${what} (${msg}). Check your account and Firestore rules.`, status, 'PERMISSION_DENIED');
+  return new FirestoreRestError(`Firestore REST error (${status}) ${what}: ${msg}`, status, err?.status);
 }

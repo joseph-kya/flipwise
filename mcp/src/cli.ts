@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * flipwise-mcp CLI entrypoint:
- *   flipwise-mcp                 Start read-only stdio MCP server
+ *   flipwise-mcp [--write]       Start stdio MCP server (read-only unless --write)
  *   flipwise-mcp login [opts]    Sign in with your Firebase account & store refresh token (0600)
  *   flipwise-mcp logout          Remove local credentials file
  *   flipwise-mcp status          Show current configuration & sign-in status
@@ -12,10 +12,11 @@ import { runLogin, type LoginOptions } from './auth/login.js';
 import { startStdioServer } from './server.js';
 
 function printHelp(): void {
-  console.error(`flipwise-mcp (Phase 0 — local read-only MCP server)
+  console.error(`flipwise-mcp (local MCP server; read-only unless --write)
 
 Usage:
-  flipwise-mcp                      Start stdio MCP server (for Cursor, Codex, Claude Desktop)
+  flipwise-mcp [--write]            Start stdio MCP server (for Cursor, Codex, Claude Desktop)
+                                    --write registers the write tools (flipwise:write)
   flipwise-mcp login [options]      Sign in with your Firebase account (no Admin SDK)
   flipwise-mcp logout               Delete saved local credentials
   flipwise-mcp status               Show current auth/config status
@@ -34,6 +35,8 @@ Environment variables:
   FLIPWISE_FIREBASE_AUTH_DOMAIN     Optional; defaults to <projectId>.firebaseapp.com
   FLIPWISE_FIREBASE_EMULATOR=1      Use local emulators (auth :9099, firestore :8080)
   FLIPWISE_MCP_CREDENTIALS_PATH     Optional override for ~/.flipwise-mcp/credentials.json
+  FLIPWISE_MCP_WRITE=1              Same as --write
+  FLIPWISE_MCP_DEVICE_ID            Sync device id for MCP writes (default mcp:local)
 `);
 }
 
@@ -99,8 +102,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (!cmd || cmd === 'serve') {
-    await startStdioServer();
+  if (!cmd || cmd === 'serve' || cmd === '--write') {
+    const flags = cmd === '--write' ? [cmd, ...rest] : rest;
+    const unknown = flags.filter((f) => f !== '--write');
+    if (unknown.length) throw new Error(`Unknown option(s): ${unknown.join(' ')}. Run \`flipwise-mcp --help\`.`);
+    await startStdioServer({ write: flags.includes('--write') || undefined });
     return;
   }
 

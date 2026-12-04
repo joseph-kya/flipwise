@@ -3,7 +3,9 @@
 > **Status:** Design + Phase 0 local read-only prototype (`mcp/`). No cloud deploys or paid services installed.
 > **Baseline:** `flipwise-ideas` at `b3ab340` (static PWA on GitHub Pages, Firebase Auth Google Sign-In, Firestore Spark plan, no `functions/` dir).
 
-> **Phase 0 status:** The local read-only `stdio` prototype is implemented in [`mcp/`](../mcp/) (`flipwise-mcp`), with a Workers-ready transport-agnostic core (`mcp/src/core/`), Firebase Auth loopback/password CLI login (`flipwise-mcp login`, storing only the refresh token at `~/.flipwise-mcp/credentials.json` `0600`), the 5 read-only tools (`list_subjects`, `search`, `get_card`, `get_note`, `due_stats` via exact FSRS replay), unit + Firebase emulator integration tests, and a real MCP stdio smoke client (`cd mcp && npm run smoke`). Write tools and remote Cloudflare Worker OAuth remain gated on Phase 1/2 approvals and `feat/robust-sync`.
+> **Phase 0 status:** The local read-only `stdio` prototype is implemented in [`mcp/`](../mcp/) (`flipwise-mcp`), with a Workers-ready transport-agnostic core (`mcp/src/core/`), Firebase Auth loopback/password CLI login (`flipwise-mcp login`, storing only the refresh token at `~/.flipwise-mcp/credentials.json` `0600`), the 5 read-only tools (`list_subjects`, `search`, `get_card`, `get_note`, `due_stats` via exact FSRS replay), unit + Firebase emulator integration tests, and a real MCP stdio smoke client (`cd mcp && npm run smoke`).
+>
+> **Phase 2 status (FG-22, local):** 15 write tools are implemented in the same core against the `feat/robust-sync` record contract, registered only with the `flipwise:write` scope (`flipwise-mcp --write` / `FLIPWISE_MCP_WRITE=1`; read-only remains the default). See [§6 Write tools (implemented)](#6-write-tools-implemented). Remote Cloudflare Worker OAuth (Phase 1) is still pending approval.
 
 ## Recommendation
 
@@ -77,10 +79,10 @@ Every write to `users/{uid}/records/{c}~{encodeURIComponent(id)}` must produce t
 
 | Field | Required value | Why |
 | --- | --- | --- |
-| `c` | `'subject' \| 'deck' \| 'card'` (never write `'settings'` from MCP) | Parsed + validated against doc ID prefix (`{c}~…`) |
+| `c` | `'subject' \| 'deck' \| 'card'`, or `'settings'` only through the per-field `f` merge (§6) | Parsed + validated against doc ID prefix (`{c}~…`) |
 | `id` | Subject: `subjectId`; Deck: `${subjectId}/${lessonId}`; Card: `stableId` (`anki:${enc(guid)}:0`) | Must match `decodeURIComponent(docId.split('~')[1])` |
 | `u` | Hybrid clock: `Math.max(Date.now(), existingCloudU + 1)` | Guarantees an edit after reading wins LWW even with clock skew |
-| `dev` | Stable MCP writer ID, e.g. `mcp:<grantIdPrefix>` | Deterministic tie-breaker in `(u, dev, h)` total order |
+| `dev` | Stable MCP writer ID: `mcp:local` (override `FLIPWISE_MCP_DEVICE_ID`; the Worker would use e.g. `mcp:<grantIdPrefix>`) | Deterministic tie-breaker in `(u, dev, h)` total order |
 | `h` | 64-bit FNV-1a hex over `stableStringify(d)` (exact port of `hashValue()`), or `''` on tombstone | Change detection & version tie-break; `readRecordDoc` rejects missing `h` |
 | `del` | `true` on soft delete; omitted on live records | Tombstone wins over older edits and propagates deletes to all devices |
 | `d` | Decomposed payload (`subject`: `{ ...rest, pos }`; `deck`: `{ ...rest, subjectId, pos }`; `card`: `{ ...ImportedCard, subjectId, lessonId, pos }`); `null` when `del: true` | `materialize()` reconstructs `ImportedData` from `d` and orders by `(pos, id)` |
@@ -312,7 +314,7 @@ No external service, billing change, or deploy will happen without explicit sign
 
 1. **Phase 0 — Local read-only `stdio` prototype (~2–3 days):** Extract pure `mcp-core` (tool schemas, Firestore REST client, FNV-1a hash/record decoder) + loopback Firebase sign-in. Ship 5 read tools (`list_subjects`, `search`, `get_card`, `get_note` for bundled notes, `due_stats`). Test against Firebase emulator + Cursor / Codex / Claude Desktop. **$0, zero deploys.**
 2. **Phase 1 — Remote read-only Worker (~4–5 days):** Wrap `mcp-core` in Cloudflare Workers Free with `@cloudflare/workers-oauth-provider` (Streamable HTTP, OAuth 2.1, PKCE, RFC 9728/8414/8707, DCR + CIMD, `flipwise:read` only) + `#/mcp-auth` Google Sign-In consent route. Test end-to-end on **claude.ai, Claude iOS, ChatGPT (Plugins → Add custom MCP server), Cursor, and Codex**.
-3. **Phase 2 — Safe write tools (~4–6 days, gated on `feat/robust-sync` record contract):** Add `flipwise:write` scope, `add_cards` (with `dryRun` + `cardText.ts` validation), `update_card` (`expectedHash`), and `delete_card` (tombstone). Verify atomic batch sync + offline conflict recovery against emulator + live PWA.
+3. **Phase 2 — Safe write tools (✅ implemented locally in FG-22, see §6; remote exposure waits on Phase 1):** Add `flipwise:write` scope, `add_cards` (with `dryRun` + `cardText.ts` validation), `update_card` (`expectedHash`), and `delete_card` (tombstone). Verify atomic batch sync + offline conflict recovery against emulator + live PWA.
 4. **Phase 3 — Synced lecture notes & polish (~3–5 days):** Wire synced `Source` records into `search`/`get_note` (and optional note saving in `add_cards`); evaluate ChatGPT Apps SDK rich preview widget or Claude Connector Directory submission.
 
 ### Key Risks & Mitigations
@@ -324,6 +326,56 @@ No external service, billing change, or deploy will happen without explicit sign
 | **`feat/robust-sync` changes record schema** | MCP writes become incompatible or invisible | Keep Phase 0–1 read-only; lock Phase 2 behind a shared `sync-contract` module + emulator integration tests |
 | **Prompt injection via untrusted note/card text** triggering destructive writes | Unintended card edits/deletes | Default consent to `flipwise:read`; `dryRun: true` default on `add_cards`; soft tombstones only on `delete_card`; `destructiveHint: true` prompts host UI confirmation |
 | **Revoked / expired Firebase refresh tokens** | Sudden auth failures in Claude/ChatGPT | Map `TOKEN_EXPIRED`/`INVALID_REFRESH_TOKEN` to OAuth `invalid_grant` / `401` so the host cleanly re-prompts OAuth login |
+
+---
+
+## 6. Write tools (implemented)
+
+> This section supersedes the 3-tool write sketch in §3 (`add_cards`, `update_card`, `delete_card`).
+
+### Tools
+
+| Tool | Notes | `ro / dest / idem` |
+| --- | --- | --- |
+| `create_subject`, `rename_subject` | id = `anki-${enc(label::name)}` (AI-import scheme; `anki-${enc(name)}` without a label), `dailyNew = courseCap(name)` | `false / false / true` |
+| `delete_subject` | Refuses when non-empty unless `cascade: true`; cascade tombstones subject + decks + cards, exactly what the app emits when a subject leaves the blob | `false / true / true` |
+| `restore_subject` | Restores the subject and every record tombstoned by the same MCP operation (`mcpOp`) at their old positions | `false / false / true` |
+| `create_deck`, `rename_deck`, `delete_deck` (`cascade`), `restore_deck` | Decks are lectures; `lessonId = enc(title)` like AI import | as above |
+| `add_cards` | ≤ 200 notes; `basic` or `basic_reverse` (ord 0/1 cards `anki:${enc(guid)}:${ord}`, `Card 1`/`Card 2`, reverse = front/back swapped, as the `.apkg` importer builds them); text → HTML with the app's `cardTextToHtml`; `guid = id ?? sha256([deckPath, front])[:32]` (AI-import rule); dedupe by normalized front (`deck/subject/all/none`), reports skipped; `dry_run` default **true**; `idempotency_key` | `false / false / true` |
+| `update_card` | front/back/tags/source/type of the note, reverse card kept in sync; `expected_hash` optimistic check | `false / false / true` |
+| `move_cards` | Between decks and subjects; card id (stableId) is kept so review history follows; `deckPath` updated | `false / false / true` |
+| `delete_cards`, `restore_cards` | ≤ 500 ids; soft tombstones; restore needs a live deck | `false / true / true`, `false / false / true` |
+| `import_cards` | `splitAiExport` + `parseCardText` (vendored byte-identical from the app), `apply_subject_merges`, `allow_partial` for truncated text, upsert by note id, dedupe; ≤ 500 cards; `dry_run` default **true** | `false / false / true` |
+| `update_study_settings` | `global`: `retention`, `newPerDay`, `reviewsPerDay` through the settings record's per-field `f`; `subject`/`deck`: `study.newPerDay`, `study.reviewsPerDay`, `study.targetDate` with the app's `editLimits` (`preset: 'custom'`) / `resetLimits` (`null`) semantics | `false / false / true` |
+
+**Skipped on purpose** (the app has no field it reads): suspend/unsuspend, cloze, `reset_scheduling` (FSRS state is replayed from `reviews`; a reset would need permanent review tombstones that also erase history/insights), global `pace` (the app applies a preset by rewriting every course from unseen counts).
+
+### Sync contract mapping
+
+| Contract rule (`src/sync/merge.ts`) | MCP implementation (`mcp/src/core/`) |
+| --- | --- |
+| Records = `decompose(ImportedData)`; app reads via `materialize` | `syncContract.ts` ports both verbatim; every tool loads all records, materializes like the app, mutates that library, decomposes again |
+| `stampDecks`: only records whose hash changed get a version; removed records get tombstones (including `pos` renumbering of siblings) | `diffWrites` diffs `decompose(before)` vs `decompose(after)` by `hashValue`; a unit test asserts the written keys equal what the app's `stampDecks` dirties for the same change |
+| Hybrid clock `u = max(now, prev.u + 1)`, total order `(u, dev, h)` | `nextU(now, cloud.u)` per record; `dev = mcp:local` |
+| `h = hashValue(d)`; tombstone `{ del: true, d: null, h: '' }` | Same; MCP tombstones add `mcpPrev` (deleted payload) and `mcpOp` (operation id) for `restore_*` — ignored by the app's `readRecordDoc` |
+| `srv = serverTimestamp()`; pulls use `srv > cursor - 2 min` | REST `updateTransforms: [{ fieldPath: 'srv', setToServerValue: 'REQUEST_TIME' }]` on every write |
+| Atomic batches ≤ 500 writes / ~8 MB | `chunkWrites` (same limits), ordered settings → subjects → decks → cards; each commit carries `currentDocument` preconditions (`updateTime` or `exists: false`); on conflict re-read + re-plan (≤ 5 attempts). A multi-commit call is atomic per commit; a retry re-plans and skips what landed |
+| Settings: per-field LWW (`mergeSettings`), only fields present in the doc compete | MCP stamps only changed fields `{u, dev}`; untouched fields without their own stamp get their implicit record stamp written explicitly, so old values never look new; with no settings doc, only the changed fields are written |
+| Idempotency | Deterministic ids + dedupe, plus optional `idempotency_key` → `users/{uid}/mcp_idempotency/idem-<sha>` `{ tool, argsHash, result }` written in the operation's last commit (`exists: false`) |
+
+### Verification
+
+- **Unit** (`mcp/test/*.unit.ts`): per-tool validation, dry-run, dedupe, idempotency, envelope/hash, `u` monotonicity, settings `f` merge checked through the app's `mergeSettings`, chunking, precondition retry, scope gate; parity tests run the app's own `merge.ts`, `settings.ts`, `cardText.ts`, `aiExport.ts` on the same inputs and diff the vendored sources byte-for-byte.
+- **Emulator** (`mcp/test/writes.emulator.ts`): MCP writes via REST; a fresh device running the app's `SyncEngine` + `mergePulled` materializes exactly the expected subjects/decks/cards/settings with nothing left to push; incremental pulls see deletes/restores; concurrent device + MCP edits converge in both orders (MCP-first while the device is offline, device-first) with no lost per-field settings, and a second device, the cloud, and MCP's read view agree.
+- **Smoke** (`npm run smoke`): real stdio client against `--write`: 20 tools listed, `add_cards` dry-run then real, `search` finds the new card.
+
+### Known limits / open items
+
+- Each write call lists all `records` (reads ∝ library size); fine locally, the Worker should add a per-user cache keyed by max `srv`.
+- A device that pushes a stale settings doc before it pulls can overwrite fields MCP changed in that window — the same device↔device race the contract already has; the next device merge republishes the newest per-field values it holds.
+- `restore_*` only works for MCP tombstones (device tombstones carry no payload).
+- Lecture notes are still not synced, so `import_cards` imports only the card block of an AI export.
+- `import_cards` appends new subjects after existing ones; the app's in-UI import (`mergeImport`) puts incoming subjects first, which would re-stamp every subject's `pos`.
 
 ---
 

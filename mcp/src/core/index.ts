@@ -4,3 +4,7 @@ export * from './firestoreClient.js';
 export * from './scheduler.js';
 export * from './search.js';
 export * from './tools.js';
+export * from './syncContract.js';
+export * from './firestoreValue.js';
+export * from './writeEngine.js';
+export * from './writeTools.js';
