@@ -10,6 +10,7 @@ import { isSyncableReview } from './syncable';
 import type { SyncEngine, SyncStatus } from './engine';
 import { AUTH_SETTLE_MS, AUTH_TIMEOUT_MESSAGE, nextFailureCount, readFailures, writeFailures } from './authRecovery';
 import type { SyncState } from './merge';
+import { requestPersistentStorage } from './persist';
 
 export type AccountPhase = 'unavailable' | 'loading' | 'signedOut' | 'signingIn' | 'signedIn';
 
@@ -194,6 +195,7 @@ export class AccountController {
     }
     if (this.disposed || this.authSeq !== seq) return;
     if (prep === 'switched') this.callbacks.onReplaced();
+    void requestPersistentStorage();
     this.uid = user.uid;
     const [meta, { SyncEngine }] = await Promise.all([
       local.getUidMeta(user.uid),

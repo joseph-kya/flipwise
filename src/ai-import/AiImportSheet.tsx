@@ -20,7 +20,8 @@ export function AiImportSheet({
   onExited?: () => void;
   existing: ImportedData | null;
   events: ReviewEvent[];
-  onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
+  /** `base`: the `existing` blob `data` was merged from, so storage can rebase onto newer data. */
+  onCommit: (data: ImportedData, events: ReviewEvent[], base?: ImportedData | null) => Promise<void>;
   onOpenApkg?: () => void;
 }) {
   // The done step has its own primary Done, so the sheet's default footer would be a second one.
