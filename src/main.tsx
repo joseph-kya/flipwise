@@ -1331,6 +1331,8 @@ export function App() {
             <InsightsRoute
               chartId={route.params[1]}
               log={log}
+              studyLog={studyLog}
+              catalog={catalog}
               subjects={subjects}
               retention={settings.retention}
               range={insightsRange}

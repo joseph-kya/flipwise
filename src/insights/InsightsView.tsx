@@ -109,14 +109,20 @@ export function InsightsView({
   onSubjectChange: (next: SubjectFilter) => void;
 }) {
   const [distTab, setDistTab] = useState<DistTab>('interval');
-  // Paint the top above-the-fold cards on Frame 0, then mount cards 3–12 on the next frame so
-  // switching to Insights stays responsive under 4× CPU throttle without a 75ms+ long task.
-  const [showBelowFold, setShowBelowFold] = useState(false);
+  // Paint the top above-the-fold cards on Frame 0, then stagger below-the-fold cards across 3 rAF slices
+  // (3–4 cards per frame) so no single frame spikes under 4× CPU throttle while all 12 cards mount in ~50ms.
+  const [mountStage, setMountStage] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    const id = requestAnimationFrame(() => {
-      if (!cancelled) setShowBelowFold(true);
-    });
+    let id = 0;
+    const step = (next: number) => {
+      id = requestAnimationFrame(() => {
+        if (cancelled) return;
+        setMountStage(next);
+        if (next < 3) step(next + 1);
+      });
+    };
+    step(1);
     return () => {
       cancelled = true;
       cancelAnimationFrame(id);
@@ -225,8 +231,8 @@ export function InsightsView({
           </p>
         </a>
 
-        {/* 3. Daily reviews stacked by rating (and remaining below-the-fold cards) */}
-        {showBelowFold && (<>
+        {/* 3. Daily reviews stacked by rating (stage 1: cards 3–5) */}
+        {mountStage >= 1 && (<>
         <a className="group insight-card" href="#/progress/stats/reviews">
           <div className="insight-card-head">
             <span className="insight-card-title">Daily reviews</span>
@@ -302,6 +308,10 @@ export function InsightsView({
           </p>
         </a>
 
+        </>)}
+
+        {/* Stage 2: cards 6–9 */}
+        {mountStage >= 2 && (<>
         {/* 6. Card states donut */}
         <a className="group insight-card" href="#/progress/stats/states">
           <div className="insight-card-head">
@@ -416,6 +426,10 @@ export function InsightsView({
           </p>
         </a>
 
+        </>)}
+
+        {/* Stage 3: cards 10–12 */}
+        {mountStage >= 3 && (<>
         {/* 10. Distributions (Interval / Difficulty / Stability, full width for balanced grid) */}
         <article className="group insight-card insight-card-wide">
           <div className="insight-dist-top">
