@@ -13,7 +13,7 @@
   gap: var(--spacing-2);
   min-height: 44px;
   padding: 0 var(--spacing-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--fill);
   color: var(--label-secondary);
 }
@@ -45,7 +45,7 @@
   min-height: 44px;
   min-width: 44px;
   margin-right: -8px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--accent);
@@ -1022,7 +1022,7 @@
 
 .notes-skeleton-search {
   height: 44px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
 }
 
 .notes-skeleton-card {

@@ -25,7 +25,7 @@
   box-sizing: border-box;
   min-height: 44px;
   border: 1px solid var(--separator);
-  border-radius: 14px;
+  border-radius: var(--radius-pill);
   padding: 11px 14px;
   background: var(--surface);
   color: inherit;
@@ -106,7 +106,7 @@
   isolation: isolate;
   position: relative;
   overflow: hidden;
-  border-radius: var(--radius-tile-lg, 20px);
+  border-radius: var(--radius-md);
   padding: 18px 20px 20px;
   display: grid;
   gap: 4px;
@@ -220,7 +220,7 @@
   gap: 8px;
   min-height: 44px;
   padding: 0 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   background: var(--fill);
   color: var(--label-secondary);
   font-size: var(--text-xs);
@@ -237,7 +237,7 @@
 .practice-error {
   margin: 0;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-md);
   background: var(--sem-orange-bg);
   color: var(--sem-orange);
   font-size: var(--text-sm);
@@ -246,7 +246,7 @@
 /* ---------- Question card and options ---------- */
 .practice-card {
   background: var(--surface);
-  border-radius: var(--radius-tile-lg, 20px);
+  border-radius: var(--radius-md);
   padding: clamp(18px, 4vw, 28px);
   font-size: 1.1875rem;
   line-height: 1.4;
@@ -271,7 +271,7 @@
   width: 100%;
   min-height: 56px;
   padding: 10px 14px 10px 10px;
-  border-radius: 16px;
+  border-radius: var(--radius-sm);
   border: 1.5px solid transparent;
   background: var(--surface);
   color: var(--label);
@@ -356,7 +356,7 @@
 .practice-reveal {
   scroll-margin-bottom: calc(76px + env(safe-area-inset-bottom));
   background: var(--surface);
-  border-radius: var(--radius-tile-lg, 20px);
+  border-radius: var(--radius-md);
 }
 .reveal-title {
   margin: 0;
@@ -402,7 +402,7 @@
   gap: 8px;
   justify-items: start;
   padding: 22px 20px;
-  border-radius: var(--radius-tile-lg, 20px);
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 .practice-done h2 {
@@ -432,7 +432,7 @@
   gap: 8px;
   min-height: 84px;
   padding: 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   border: 1px solid var(--separator);
   background: var(--surface);
   color: var(--label);
@@ -584,7 +584,7 @@
   gap: 12px;
   min-height: 64px;
   padding: 12px 14px;
-  border-radius: 16px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--label);
   transition: transform var(--dur-fast) var(--ease-out);
@@ -650,7 +650,7 @@
 .chat-page-context {
   margin: 0;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   background: var(--accent-tint);
   font-size: var(--text-sm);
 }
@@ -869,7 +869,7 @@
   max-width: 100%;
   min-height: 28px;
   padding: 2px 10px 2px 4px;
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
   background: var(--surface-subtle);
   color: var(--label-secondary);
   font-size: 0.75rem;
@@ -931,7 +931,7 @@
   gap: 6px;
   margin: 0;
   padding: 12px 14px;
-  border-radius: var(--radius-tile-lg, 20px);
+  border-radius: var(--radius-md);
   background: var(--surface);
   line-height: 1.45;
 }
@@ -1184,7 +1184,7 @@
 }
 .chat-threads-panel {
   background: var(--surface);
-  border-radius: var(--radius-tile-lg, 20px);
+  border-radius: var(--radius-md);
   padding: 12px 10px 10px;
   display: grid;
   gap: 6px;
@@ -1215,7 +1215,7 @@
 .chat-thread-item {
   position: relative;
   overflow: hidden;
-  border-radius: 13px;
+  border-radius: calc(var(--radius-md) - 8px);
 }
 .chat-thread-swipe-backdrop {
   position: absolute;
@@ -1224,7 +1224,7 @@
   justify-content: flex-end;
   align-items: stretch;
   background: var(--sem-red-dot);
-  border-radius: 13px;
+  border-radius: calc(var(--radius-md) - 8px);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--dur-fast) ease;
@@ -1252,7 +1252,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 13px;
+  border-radius: calc(var(--radius-md) - 8px);
   background: var(--surface);
   touch-action: pan-y;
   transition:
@@ -1336,7 +1336,7 @@
   display: grid;
   gap: 8px;
   padding: 10px;
-  border-radius: 13px;
+  border-radius: calc(var(--radius-md) - 8px);
   background: var(--surface-subtle);
 }
 .chat-thread-confirm-text {
@@ -1483,7 +1483,7 @@
   display: grid;
   gap: 8px;
   padding: 14px 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   background: var(--sem-yellow-bg, var(--surface));
   border: 1px solid color-mix(in srgb, var(--sem-yellow-dot) 45%, transparent);
   overflow-wrap: anywhere;
@@ -1495,7 +1495,7 @@
   display: grid;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 .duplicate-pair p,
