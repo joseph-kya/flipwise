@@ -1,9 +1,6 @@
-import { ChatPage } from './ai/ChatPage';
 import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
-import { PowerUpPage } from './ai/PowerUpPage';
 import { openRouterReturnHash } from './ai/connect';
-import { PracticePage } from './quiz/PracticePage';
 import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -107,6 +104,9 @@ const loadAiGuidePage = () => import('./AiGuidePage');
 const loadAiImportSheet = () => import('./ai-import/AiImportSheet');
 const loadAiImportFlow = () => import('./ai-import/AiImportFlow');
 const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
+const loadChatPage = () => import('./ai/ChatPage');
+const loadPracticePage = () => import('./quiz/PracticePage');
+const loadPowerUpPage = () => import('./ai/PowerUpPage');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function preloadableLazy<T extends ComponentType<any>>(
@@ -150,6 +150,9 @@ const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ defau
 const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ default: m.AiImportSheet })));
 const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ default: m.AiImportFlow })));
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
+const ChatPage = preloadableLazy(() => loadChatPage().then((m) => ({ default: m.ChatPage })));
+const PracticePage = preloadableLazy(() => loadPracticePage().then((m) => ({ default: m.PracticePage })));
+const PowerUpPage = preloadableLazy(() => loadPowerUpPage().then((m) => ({ default: m.PowerUpPage })));
 
 const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
 const todayDateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
@@ -1215,10 +1218,12 @@ export function App() {
                   })()
                 : parsed;
             return (
-              <ChatPage key={hash} subjects={subjects} scope={normalizedScope} onDraft={draft => {
-                setChatDraft(draft);
-                openAiSheet();
-              }} />
+              <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
+                <ChatPage key={hash} subjects={subjects} scope={normalizedScope} onDraft={draft => {
+                  setChatDraft(draft);
+                  openAiSheet();
+                }} />
+              </Suspense>
             );
           })()
         ) : parts[0] === 'practice' ? (
@@ -1233,7 +1238,9 @@ export function App() {
             const practiceLectureId =
               practiceLecture?.id ?? (parts[3] ? safeDecodeParam(parts[3]) : undefined);
             return (
-              <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+              <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
+                <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+              </Suspense>
             );
           })()
         ) : isStudyRoute ? (
@@ -1370,7 +1377,9 @@ export function App() {
             />
           </Suspense>
         ) : route.screen === 'settings' && route.params[0] === 'ai' ? (
-          <PowerUpPage subjects={subjects} />
+          <Suspense fallback={<div className="section-stack"><PageHeader backHref="#/settings" backLabel="Settings" title="AI" /></div>}>
+            <PowerUpPage subjects={subjects} />
+          </Suspense>
         ) : route.screen === 'settings' ? (
           <Suspense fallback={<div className="section-stack"><PageHeader title="Settings" /></div>}>
             <SettingsScreen
