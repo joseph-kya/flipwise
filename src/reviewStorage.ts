@@ -7,6 +7,8 @@ import {
   SETTINGS_KEY,
   canonicalLog,
   emptyMeta,
+  rebaseDecks,
+  uniformStamps,
   hashValue,
   markPushed,
   migrateMeta,
@@ -29,12 +31,20 @@ export interface LogStorage {
   /** Remove entries by id (undo, clear demo); returns the full stored log. */
   remove(ids: readonly string[]): Promise<ReviewEvent[]>;
   readDecks(): Promise<ImportedData | null>;
-  /** Store decks; `events` are unioned with the stored log (never replace it). */
-  importDecks(data: ImportedData, events: readonly ReviewEvent[]): Promise<ReviewEvent[]>;
+  /**
+   * Store decks; `events` are unioned with the stored log (never replace it). Pass `base`, the
+   * blob `data` was derived from: if storage moved on since (another tab, a sync), only the
+   * caller's own change is applied on top instead of overwriting what arrived meanwhile.
+   */
+  importDecks(data: ImportedData, events: readonly ReviewEvent[], base?: ImportedData | null): Promise<ReviewEvent[]>;
+  /** Union events into the log (seeding); never removes anything. */
+  appendMany(events: readonly ReviewEvent[]): Promise<ReviewEvent[]>;
   /** Record a settings change for sync (settings themselves live in localStorage). */
   noteSettings(settings: AppearanceSettings): Promise<void>;
   /** Called after every committed local mutation. */
   subscribe(listener: () => void): () => void;
+  /** Called when another tab of this app changed the stored data: reload what is shown. */
+  subscribeExternal(listener: () => void): () => void;
   /** Sync bookkeeping; null when IndexedDB is unavailable (sync is then disabled). */
   sync: SyncLocalStore | null;
 }
@@ -92,9 +102,23 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
   const settingsIO = options.settings ?? defaultSettingsIO;
   const isSyncable = options.isSyncable ?? isSyncableReview;
   const now = options.now ?? Date.now;
-  const listeners = new Set<() => void>();
-  const emit = () => listeners.forEach((l) => { try { l(); } catch { /* listener errors never break storage */ } });
+  const listeners = new Set<() => void>(), external = new Set<() => void>();
+  const notify = (set: Set<() => void>) => set.forEach((l) => { try { l(); } catch { /* listener errors never break storage */ } });
+  // Tell the app's other tabs, so none keeps showing (and later writing back) stale data.
+  let channel: BroadcastChannel | null = null;
+  try {
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(`flipwise-storage:${options.name ?? "flipwise"}`);
+      channel.onmessage = () => notify(external);
+      (channel as unknown as { unref?: () => void }).unref?.(); // never keeps a test runner alive
+    }
+  } catch { /* unsupported: other tabs catch up on reload */ }
+  const emit = () => {
+    notify(listeners);
+    try { channel?.postMessage("changed"); } catch { /* closed */ }
+  };
   const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+  const subscribeExternal = (l: () => void) => { external.add(l); return () => { external.delete(l); }; };
   try {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open(options.name ?? "flipwise", 3);
@@ -150,7 +174,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         }));
       },
       async commit(uid, expectedRev, next, changed) {
-        return run(db, ALL, "readwrite", async (t) => {
+        const result = await run(db, ALL, "readwrite", async (t) => {
           if ((await getBinding(t)) !== uid) return "foreign" as const;
           const meta = await getMeta(t);
           if (meta.rev !== expectedRev) return "conflict" as const;
@@ -164,6 +188,11 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
           });
           return "ok" as const;
         });
+        // Other tabs show what this tab's sync merged in (this tab is told via onApplied).
+        if (result === "ok" && (changed.data || changed.events || changed.settings)) {
+          try { channel?.postMessage("changed"); } catch { /* closed */ }
+        }
+        return result;
       },
       async markPushed(uid, items, stale, staleRecords) {
         return run(db, ["sync"], "readwrite", async (t) => {
@@ -212,7 +241,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
           } else {
             const fresh = emptyMeta(meta.deviceId, true);
             fresh.rev = meta.rev + 1;
-            fresh.records[SETTINGS_KEY] = { u: BASELINE_U, dev: meta.deviceId, h: hashValue(currentSettings) };
+            fresh.records[SETTINGS_KEY] = { u: BASELINE_U, dev: meta.deviceId, h: hashValue(currentSettings), f: uniformStamps(currentSettings, BASELINE_U, meta.deviceId) };
             putAll(t, { events: [], decks: null, meta: fresh });
           }
           store.put({ uid }, "binding");
@@ -227,17 +256,28 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
     const storage: LogStorage = {
       sync,
       subscribe,
+      subscribeExternal,
       readDecks: () => run(db, ["decks"], "readonly", getDecks),
       read: () => run(db, ["reviewLog"], "readonly", getEvents),
       write: async (events) => { await mutate(() => [...events]); },
-      append: (event) => mutate((events) => (events.some((e) => e.id === event.id) ? null : [...events, event])),
+      // isNew is derived (first live review of the card), never trusted from the caller, so
+      // every device computes the identical log.
+      append: (event) => mutate((events, meta) => (events.some((e) => e.id === event.id) || meta.tombs[event.id] ? null : canonicalLog([...events, event]))),
       remove: (ids) => {
         const drop = new Set(ids);
-        return mutate((events) => (events.some((e) => drop.has(e.id)) ? events.filter((e) => !drop.has(e.id)) : null));
+        // Canonical like every merge: dropping a card's first review makes the next one its new one.
+        return mutate((events) => (events.some((e) => drop.has(e.id)) ? canonicalLog(events.filter((e) => !drop.has(e.id))) : null));
       },
-      importDecks: async (data, incoming) => {
+      appendMany: (incoming) =>
+        mutate((events, meta) => {
+          const have = new Set(events.map((e) => e.id));
+          const added = incoming.filter((e) => !have.has(e.id) && !meta.tombs[e.id]);
+          return added.length ? canonicalLog([...events, ...added]) : null;
+        }),
+      importDecks: async (input, incoming, base) => {
         const result = await run(db, ALL, "readwrite", async (t) => {
           const events = await getEvents(t), prev = await getDecks(t), meta = await getMeta(t);
+          const data = base === undefined ? input : (rebaseDecks(prev, base, input) ?? input);
           const have = new Set(events.map((e) => e.id));
           const added = incoming.filter((e) => !have.has(e.id) && !meta.tombs[e.id]);
           const nextEvents = added.length ? canonicalLog([...events, ...added]) : events;
@@ -271,10 +311,17 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         logStore.put(events, "events");
       }
       const syncStore = t.objectStore("sync");
-      if ((await req(syncStore.getKey("meta"))) === undefined) {
-        let settings: AppearanceSettings | null = null;
-        try { settings = settingsIO.load(); } catch { /* settings unavailable */ }
+      let settings: AppearanceSettings | null = null;
+      try { settings = settingsIO.load(); } catch { /* settings unavailable */ }
+      const existing = (await req(syncStore.get("meta"))) as SyncMeta | undefined;
+      if (!existing) {
         syncStore.put(migrateMeta(randomId(), await getDecks(t), settings), "meta");
+      } else {
+        // Meta from before per-field settings: record what each field holds now (same content
+        // only), so the next change stamps just the fields it touches.
+        const m = existing.records[SETTINGS_KEY];
+        if (m && !m.f && settings && m.h === hashValue(settings))
+          syncStore.put({ ...existing, records: { ...existing.records, [SETTINGS_KEY]: { ...m, f: uniformStamps(settings, m.u, m.dev) } } }, "meta");
       }
     });
     return { storage, fallback: false };
@@ -288,6 +335,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
       storage: {
         sync: null,
         subscribe,
+        subscribeExternal,
         readDecks: async () => null,
         importDecks: async () => {
           throw new Error(
@@ -297,6 +345,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         read: readLog,
         write: writeLog,
         append: async (event) => { const next = [...(await readLog()), event]; await writeLog(next); return next; },
+        appendMany: async (events) => { const cur = await readLog(); const have = new Set(cur.map((e) => e.id)); const next = [...cur, ...events.filter((e) => !have.has(e.id))]; await writeLog(next); return next; },
         remove: async (ids) => { const drop = new Set(ids); const next = (await readLog()).filter((e) => !drop.has(e.id)); await writeLog(next); return next; },
         noteSettings: async () => undefined,
       },

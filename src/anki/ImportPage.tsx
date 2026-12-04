@@ -33,7 +33,8 @@ export function ImportPage({
 }: {
   existing: ImportedData | null;
   events: ReviewEvent[];
-  onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
+  /** `base`: the `existing` blob `data` was merged from, so storage can rebase onto newer data. */
+  onCommit: (data: ImportedData, events: ReviewEvent[], base?: ImportedData | null) => Promise<void>;
   /** Embedded use (onboarding): replaces "Go to subjects" with a continue action. */
   onDone?: () => void;
   /** Opens the "Import with your AI" sheet from the Import page. */
@@ -101,6 +102,7 @@ export function ImportPage({
       await onCommit(
         merged.data,
         history ? mergeReviews(events, preview.revlog) : events,
+        existing,
       );
       if (notesText) await saveImportedNotes(notesText, preview, filename).catch(() => null);
       setDone(true);

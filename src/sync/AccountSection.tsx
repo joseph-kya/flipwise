@@ -10,18 +10,18 @@ export function syncStatusLabel(status: SyncStatus, pending: number, now = Date.
     case 'syncing':
       return 'Syncing…';
     case 'offline':
-      return 'Offline, will sync';
+      return pending > 0 ? `Offline · ${plural(pending, 'change')} waiting` : 'Offline, will sync';
     case 'error':
       return 'Couldn’t sync';
     case 'synced': {
-      if (pending > 0) return 'Waiting to sync';
+      if (pending > 0) return `${plural(pending, 'change')} waiting`;
       const min = Math.floor((now - status.at) / 60_000);
       if (min < 1) return 'Synced just now';
       if (min < 60) return `Synced ${min} min ago`;
       return `Synced ${new Date(status.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     }
     default:
-      return pending > 0 ? 'Waiting to sync' : 'Not synced yet';
+      return pending > 0 ? `${plural(pending, 'change')} waiting` : 'Not synced yet';
   }
 }
 

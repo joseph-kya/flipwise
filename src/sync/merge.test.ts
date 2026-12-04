@@ -59,8 +59,17 @@ describe('records', () => {
   });
 
   it('turns a removed card into a tombstone', () => {
-    const meta = stampDecks(stampDecks(emptyMeta('dev-a'), null, deck([card(1), card(2)]), 100), deck([card(1), card(2)]), deck([card(1)]), 200);
+    const meta = stampDecks(stampDecks(emptyMeta('dev-a', true), null, deck([card(1), card(2)]), 100), deck([card(1), card(2)]), deck([card(1)]), 200);
     expect(meta.records[recordKey('card', 'anki:g2:0')]).toMatchObject({ del: true, u: 200, dirty: true });
+  });
+
+  it('a never-signed-in device stamps its creates and deletes as legacy, its edits with the clock', () => {
+    const unbound = emptyMeta('dev-a');
+    let meta = stampDecks(unbound, null, deck([card(1), card(2)]), 100);
+    expect(meta.records[recordKey('card', 'anki:g1:0')]).toMatchObject({ u: 1, dirty: true });
+    meta = stampDecks(meta, deck([card(1), card(2)]), deck([card(1, 'edit')]), 200);
+    expect(meta.records[recordKey('card', 'anki:g1:0')].u).toBe(200);
+    expect(meta.records[recordKey('card', 'anki:g2:0')]).toMatchObject({ del: true, u: 1 });
   });
 
   it('delete vs edit: the newer version wins in either order', () => {

@@ -74,7 +74,8 @@ export interface AiImportFlowProps {
   initialDraft?: string;
   existing: ImportedData | null;
   events: ReviewEvent[];
-  onCommit: (data: ImportedData, events: ReviewEvent[]) => Promise<void>;
+  /** `base`: the `existing` blob `data` was merged from, so storage can rebase onto newer data. */
+  onCommit: (data: ImportedData, events: ReviewEvent[], base?: ImportedData | null) => Promise<void>;
   /** Called when the user finishes after a successful import (e.g. close sheet or advance onboarding). */
   onDone?: () => void;
   /** Label for the post-import primary button. */
@@ -232,7 +233,7 @@ export function AiImportFlow({
     setBusy(true);
     setCommitError('');
     try {
-      await onCommit(merged.data, events);
+      await onCommit(merged.data, events, existing);
       setSavedNotes(await saveImportedNotes(draft, activePreview, sourceName).catch(() => null));
       setImportedData(activePreview);
       setDraft('');

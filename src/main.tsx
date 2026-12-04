@@ -55,9 +55,11 @@ import {
   applyAppearance,
   loadSettings,
   saveSettings,
+  SETTINGS_STORAGE_KEY,
   type AppearanceSettings,
   type EffectiveMotion,
 } from './settings';
+import { requestPersistentStorage } from './sync/persist';
 import { AnimatedNumber } from './motion';
 import {
   Button,
@@ -296,7 +298,8 @@ export function App() {
     );
     if (seeded) {
       try {
-        await storage.write(initialEvents);
+        // A union, never a replace: another tab may have stored real reviews meanwhile.
+        return await storage.appendMany(initialEvents);
       } catch {
         // Keep seeded demo events in memory if persistence fails.
       }
@@ -312,13 +315,20 @@ export function App() {
   };
   const importedRef = useRef(imported);
   importedRef.current = imported;
-  const commitImport = async (data: ImportedData, events: ReviewEvent[]) => {
-    if (!storageRef.current) throw new Error('Storage is not ready.');
+  /**
+   * `base` is the blob `data` was derived from (import pages derive from the `imported` of the
+   * render that gave them this callback). Storage applies only that change on top of what is
+   * stored now, so a stale copy can never delete what another tab or a sync added meanwhile.
+   */
+  const commitImport = async (data: ImportedData, events: ReviewEvent[], base: ImportedData | null = imported) => {
+    const storage = storageRef.current;
+    if (!storage) throw new Error('Storage is not ready.');
     const firstRealDecks = !hasRealDecks(importedRef.current) && hasRealDecks(data);
-    let stored = await storageRef.current.importDecks(data, events);
+    let stored = await storage.importDecks(data, events, base);
     if (firstRealDecks) stored = await retireDemoHistory(stored);
-    setImported(data);
+    setImported((await storage.readDecks()) ?? data);
     setLog(stored);
+    void requestPersistentStorage();
   };
   const reloadFromStorage = async () => {
     const storage = storageRef.current;
@@ -356,6 +366,11 @@ export function App() {
         accountRef.current = account;
         setAccountVersion((v) => v + 1);
         account.start();
+        // Another tab changed decks, history or settings (a rating, an import, its sync): show it.
+        storage.subscribeExternal(() => void reloadFromStorage());
+        window.addEventListener('storage', (e) => {
+          if (e.key === SETTINGS_STORAGE_KEY) setSettings(loadSettings());
+        });
         if (fallback) {
           setStorageNotice('Using local browser storage because IndexedDB is unavailable.');
         }
@@ -386,17 +401,18 @@ export function App() {
   }, []);
 
   const updateSettings = (patch: Partial<AppearanceSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
+    setSettings(() => {
+      // Patch what is stored, not this tab's copy: another tab may have changed other fields.
+      const next = { ...loadSettings(), ...patch };
       saveSettings(next);
       void storageRef.current?.noteSettings(next).catch(() => undefined);
       return next;
     });
   };
 
-  const persistImportedDecks = (nextData: ImportedData) => {
+  const persistImportedDecks = (nextData: ImportedData, base: ImportedData | null) => {
     setImported(nextData);
-    void storageRef.current?.importDecks(nextData, []).catch(() => {
+    void storageRef.current?.importDecks(nextData, [], base).catch(() => {
       setStorageNotice('Could not save study options. Please try again.');
     });
   };
@@ -412,7 +428,7 @@ export function App() {
           return next ? { ...rest, study: next } : rest;
         }),
       };
-      persistImportedDecks(updated);
+      persistImportedDecks(updated, cur);
       return;
     }
     setDemoStudy((prev) => {
@@ -442,7 +458,7 @@ export function App() {
           };
         }),
       };
-      persistImportedDecks(updated);
+      persistImportedDecks(updated, cur);
       return;
     }
     const key = `${subjectId}/${lectureId}`;
@@ -838,8 +854,9 @@ export function App() {
           appearance={settings}
           onAppearance={updateSettings}
           onAddStarter={async (pack, ids) => {
-            const { data } = mergeImport(importedRef.current, starterImport(pack, ids), log);
-            await commitImport(data, log);
+            const base = importedRef.current;
+            const { data } = mergeImport(base, starterImport(pack, ids), log);
+            await commitImport(data, log, base);
           }}
           renderImport={(onDone) => (
             <Suspense fallback={<div className="section-stack" />}>

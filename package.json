@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "test:emulator": "npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-flipwise 'vitest run --config vitest.emulator.config.ts'",
+    "sync:e2e": "VITE_FIREBASE_EMULATOR=1 vite build && npx -y firebase-tools@15.37.0 emulators:exec --only auth,firestore --project demo-flipwise 'node scripts/sync-two-context.cjs'",
     "build:starter": "vite-node scripts/build-starter-pack.ts --",
     "build:notes": "vite-node scripts/build-lecture-notes.ts --",
     "perf:bench": "node scripts/perf-bench.cjs"

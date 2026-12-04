@@ -43,11 +43,9 @@ let seq = 0;
 export async function makeDevice(label: string, startClock = 10_000) {
   let settings: AppearanceSettings = { ...DEFAULT_SETTINGS };
   const clock = { now: startClock };
-  const { storage } = await openReviewStorage({
-    name: `flipwise-test-${label}-${++seq}`,
-    settings: { load: () => settings, save: (s) => { settings = s; } },
-    now: () => clock.now,
-  });
+  const name = `flipwise-test-${label}-${++seq}`;
+  const settingsIO = { load: () => settings, save: (s: AppearanceSettings) => { settings = s; } };
+  const { storage } = await openReviewStorage({ name, settings: settingsIO, now: () => clock.now });
   const local = storage.sync!;
   return {
     storage,
@@ -61,6 +59,8 @@ export async function makeDevice(label: string, startClock = 10_000) {
       const engine = new SyncEngine({ local, cloud, uid, isSyncable: isSyncableReview, now: () => clock.now, timeoutMs: 0 });
       return { prep, engine };
     },
+    /** A second tab of the same app: same IndexedDB and settings, its own in-memory state. */
+    openTab: async () => (await openReviewStorage({ name, settings: settingsIO, now: () => clock.now })).storage,
     async state() {
       const s = await local.load();
       return { data: s.data, events: s.events, meta: s.meta, settings: s.settings };

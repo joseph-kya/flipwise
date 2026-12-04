@@ -16,7 +16,17 @@ export interface RecMeta {
   h: string;
   del?: true;
   dirty?: true;
+  /** Settings only: per-field versions, so independent fields merge instead of one overwriting all. */
+  f?: FieldStamps;
 }
+
+/** Version of one settings field: same (u, dev, h) total order as records. */
+export interface FieldStamp {
+  u: number;
+  dev: string;
+  h: string;
+}
+export type FieldStamps = Record<string, FieldStamp>;
 
 export interface SyncMeta {
   v: 1;
@@ -234,33 +244,138 @@ export function cloneMeta(meta: SyncMeta): SyncMeta {
 export function migrateMeta(deviceId: string, data: ImportedData | null, settings: AppearanceSettings | null): SyncMeta {
   const meta = emptyMeta(deviceId);
   for (const [key, rec] of decompose(data)) meta.records[key] = { u: LEGACY_U, dev: deviceId, h: hashValue(rec.d) };
-  if (settings) meta.records[SETTINGS_KEY] = { u: LEGACY_U, dev: deviceId, h: hashValue(settings) };
+  if (settings) meta.records[SETTINGS_KEY] = { u: LEGACY_U, dev: deviceId, h: hashValue(settings), f: uniformStamps(settings, LEGACY_U, deviceId) };
   return meta;
 }
 
+/**
+ * Stamp changed deck records. A device that has never been bound to an account has seen none of
+ * the account's history, so the records it creates or deletes there are stamped LEGACY_U: on the
+ * first sign-in they fill gaps in the account but never override it (a starter set added on a
+ * fresh phone must not undo card edits or deletions made on the laptop). Edits of an existing
+ * record are real edits and use the hybrid clock in every state.
+ */
 export function stampDecks(meta: SyncMeta, prev: ImportedData | null, next: ImportedData | null, now: number): SyncMeta {
   const out = cloneMeta(meta);
   const before = decompose(prev), after = decompose(next);
+  const fresh = (m: RecMeta | undefined) => (meta.bound ? nextU(now, m) : LEGACY_U);
   for (const [key, rec] of after) {
     const h = hashValue(rec.d), m = out.records[key];
-    if (!m || m.del || m.h !== h) out.records[key] = { u: nextU(now, m), dev: meta.deviceId, h, dirty: true };
+    if (m && !m.del && m.h === h) continue;
+    out.records[key] = { u: !m || m.del ? fresh(m) : nextU(now, m), dev: meta.deviceId, h, dirty: true };
   }
   for (const key of before.keys()) {
     if (after.has(key)) continue;
     const m = out.records[key];
-    if (!m?.del) out.records[key] = { u: nextU(now, m), dev: meta.deviceId, h: '', del: true, dirty: true };
+    if (!m?.del) out.records[key] = { u: fresh(m), dev: meta.deviceId, h: '', del: true, dirty: true };
   }
   return out;
 }
 
+/**
+ * Apply the caller's change (base -> next) onto what is stored now, per record. Callers build
+ * `next` from an in-memory copy that can be stale (another tab, or a sync that landed meanwhile);
+ * writing it whole would silently delete everything that arrived since. Unchanged underneath:
+ * `next` is returned as is.
+ */
+export function rebaseDecks(current: ImportedData | null, base: ImportedData | null, next: ImportedData | null): ImportedData | null {
+  if (current === base) return next;
+  const cur = decompose(current), b = decompose(base), n = decompose(next);
+  const same = cur.size === b.size && [...b].every(([k, r]) => { const c = cur.get(k); return !!c && hashValue(c.d) === hashValue(r.d); });
+  if (same) return next;
+  for (const [key, rec] of n) {
+    const was = b.get(key);
+    if (!was || hashValue(was.d) !== hashValue(rec.d)) cur.set(key, rec);
+  }
+  for (const key of b.keys()) if (!n.has(key)) cur.delete(key);
+  const merged = materialize(cur.values(), next ?? current);
+  if (merged && current?.media && next?.media !== current.media) merged.media = { ...current.media, ...(next?.media ?? {}) };
+  return merged;
+}
+
+/** Every settings field stamped with one version (fresh meta, or an old meta without `f`). */
+export function uniformStamps(settings: AppearanceSettings, u: number, dev: string): FieldStamps {
+  const f: FieldStamps = {};
+  for (const [k, v] of Object.entries(settings)) f[k] = { u, dev, h: hashValue(v) };
+  return f;
+}
+
+/**
+ * Stamp a local settings change per field: only the fields whose value changed get the new
+ * version, so a device that changed its accent never overrides the retention set elsewhere.
+ * The record version (`u`) still moves past every field, which is what older clients compare.
+ */
 export function stampSettings(meta: SyncMeta, settings: AppearanceSettings, now: number): SyncMeta {
   const h = hashValue(settings), m = meta.records[SETTINGS_KEY];
-  if (m && m.h === h && !m.del) return meta;
+  if (m && m.h === h && !m.del && m.f) return meta;
   const out = cloneMeta(meta);
-  out.records[SETTINGS_KEY] = m
-    ? { u: nextU(now, m), dev: meta.deviceId, h, dirty: true }
-    : { u: LEGACY_U, dev: meta.deviceId, h };
+  if (!m) {
+    out.records[SETTINGS_KEY] = { u: LEGACY_U, dev: meta.deviceId, h, f: uniformStamps(settings, LEGACY_U, meta.deviceId) };
+    return out;
+  }
+  if (m.h === h && !m.del) {
+    // Old meta without field versions: same content, so just record what each field holds.
+    out.records[SETTINGS_KEY] = { ...m, f: uniformStamps(settings, m.u, m.dev) };
+    return out;
+  }
+  const u = nextU(now, m);
+  const f: FieldStamps = {};
+  for (const [k, v] of Object.entries(settings)) {
+    const fh = hashValue(v), prev = m.f?.[k];
+    f[k] = prev && prev.h === fh ? prev : { u, dev: meta.deviceId, h: fh };
+  }
+  out.records[SETTINGS_KEY] = { u, dev: meta.deviceId, h, f, dirty: true };
   return out;
+}
+
+function readFieldStamps(raw: unknown): FieldStamps | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: FieldStamps = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const x = v as Partial<FieldStamp> | null;
+    if (x && typeof x.u === 'number' && Number.isFinite(x.u) && typeof x.dev === 'string') out[k] = { u: x.u, dev: x.dev, h: '' };
+  }
+  return out;
+}
+
+/**
+ * Per-field last-writer-wins merge of the settings record (an LWW map: commutative, associative,
+ * idempotent). Only fields the remote doc actually carries compete, so a doc from an older client
+ * that lacks a newer field never resets it to its default. Returns null when nothing changes.
+ */
+export function mergeSettings(
+  local: { settings: AppearanceSettings | null; m: RecMeta | undefined },
+  remote: { u: number; dev: string; d: Record<string, unknown>; f: FieldStamps | null },
+  deviceId: string,
+): { settings: AppearanceSettings; m: RecMeta; changed: boolean } {
+  const base = local.settings ?? sanitizeSettings(remote.d);
+  const localF = local.m?.f ?? (local.m ? uniformStamps(base, local.m.u, local.m.dev) : uniformStamps(base, -1, ''));
+  const values: Record<string, unknown> = { ...base };
+  const f: FieldStamps = {};
+  let remoteMissing = false; // the remote doc lacks something we hold (or holds an older value)
+  for (const k of Object.keys(base)) {
+    const mine = localF[k] ?? { u: -1, dev: '', h: hashValue(values[k]) };
+    if (!(k in remote.d)) { f[k] = mine; if (mine.u > BASELINE_U) remoteMissing = true; continue; }
+    const v = (sanitizeSettings({ ...base, [k]: remote.d[k] }) as unknown as Record<string, unknown>)[k];
+    const rs = remote.f?.[k] ?? { u: remote.u, dev: remote.dev, h: '' };
+    const theirs: FieldStamp = { u: rs.u, dev: rs.dev, h: hashValue(v) };
+    const cmp = compareVersion(theirs, mine);
+    if (cmp > 0) { values[k] = v; f[k] = theirs; }
+    else { f[k] = mine; if (cmp < 0 && mine.u > BASELINE_U) remoteMissing = true; }
+  }
+  const settings = sanitizeSettings(values);
+  const h = hashValue(settings);
+  const top = [local.m, { u: remote.u, dev: remote.dev, h: '' }]
+    .filter((x): x is Pick<RecMeta, 'u' | 'dev' | 'h'> => !!x)
+    .reduce((a, b) => (compareVersion(a, b) >= 0 ? a : b));
+  const fieldMax = Object.values(f).reduce((n, s) => Math.max(n, s.u), 0);
+  const m: RecMeta = remoteMissing
+    // Our merge holds versions the cloud lacks: publish it with a version past both.
+    ? { u: Math.max(top.u, fieldMax) + 1, dev: deviceId, h, f, dirty: true }
+    // Everything we hold is already in the cloud (possibly with more): clean.
+    : { u: Math.max(top.u, fieldMax), dev: top.dev, h, f };
+  const changed = !local.settings || hashValue(local.settings) !== h;
+  return { settings, m, changed };
 }
 
 export type IsSyncable = (e: ReviewEvent) => boolean;
@@ -376,16 +491,20 @@ export function mergePulled(
     if (!r) continue;
     seen.add(r.key);
     const local = meta.records[r.key];
-    const cmp = local ? compareVersion(r, local) : 1;
+    if (r.c === 'settings') {
+      if (r.key !== SETTINGS_KEY || !r.d) continue;
+      const merged = mergeSettings({ settings, m: local }, { u: r.u, dev: r.dev, d: r.d, f: readFieldStamps(doc.data.f) }, meta.deviceId);
+      meta.records[r.key] = merged.m;
+      if (merged.changed) { settings = merged.settings; settingsChanged = true; }
+      continue;
+    }
+    // On this device's first full merge, versions it made before it ever saw the account
+    // (LEGACY_U) yield to whatever the account already holds, even another device's legacy copy.
+    const joining = opts.full && local !== undefined && local.u <= LEGACY_U && r.u >= LEGACY_U && (r.dev !== local.dev || r.h !== local.h);
+    const cmp = !local || joining ? 1 : compareVersion(r, local);
     if (cmp > 0) {
       meta.records[r.key] = { u: r.u, dev: r.dev, h: r.d ? hashValue(r.d) : '', ...(r.del ? { del: true as const } : {}) };
-      if (r.c === 'settings') {
-        if (r.d) {
-          const next = sanitizeSettings(r.d);
-          meta.records[r.key].h = hashValue(next);
-          if (!settings || hashValue(settings) !== hashValue(next)) { settings = next; settingsChanged = true; }
-        }
-      } else if (r.del) {
+      if (r.del) {
         if (live.delete(r.key)) dataChanged = true;
       } else {
         const prev = live.get(r.key);
@@ -475,9 +594,14 @@ export function planPush(state: SyncState, isSyncable: IsSyncable): PushPlan {
     if (!m.dirty || m.u <= BASELINE_U) continue;
     const parsed = parseRecordKey(key);
     if (!parsed) continue;
-    const d = m.del ? null : parsed.c === 'settings' ? (state.settings as unknown as Record<string, unknown> | null) : (live.get(key)?.d ?? null);
+    // Settings go through the whitelist again: only known appearance/study fields ever leave the
+    // device (device-only secrets such as AI keys live elsewhere and can never ride along).
+    const d = m.del ? null : parsed.c === 'settings'
+      ? (state.settings ? (sanitizeSettings(state.settings) as unknown as Record<string, unknown>) : null)
+      : (live.get(key)?.d ?? null);
     if (!m.del && !d) { staleRecords.push(key); continue; }
-    const data = { c: parsed.c, id: parsed.id, u: m.u, dev: m.dev, h: m.h, ...(m.del ? { del: true } : {}), d };
+    const f = parsed.c === 'settings' && m.f ? Object.fromEntries(Object.entries(m.f).map(([k, s]) => [k, { u: s.u, dev: s.dev }])) : undefined;
+    const data = { c: parsed.c, id: parsed.id, u: m.u, dev: m.dev, h: m.h, ...(m.del ? { del: true } : {}), d, ...(f ? { f } : {}) };
     const bytes = JSON.stringify(data).length;
     if (bytes > MAX_RECORD_BYTES) { oversize.push(key); continue; }
     records.push({ kind: 'record', key, u: m.u, dev: m.dev, bytes, write: { collection: 'records', id: key, data, merge: false } });

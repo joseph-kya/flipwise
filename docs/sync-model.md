@@ -21,7 +21,7 @@ what the adversarial review found (see the last section).
 | Imported subjects (`Subject` minus lectures) | `subject` records | LWW per record |
 | Lectures / Anki decks (`Lecture` minus cards) | `deck` records | LWW per record |
 | Cards (`ImportedCard`, which carry their note's fields, tags and guid) | `card` records | LWW per record |
-| Appearance + study settings (`AppearanceSettings`) | one `settings` record | LWW per record |
+| Appearance + study settings (`AppearanceSettings`) | one `settings` record | LWW per field (`f`), see docs/sync-audit.md |
 
 There is no separate note entity in Flipwise. A note's fields are carried by each of its cards,
 and a re-import updates all sibling cards in the same local write.
@@ -97,6 +97,9 @@ users/{uid}/reviews/{yyyy-mm-dd}            // UTC day of the review's `at`
   write `users/{uid}/**`.
 
 ## Merge rules
+
+Updated December 2026: see `docs/sync-audit.md` for the per-field settings merge, legacy stamps on
+never-signed-in devices, rebased deck writes and cross-tab change notification.
 
 ### Records (subject, deck, card, settings): last writer wins per record
 
