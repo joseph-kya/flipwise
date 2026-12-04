@@ -68,39 +68,41 @@ void main() {
   float t = uTime;
 
   // Interactive fluid field: finger pushes and swirls domain coordinates like liquid.
-  vec2 d = vec2((uv.x - uPtr.x) * asp, uv.y - uPtr.y);
-  float r2 = dot(d, d);
-  float basin = exp(-r2 * 2.2) * uTouch;
-  float influence = exp(-r2 * 4.5) * uTouch;
-  float core = exp(-r2 * 12.0) * uTouch;
-
+  // Guarded on uniform uTouch so idle 30fps drift skips exp/cos/sin/length ALU per pixel (identical pixels).
   vec2 ptrWarp = vec2(0.0);
+  float influence = 0.0;
   float lift = 0.0;
   float bloom = 0.0;
-  if (uSwirl > 0.5) {
-    float spd = length(uFlow);
-    float spin = (uFlow.x - uFlow.y) >= 0.0 ? 1.0 : -1.0;
-    float ang = spin * (0.65 * core + 1.45 * influence * clamp(spd * 0.9 + 0.35, 0.0, 2.0));
-    float cs = cos(ang);
-    float sn = sin(ang);
-    vec2 rotD = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) - d;
-    ptrWarp = -uFlow * (1.15 * basin + 0.45 * core) + rotD * 1.15;
-    lift = 0.34 * influence + 0.24 * basin * clamp(spd, 0.0, 1.4);
-    bloom = core * 0.22 + influence * clamp(spd * 0.14, 0.0, 0.18);
-
-    if (uRipple > 0.001) {
-      vec2 rd = vec2((uv.x - uRipplePos.x) * asp, uv.y - uRipplePos.y);
-      float rDist = length(rd);
-      float ringR = uRipple * 1.15;
-      float fade = (1.0 - uRipple) * (1.0 - uRipple);
-      float wave = exp(-pow((rDist - ringR) * 6.5, 2.0)) * fade;
-      ptrWarp -= (rd / (rDist + 0.001)) * (wave * 0.32);
-      lift += wave * 0.36;
-      bloom += wave * 0.32;
+  if (uTouch > 0.001) {
+    vec2 d = vec2((uv.x - uPtr.x) * asp, uv.y - uPtr.y);
+    float r2 = dot(d, d);
+    float basin = exp(-r2 * 2.2) * uTouch;
+    influence = exp(-r2 * 4.5) * uTouch;
+    float core = exp(-r2 * 12.0) * uTouch;
+    if (uSwirl > 0.5) {
+      float spd = length(uFlow);
+      float spin = (uFlow.x - uFlow.y) >= 0.0 ? 1.0 : -1.0;
+      float ang = spin * (0.65 * core + 1.45 * influence * clamp(spd * 0.9 + 0.35, 0.0, 2.0));
+      float cs = cos(ang);
+      float sn = sin(ang);
+      vec2 rotD = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) - d;
+      ptrWarp = -uFlow * (1.15 * basin + 0.45 * core) + rotD * 1.15;
+      lift = 0.34 * influence + 0.24 * basin * clamp(spd, 0.0, 1.4);
+      bloom = core * 0.22 + influence * clamp(spd * 0.14, 0.0, 0.18);
+    } else {
+      // Still / reduced motion: no swirl, at most a faint static highlight on press.
+      bloom = core * 0.08;
     }
-  } else {
-    // Still / reduced motion: no swirl, at most a faint static highlight on press.
-    bloom = core * 0.08;
+  }
+  if (uSwirl > 0.5 && uRipple > 0.001) {
+    vec2 rd = vec2((uv.x - uRipplePos.x) * asp, uv.y - uRipplePos.y);
+    float rDist = length(rd);
+    float ringR = uRipple * 1.15;
+    float fade = (1.0 - uRipple) * (1.0 - uRipple);
+    float wave = exp(-pow((rDist - ringR) * 6.5, 2.0)) * fade;
+    ptrWarp -= (rd / (rDist + 0.001)) * (wave * 0.32);
+    lift += wave * 0.36;
+    bloom += wave * 0.32;
   }
 
   // Domain warp: three octaves of sines give the liquid S-curves.
