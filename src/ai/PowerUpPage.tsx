@@ -14,7 +14,7 @@ import {
   Switch,
   type SelectOption,
 } from '../ui';
-import { beginOpenRouter, finishOpenRouter, geminiModels } from './connect';
+import { beginOpenRouter, finishOpenRouter, geminiModels, hasPendingOpenRouter } from './connect';
 import { EmbeddingSettings } from './EmbeddingSettings';
 import { ModelSettings } from './ModelSettings';
 import { providerName } from './providers';
@@ -138,7 +138,7 @@ export function PowerUpPage({ subjects }: { subjects: readonly Subject[] }) {
         footer={
           router
             ? 'Recommended. The default model is fast and rarely fails. Data policies vary by model.'
-            : 'Recommended. Sign in to use free models; the default is fast and rarely fails. Connect on each device: the key stays here and never syncs. Data policies vary by model.'
+            : `Recommended. Sign in to use free models; the default is fast and rarely fails. Connect on each device: the key stays here and never syncs.${hasPendingOpenRouter() ? ' New OpenRouter accounts can end on its home page after sign-up: tap Connect again to authorize.' : ''} Data policies vary by model.`
         }
       >
         <Group ariaLabel="OpenRouter">

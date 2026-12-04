@@ -57,6 +57,17 @@ export function openRouterReturnHash(): string {
     return '#/settings/ai';
   }
 }
+/**
+ * A connection was started on this tab but never came back with a code: typically a brand-new
+ * OpenRouter account, whose sign-up ends on OpenRouter's home page instead of the Authorize screen.
+ */
+export function hasPendingOpenRouter(): boolean {
+  try {
+    return !!sessionStorage.getItem(VERIFIER) && !new URL(location.href).searchParams.has('code');
+  } catch {
+    return false;
+  }
+}
 export async function beginOpenRouter(
   root = new URL(import.meta.env.BASE_URL, location.origin).href,
   returnHash = '#/settings/ai',

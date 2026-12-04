@@ -2117,19 +2117,14 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   isolation: isolate;
   color: #fff;
 }
-:root[data-gradient="on"] .onboarding .on-stage::before {
-  content: '';
-  position: absolute;
-  inset: -64px -96px;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(
-    closest-side at 50% 50%,
-    color-mix(in srgb, var(--g-deep) 74%, transparent) 0%,
-    color-mix(in srgb, var(--g-deep) 65%, transparent) 44%,
-    color-mix(in srgb, var(--g-deep) 32%, transparent) 74%,
-    transparent 100%
-  );
+:root[data-gradient="on"] .onboarding .on-stage::before { content: none; }
+/* Contrast on the glyphs, not a dark blob behind the block (that read as a "black hole"). */
+:root[data-gradient="on"] .onboarding .on-stage :is(.ob-title, .ob-lead, .ob-note),
+:root[data-gradient="on"] .onboarding :is(.ob-note, .ob-head).on-stage {
+  text-shadow:
+    0 1px 1px rgb(0 0 0 / .32),
+    0 1px 3px rgb(0 0 0 / .26),
+    0 0 12px color-mix(in srgb, var(--g-deep) 60%, transparent);
 }
 :root[data-gradient="on"] .onboarding .on-stage .ob-title { color: #fff; }
 :root[data-gradient="on"] .onboarding .on-stage .ob-lead { color: rgba(255, 255, 255, 0.86); }
@@ -4090,12 +4085,13 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
 
 .cd { display: flex; flex-direction: column; gap: var(--spacing-3); }
 .cd-picker .segmented { position: relative; z-index: 2; }
-.cd-window { overflow: hidden; padding: 0; }
+/* Nested corners are concentric: inner radius = outer radius - inset, so nothing grazes a curve. */
+.cd-window { overflow: hidden; padding: 0; border-radius: 24px; }
 .cd-bar { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--separator); background: color-mix(in srgb, var(--hue) 10%, var(--surface)); }
 .cd-dots { display: inline-flex; gap: 5px; }
 .cd-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--fill-strong, rgba(127,127,127,.35)); }
 .cd-url { flex: 1; text-align: center; font-size: 11px; color: var(--label-secondary); padding-right: 30px; }
-.cd-stage { position: relative; height: 184px; }
+.cd-stage { position: relative; height: 212px; }
 .cd-screen { position: absolute; inset: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--label); }
 .cd-heading { font-weight: 700; font-size: 14px; animation: ob-fade 240ms var(--ease-out) backwards; }
 .cd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -4139,17 +4135,17 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
 .cd-chip { padding: 4px 9px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--hue) 16%, transparent); color: var(--label); font-size: 11.5px; font-weight: 600; animation: cd-pop-in 420ms var(--ease-spring-pop, ease-out) calc(2600ms + var(--i, 0) * 260ms) backwards; }
 .cd-cursor { position: absolute; z-index: 3; width: 18px; height: 18px; pointer-events: none; animation: cd-cursor-in 700ms var(--ease-move, ease-in-out) 100ms backwards; filter: drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
 .cd-tap { position: absolute; left: -9px; top: -9px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--hue); opacity: 0; animation: cd-tap 500ms var(--ease-out) 800ms; }
-.cd-timeline { display: flex; gap: 4px; padding: 0 12px 10px; }
+.cd-timeline { display: flex; gap: 4px; padding: 2px 22px 16px; }
 .cd-tick { position: relative; flex: 1; height: 3px; border-radius: 2px; background: var(--fill); overflow: hidden; }
 .cd-tick::after { content: ''; position: absolute; inset: 0; background: var(--hue); transform-origin: left; transform: scaleX(0); }
 .cd-tick.is-done::after { transform: scaleX(1); }
 .cd-tick.is-current::after { animation: cd-progress var(--dur, 3000ms) linear forwards; }
 
-.cd-steps { list-style: none; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
-.cd-step { padding: 4px 6px 8px; border-radius: 12px; transition: background-color 240ms var(--ease-out); }
+.cd-steps { --cd-outer: var(--radius-md); --cd-inset: 8px; list-style: none; margin: 0; padding: var(--cd-inset); display: flex; flex-direction: column; gap: 2px; border-radius: var(--cd-outer); }
+.cd-step { padding: 6px 14px 12px; border-radius: calc(var(--cd-outer) - var(--cd-inset)); transition: background-color 240ms var(--ease-out); }
 .cd-step.is-current { background: var(--accent-tint); }
 .cd-step-btn { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 6px 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.cd-step .cf { margin-left: 40px; }
+.cd-step .cf { margin-left: 40px; border-radius: calc(var(--cd-outer) - var(--cd-inset) - 12px); }
 .cd-num { transition: background-color 240ms var(--ease-out), color 240ms var(--ease-out); }
 .cd-step.is-current .cd-num { background: var(--accent); color: #fff; }
 .cd-step.is-done .cd-num { background: var(--sem-green-bg); color: var(--sem-green); }
@@ -4193,10 +4189,11 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
 .pw-feature { display: flex; flex-direction: column; animation: cd-rise 380ms var(--ease-out) calc(250ms + var(--i, 0) * 90ms) backwards; }
 .pw-feature-title { font-weight: 650; font-size: var(--text-sm); }
 .pw-feature-sub { font-size: var(--text-xs); color: var(--label-secondary); }
-.pw-how { padding: var(--spacing-4); display: flex; flex-direction: column; gap: var(--spacing-4); }
+.pw-how { padding: 20px; display: flex; flex-direction: column; gap: var(--spacing-4); }
 .pw-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: var(--text-sm); }
 .pw-steps li { display: flex; align-items: center; gap: 12px; }
 .pw-fine { font-size: var(--text-xs); }
+.pw-retry { padding: 12px 14px; border-radius: 16px; background: var(--accent-tint); color: var(--label); }
 .setup-replay { margin-top: var(--spacing-5); }
 
 @keyframes cd-rise { from { opacity: 0; transform: translate3d(0, 8px, 0); } }

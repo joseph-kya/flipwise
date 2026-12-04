@@ -14,6 +14,7 @@ import { Onboarding, type OnboardingProps } from './Onboarding';
 vi.mock('../ai/connect', () => ({
   beginOpenRouter: vi.fn(async () => 'https://openrouter.ai/auth'),
   finishOpenRouter: vi.fn(async () => false),
+  hasPendingOpenRouter: vi.fn(() => false),
 }));
 
 vi.mock('../ai/storage', () => ({

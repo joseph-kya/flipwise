@@ -393,7 +393,8 @@
 }
 /* Reduced gradient: the 48b85d6 veil, a subtle full-viewport radial over the calm even field. */
 .home-backdrop-scrim.is-reduced {
-  background: radial-gradient(85% 70% at 50% 48%, color-mix(in srgb, var(--g-deep) 44%, transparent) 0%, color-mix(in srgb, var(--g-deep) 24%, transparent) 100%);
+  /* Even tint, no centre: a radial here read as a dark oval. */
+  background: color-mix(in srgb, var(--g-deep) 30%, transparent);
 }
 :root[data-gradient="off"] .home-backdrop-scrim { display: none; }
 :root[data-gradient="on"][data-home-bg="on"] .app-home {
@@ -442,17 +443,14 @@
   position: relative;
   isolation: isolate;
 }
-:root[data-gradient="on"][data-home-bg="on"]:not([data-gradient-reduced="on"]) .home-stage::before {
-  content: '';
-  position: absolute;
-  inset: -12% -22%;
-  z-index: -1;
-  pointer-events: none;
-  /* Feathered by its own stops (a blur filter here was recomposited every shader frame). */
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--g-deep) 58%, transparent) 0%, color-mix(in srgb, var(--g-deep) 44%, transparent) 40%, color-mix(in srgb, var(--g-deep) 20%, transparent) 72%, transparent 100%);
-}
+/* No veil blob behind the stage: a centred dark radial read as a "black hole" whenever a bright
+   blob drifted near it. Contrast now lives on the glyphs themselves (text-shadow below). */
 :root[data-gradient="on"][data-home-bg="on"] :is(.home-date, .home-breakdown, .home-sub, .home-count, .home-headline, .home-label) {
-  text-shadow: 0 1px 2px rgb(0 0 0 / .28), 0 2px 18px color-mix(in srgb, var(--g-deep) 70%, transparent);
+  /* Tight, glyph-hugging shadows: a crisp edge plus a short soft halo that never reads as a shape. */
+  text-shadow:
+    0 1px 1px rgb(0 0 0 / .32),
+    0 1px 3px rgb(0 0 0 / .26),
+    0 0 10px color-mix(in srgb, var(--g-deep) 55%, transparent);
 }
 :root[data-gradient="on"][data-home-bg="on"] :is(.home-date, .home-breakdown) {
   font-weight: 600;

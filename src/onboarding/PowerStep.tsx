@@ -4,7 +4,7 @@
  * the flow's progress is persisted, so it resumes on this step and finishes the key exchange.
  */
 import { useEffect, useState, type CSSProperties } from 'react';
-import { beginOpenRouter, finishOpenRouter } from '../ai/connect';
+import { beginOpenRouter, finishOpenRouter, hasPendingOpenRouter } from '../ai/connect';
 import { getAiSettings, getKey, writeLocal } from '../ai/storage';
 import { Button, CheckIcon, SparklesIcon } from '../ui';
 
@@ -53,12 +53,34 @@ export function PowerStep({
 }) {
   const { connected, error, setError } = useOpenRouter();
   const [busy, setBusy] = useState(false);
+  /** Came back without authorizing (e.g. OpenRouter's sign-up skipped the Authorize screen). */
+  const [retry, setRetry] = useState(hasPendingOpenRouter);
+
+  // Coming back from OpenRouter (back button, closing its tab or in-app browser) must never leave
+  // the button stuck on "Opening…": reset whenever this page is shown or focused again.
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === 'hidden') return;
+      setBusy(false);
+      setRetry(hasPendingOpenRouter());
+    };
+    window.addEventListener('pageshow', back);
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('pageshow', back);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, []);
 
   const connect = async () => {
     setBusy(true);
     setError('');
     try {
       location.assign(await beginOpenRouter(undefined, returnHash));
+      // If nothing navigated (blocked, or opened elsewhere), don't stay disabled.
+      window.setTimeout(() => setBusy(false), 6000);
     } catch {
       setBusy(false);
       setError('Could not start the connection. Please try again.');
@@ -110,12 +132,23 @@ export function PowerStep({
               <span className="ob-step-num">2</span>Choose “Continue with Google”
             </li>
             <li>
-              <span className="ob-step-num">3</span>Approve, and you’re back here
+              <span className="ob-step-num">3</span>Tap Authorize, and you’re back here
             </li>
           </ol>
+          {retry && (
+            <p className="ob-note pw-retry" role="status">
+              Didn’t see an Authorize button? New OpenRouter accounts land on its home page after sign-up. Tap
+              Connect again: you’re signed in now, so it goes straight to Authorize and back here.
+            </p>
+          )}
           <Button variant="primary" size="full" disabled={busy || connected === null} onClick={() => void connect()}>
-            {busy ? 'Opening OpenRouter…' : 'Connect OpenRouter (free)'}
+            {busy ? 'Opening OpenRouter…' : retry ? 'Connect again' : 'Connect OpenRouter (free)'}
           </Button>
+          {!retry && (
+            <p className="ob-note pw-fine">
+              New to OpenRouter? If sign-up leaves you on its home page, come back here and tap Connect once more.
+            </p>
+          )}
           <p className="ob-note pw-fine">
             Connect once on each device: the key stays on this device and never syncs. 18+. Requests send the cards
             and notes you use to the model provider.
