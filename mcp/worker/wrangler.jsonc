@@ -1,4 +1,4 @@
-// Flipwise remote MCP Worker. Placeholders only: no account id, no real KV ids (see DEPLOY.md).
+// Flipwise remote MCP Worker. See DEPLOY.md for deployment instructions.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "flipwise-mcp",
@@ -9,10 +9,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "kv_namespaces": [
     // `npx wrangler kv namespace create OAUTH_KV`, then paste the id here.
-    { "binding": "OAUTH_KV", "id": "REPLACE_WITH_OAUTH_KV_NAMESPACE_ID" }
+    { "binding": "OAUTH_KV", "id": "a9634d6e265d4bbe9484825bb2171a20" }
   ],
   "vars": {
-    "PUBLIC_URL": "https://flipwise-mcp.REPLACE_WITH_SUBDOMAIN.workers.dev",
+    "PUBLIC_URL": "https://flipwise-mcp.joseph-kya.workers.dev",
     "FIREBASE_PROJECT_ID": "flipwise-51efa",
     "SIGNIN_URL": "https://joseph-kya.github.io/flipwise/mcp-auth.html",
     "ALLOW_LOOPBACK_REDIRECTS": "0",
