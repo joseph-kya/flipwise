@@ -426,16 +426,35 @@
   }
 }
 :root[data-gradient="on"][data-home-bg="on"] .tabbar {
-  background: color-mix(in srgb, var(--g0) 58%, transparent);
-  border-top-color: rgba(255, 255, 255, .14);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
+  --tabbar-bg: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--g0) 46%, rgba(255, 255, 255, 0.12)) 0%,
+    color-mix(in srgb, var(--g0) 58%, rgba(0, 0, 0, 0.1)) 100%
+  );
+  --tabbar-border: rgba(255, 255, 255, 0.2);
+  --tabbar-specular-top: rgba(255, 255, 255, 0.3);
+  --tabbar-specular-bottom: rgba(255, 255, 255, 0.07);
+  --tabbar-shadow-far: rgba(0, 0, 0, 0.44);
+  --tabbar-shadow-near: rgba(0, 0, 0, 0.24);
+  --tabbar-pill-top-bg: rgba(255, 255, 255, 0.22);
+  --tabbar-pill-bottom-bg: rgba(255, 255, 255, 0.11);
+  --tabbar-pill-top: rgba(255, 255, 255, 0.32);
+  --tabbar-pill-rim: rgba(255, 255, 255, 0.16);
+  --tabbar-pill-shadow-color: rgba(0, 0, 0, 0.16);
+  --tabbar-fg-active: #ffffff;
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(24px) saturate(185%);
 }
 :root[data-gradient="on"][data-home-bg="on"] .tab-item {
-  color: rgba(255, 255, 255, .74);
+  color: rgba(255, 255, 255, 0.78);
 }
 :root[data-gradient="on"][data-home-bg="on"] .tab-item[aria-current="page"] {
   color: #fff;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-gradient="on"][data-home-bg="on"] .tab-item:hover:not([aria-current="page"]) {
+    color: rgba(255, 255, 255, 0.94);
+  }
 }
 /* Local veil: a soft deep pool under the date / count / Study cluster only, so white type stays
    readable over bright blobs while the rest of the field keeps its full colour. */
