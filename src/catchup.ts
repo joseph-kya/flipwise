@@ -9,7 +9,7 @@
  */
 import type { Card } from 'ts-fsrs';
 import type { Rating, ReviewEvent } from './reviewLog';
-import { isDueState, ratingEvent, replay, type QueueCard } from './scheduler';
+import { isDueState, ratingEvent, replay, studyDay, type QueueCard } from './scheduler';
 
 export type CatchupKind = 'due' | 'practice';
 export interface CatchupItem<T extends QueueCard> { card: T; kind: CatchupKind }
@@ -20,8 +20,9 @@ export const CATCHUP_BACKLOG = 50;
 /** Due/overdue cards first (most overdue first); with `everything`, the rest follow as practice. */
 export function catchupItems<T extends QueueCard>(cards: readonly T[], events: readonly ReviewEvent[], at: Date, everything = false): CatchupItem<T>[] {
   const states = replay(events);
+  const today = studyDay(at);
   const due: T[] = [], rest: T[] = [];
-  for (const c of cards) (isDueState(states.get(c.cardId), at) ? due : rest).push(c);
+  for (const c of cards) (isDueState(states.get(c.cardId), at, today) ? due : rest).push(c);
   due.sort((a, b) => +states.get(a.cardId)!.due - +states.get(b.cardId)!.due || a.cardId.localeCompare(b.cardId));
   rest.sort((a, b) => a.subjectId.localeCompare(b.subjectId) || a.queuePosition - b.queuePosition || a.cardId.localeCompare(b.cardId));
   return [...due.map((card) => ({ card, kind: 'due' as const })), ...(everything ? rest.map((card) => ({ card, kind: 'practice' as const })) : [])];
@@ -29,7 +30,10 @@ export function catchupItems<T extends QueueCard>(cards: readonly T[], events: r
 
 export function dueCount(cards: readonly QueueCard[], events: readonly ReviewEvent[], at: Date, precomputedStates?: ReadonlyMap<string, Card>): number {
   const states = precomputedStates ?? replay(events);
-  return cards.reduce((n, c) => n + (isDueState(states.get(c.cardId), at) ? 1 : 0), 0);
+  const today = studyDay(at);
+  let n = 0;
+  for (let i = 0; i < cards.length; i++) if (isDueState(states.get(cards[i].cardId), at, today)) n++;
+  return n;
 }
 
 /**

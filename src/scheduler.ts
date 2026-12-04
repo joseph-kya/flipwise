@@ -26,22 +26,70 @@ export function schedule(card: Card | undefined, rating: Rating, at: Date, reten
   }
 }
 
+interface ReplayKey {
+  id: string;
+  cardId: string;
+  rating: Rating;
+  at: string;
+  retention: number | undefined;
+  fuzz: boolean | undefined;
+}
+
+interface ReplaySlot {
+  keys: ReplayKey[];
+  lastMs: number;
+  states: Map<string, Card>;
+}
+
+const MAX_CACHE_SLOTS = 2;
+const replaySlots: ReplaySlot[] = [];
+
+function toReplayKey(e: ReviewEvent): ReplayKey {
+  return { id: e.id, cardId: e.cardId, rating: e.rating, at: e.at, retention: e.retention, fuzz: e.fuzz };
+}
+
+function replayPrefixMatches(events: readonly ReviewEvent[], keys: readonly ReplayKey[]): boolean {
+  const m = keys.length;
+  if (events.length < m) return false;
+  for (let i = 0; i < m; i++) {
+    const e = events[i];
+    const k = keys[i];
+    if (
+      e.id !== k.id ||
+      e.cardId !== k.cardId ||
+      e.rating !== k.rating ||
+      e.at !== k.at ||
+      e.retention !== k.retention ||
+      e.fuzz !== k.fuzz
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Checks whether events are already in non-decreasing valid timestamp order and fills `timestamps`
+ * in one O(n) pass so callers avoid re-parsing `event.at`.
+ */
+function parseMonotonicTimestamps(events: readonly ReviewEvent[]): Float64Array | null {
+  const n = events.length;
+  const timestamps = new Float64Array(n);
+  let prevMs = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const ms = Date.parse(events[i].at);
+    if (!Number.isFinite(ms) || ms < prevMs) return null;
+    timestamps[i] = ms;
+    prevMs = ms;
+  }
+  return timestamps;
+}
+
 /**
  * Returns events in non-decreasing timestamp order for replay without mutating or rewriting
  * stored history. Fast-paths in O(n) with zero allocations when already monotonic and valid.
  */
 function chronologicalEvents(events: readonly ReviewEvent[]): readonly ReviewEvent[] {
-  let prevMs = -Infinity;
-  let sorted = true;
-  for (let i = 0; i < events.length; i++) {
-    const ms = Date.parse(events[i].at);
-    if (!Number.isFinite(ms) || ms < prevMs) {
-      sorted = false;
-      break;
-    }
-    prevMs = ms;
-  }
-  if (sorted) return events;
   const valid: Array<{ event: ReviewEvent; ms: number; idx: number }> = [];
   for (let i = 0; i < events.length; i++) {
     const ms = Date.parse(events[i].at);
@@ -52,6 +100,61 @@ function chronologicalEvents(events: readonly ReviewEvent[]): readonly ReviewEve
 }
 
 export function replay(events: readonly ReviewEvent[]): Map<string, Card> {
+  const n = events.length;
+  if (n === 0) return new Map();
+
+  // Check cached prefix first so appending 1 rating parses only the new tail event's timestamp.
+  let bestIdx = -1;
+  let bestLen = -1;
+  for (let s = 0; s < replaySlots.length; s++) {
+    const slot = replaySlots[s];
+    if (slot.keys.length > bestLen && replayPrefixMatches(events, slot.keys)) {
+      bestIdx = s;
+      bestLen = slot.keys.length;
+    }
+  }
+  if (bestIdx >= 0) {
+    const slot = replaySlots[bestIdx];
+    if (bestLen === n) return new Map(slot.states);
+    let prevMs = slot.lastMs;
+    let tailSorted = true;
+    const tailCount = n - bestLen;
+    const tailMs = new Float64Array(tailCount);
+    for (let i = 0; i < tailCount; i++) {
+      const ms = Date.parse(events[bestLen + i].at);
+      if (!Number.isFinite(ms) || ms < prevMs) {
+        tailSorted = false;
+        break;
+      }
+      tailMs[i] = ms;
+      prevMs = ms;
+    }
+    if (tailSorted) {
+      const states = new Map(slot.states);
+      const keys = slot.keys.slice();
+      for (let i = 0; i < tailCount; i++) {
+        const e = events[bestLen + i];
+        states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(tailMs[i]), e.retention ?? .9, e.fuzz ?? true));
+        keys.push(toReplayKey(e));
+      }
+      replaySlots[bestIdx] = { keys, lastMs: prevMs, states };
+      return new Map(states);
+    }
+  }
+
+  const timestamps = parseMonotonicTimestamps(events);
+  if (timestamps) {
+    const states = new Map<string, Card>();
+    const keys: ReplayKey[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const e = events[i];
+      states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(timestamps[i]), e.retention ?? .9, e.fuzz ?? true));
+      keys[i] = toReplayKey(e);
+    }
+    if (replaySlots.length >= MAX_CACHE_SLOTS) replaySlots.shift();
+    replaySlots.push({ keys, lastMs: timestamps[n - 1], states });
+    return new Map(states);
+  }
   const states = new Map<string, Card>();
   for (const e of chronologicalEvents(events)) {
     states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(e.at), e.retention ?? .9, e.fuzz ?? true));
@@ -63,8 +166,8 @@ export function studyDay(at: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 /** A studied card is due when its review day has come (reviews) or its step time has passed (learning). */
-export function isDueState(s: Card | undefined, at: Date): boolean {
-  return !!s && (s.state === State.Review ? studyDay(s.due) <= studyDay(at) : s.due <= at);
+export function isDueState(s: Card | undefined, at: Date, today = studyDay(at)): boolean {
+  return !!s && (s.state === State.Review ? studyDay(s.due) <= today : s.due <= at);
 }
 /** `guid` is the note id: cards sharing it are siblings (e.g. an Anki note's forward and reverse cards). */
 export interface QueueCard { cardId: string; subjectId: string; lessonId: string; queuePosition: number; dailyNew?: number; guid?: string }
@@ -103,12 +206,155 @@ export function retrievability(card: Card, at: Date, w: readonly number[] = engi
   return Math.pow(1 + (factor * t) / Math.max(card.stability, 0.01), decay);
 }
 
+interface UsageKey extends ReplayKey {
+  subjectId: string;
+  lessonId: string;
+}
+
+interface UsageData {
+  newTotal: number;
+  reviewTotal: number;
+  newBy: Map<string, number>;
+  reviewBy: Map<string, number>;
+  answered: Set<string>;
+}
+
+interface UsageSlot {
+  today: string;
+  keys: UsageKey[];
+  lastMs: number;
+  states: Map<string, Card>;
+  seen: Set<string>;
+  usage: UsageData;
+}
+
+const usageSlots: UsageSlot[] = [];
+
+function toUsageKey(e: ReviewEvent): UsageKey {
+  return {
+    id: e.id,
+    cardId: e.cardId,
+    subjectId: e.subjectId,
+    lessonId: e.lessonId,
+    rating: e.rating,
+    at: e.at,
+    retention: e.retention,
+    fuzz: e.fuzz,
+  };
+}
+
+function usagePrefixMatches(events: readonly ReviewEvent[], keys: readonly UsageKey[]): boolean {
+  const m = keys.length;
+  if (events.length < m) return false;
+  for (let i = 0; i < m; i++) {
+    const e = events[i];
+    const k = keys[i];
+    if (
+      e.id !== k.id ||
+      e.cardId !== k.cardId ||
+      e.subjectId !== k.subjectId ||
+      e.lessonId !== k.lessonId ||
+      e.rating !== k.rating ||
+      e.at !== k.at ||
+      e.retention !== k.retention ||
+      e.fuzz !== k.fuzz
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Today's usage: first introductions and answers to review-state cards, by course/lecture/total. */
-function usageToday(events: readonly ReviewEvent[], at: Date) {
-  const today = studyDay(at);
-  const states = new Map<string, Card>(), seen = new Set<string>();
-  const usage = { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>(), answered: new Set<string>() };
+function usageToday(events: readonly ReviewEvent[], at: Date, today = studyDay(at)) {
+  const n = events.length;
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  if (n === 0) {
+    return {
+      states: new Map<string, Card>(),
+      usage: { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>(), answered: new Set<string>() },
+    };
+  }
+
+  let bestIdx = -1;
+  let bestLen = -1;
+  for (let s = 0; s < usageSlots.length; s++) {
+    const slot = usageSlots[s];
+    if (slot.today === today && slot.keys.length > bestLen && usagePrefixMatches(events, slot.keys)) {
+      bestIdx = s;
+      bestLen = slot.keys.length;
+    }
+  }
+  if (bestIdx >= 0) {
+    const slot = usageSlots[bestIdx];
+    if (bestLen === n) return { states: slot.states, usage: slot.usage };
+    let prevMs = slot.lastMs;
+    let tailSorted = true;
+    const tailCount = n - bestLen;
+    const tailMs = new Float64Array(tailCount);
+    for (let i = 0; i < tailCount; i++) {
+      const ms = Date.parse(events[bestLen + i].at);
+      if (!Number.isFinite(ms) || ms < prevMs) {
+        tailSorted = false;
+        break;
+      }
+      tailMs[i] = ms;
+      prevMs = ms;
+    }
+    if (tailSorted) {
+      const states = new Map(slot.states);
+      const seen = new Set(slot.seen);
+      const usage: UsageData = {
+        newTotal: slot.usage.newTotal,
+        reviewTotal: slot.usage.reviewTotal,
+        newBy: new Map(slot.usage.newBy),
+        reviewBy: new Map(slot.usage.reviewBy),
+        answered: new Set(slot.usage.answered),
+      };
+      const keys = slot.keys.slice();
+      for (let i = 0; i < tailCount; i++) {
+        const e = events[bestLen + i];
+        const prev = states.get(e.cardId);
+        const atDate = new Date(tailMs[i]);
+        if (studyDay(atDate) === today) {
+          usage.answered.add(e.cardId);
+          if (!seen.has(e.cardId)) { usage.newTotal++; bump(usage.newBy, e.subjectId); bump(usage.newBy, `${e.subjectId}/${e.lessonId}`); }
+          else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
+        }
+        seen.add(e.cardId);
+        states.set(e.cardId, schedule(prev, e.rating, atDate, e.retention ?? .9, e.fuzz ?? true));
+        keys.push(toUsageKey(e));
+      }
+      usageSlots[bestIdx] = { today, keys, lastMs: prevMs, states, seen, usage };
+      return { states, usage };
+    }
+  }
+
+  const timestamps = parseMonotonicTimestamps(events);
+  if (timestamps) {
+    const states = new Map<string, Card>(), seen = new Set<string>();
+    const usage: UsageData = { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>(), answered: new Set<string>() };
+    const keys: UsageKey[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const e = events[i];
+      const prev = states.get(e.cardId);
+      const atDate = new Date(timestamps[i]);
+      if (studyDay(atDate) === today) {
+        usage.answered.add(e.cardId);
+        if (!seen.has(e.cardId)) { usage.newTotal++; bump(usage.newBy, e.subjectId); bump(usage.newBy, `${e.subjectId}/${e.lessonId}`); }
+        else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
+      }
+      seen.add(e.cardId);
+      states.set(e.cardId, schedule(prev, e.rating, atDate, e.retention ?? .9, e.fuzz ?? true));
+      keys[i] = toUsageKey(e);
+    }
+    if (usageSlots.length >= MAX_CACHE_SLOTS) usageSlots.shift();
+    usageSlots.push({ today, keys, lastMs: timestamps[n - 1], states, seen, usage });
+    return { states, usage };
+  }
+
+  const states = new Map<string, Card>(), seen = new Set<string>();
+  const usage: UsageData = { newTotal: 0, reviewTotal: 0, newBy: new Map<string, number>(), reviewBy: new Map<string, number>(), answered: new Set<string>() };
   for (const e of chronologicalEvents(events)) {
     const prev = states.get(e.cardId);
     const atDate = new Date(e.at);
@@ -124,7 +370,8 @@ function usageToday(events: readonly ReviewEvent[], at: Date) {
 }
 
 export function queue<T extends QueueCard>(cards: readonly T[], events: readonly ReviewEvent[], at = new Date(), limits: QueueLimits = DEFAULT_LIMITS): T[] {
-  const { states, usage } = usageToday(events, at);
+  const today = studyDay(at);
+  const { states, usage } = usageToday(events, at, today);
   const room = (cap: number | null | undefined, used: number) => cap === null || cap === undefined || used < cap;
 
   // Sibling burying: once one card of a note is answered today, its new and review siblings wait
@@ -135,7 +382,7 @@ export function queue<T extends QueueCard>(cards: readonly T[], events: readonly
 
   // Due cards: learning/relearning are never capped; review-state cards respect review caps,
   // admitting the lowest-retrievability (most at risk) first.
-  const dueCards = cards.filter(c => isDueState(states.get(c.cardId), at));
+  const dueCards = cards.filter(c => isDueState(states.get(c.cardId), at, today));
   const learning = dueCards.filter(c => states.get(c.cardId)!.state !== State.Review);
   const reviewsUsed = { total: usage.reviewTotal, by: new Map(usage.reviewBy) };
   const w = engine().parameters.w;
@@ -198,8 +445,9 @@ export function schedulingState(card: Card | undefined, queuePosition: number): 
   return {kind:'review',dueDay:studyDay(card.due),stability:card.stability,difficulty:card.difficulty,reps:card.reps,lapses:card.lapses,lastReviewAtMs:+card.last_review!,memory:card};
 }
 /** Queue cards carry stable ownership; never recover it through object identity. */
-export function ratingEvent(card: QueueCard, rating: Rating, events: readonly ReviewEvent[], at: Date, durationMs: number, retention: number, id: string): ReviewEvent {
-  return { id, cardId: card.cardId, subjectId: card.subjectId, lessonId: card.lessonId, rating, at: at.toISOString(), durationMs, retention, fuzz: true, isNew: !events.some(e => e.cardId === card.cardId) };
+export function ratingEvent(card: QueueCard, rating: Rating, events: readonly ReviewEvent[], at: Date, durationMs: number, retention: number, id: string, precomputedStates?: ReadonlyMap<string, Card>): ReviewEvent {
+  const isNew = precomputedStates ? !precomputedStates.has(card.cardId) : !events.some(e => e.cardId === card.cardId);
+  return { id, cardId: card.cardId, subjectId: card.subjectId, lessonId: card.lessonId, rating, at: at.toISOString(), durationMs, retention, fuzz: true, isNew };
 }
 export function queueCounts(cards: readonly QueueCard[], events: readonly ReviewEvent[], precomputedStates?: ReadonlyMap<string, Card>) {
   const states = precomputedStates ?? replay(events);

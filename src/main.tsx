@@ -477,7 +477,9 @@ export function App() {
   };
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') setNow(Date.now());
+    }, 15_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -679,18 +681,14 @@ export function App() {
   const unseenBySubject = useMemo(() => {
     const map = new Map<string, number>();
     if (inOnboardingFlow) return map;
-    for (const s of subjects) {
-      let unseen = 0;
-      for (const l of s.lectures) {
-        for (const c of l.cards) {
-          const st = states.get(stableCardId(s.id, l.id, c));
-          if (!st || st.state === State.New) unseen++;
-        }
-      }
-      map.set(s.id, unseen);
+    for (const s of subjects) map.set(s.id, 0);
+    for (let i = 0; i < catalog.length; i++) {
+      const c = catalog[i];
+      const st = states.get(c.cardId);
+      if (!st || st.state === State.New) map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
     }
     return map;
-  }, [inOnboardingFlow, subjects, states]);
+  }, [inOnboardingFlow, subjects, catalog, states]);
   const limits = useMemo(
     () => queueLimits(subjects, settings, unseenBySubject, previewAt),
     [subjects, settings, unseenBySubject, previewAt],
@@ -771,7 +769,10 @@ export function App() {
   );
 
   const todayKey = toStudyDateKey(new Date(now));
-  const needsStreak = (isStudyRoute || parts[0] === '') && !inOnboardingFlow;
+  // Streak is only rendered on Home and the Session Complete screen — skip full daily aggregation on every active study rating.
+  const needsStreak =
+    (parts[0] === '' || (isStudyRoute && (cards.length === 0 || completedStudyKey === studySessionKey))) &&
+    !inOnboardingFlow;
   const dailyAggregate = useMemo(
     () => (needsStreak ? aggregateByDay(log) : new Map()),
     [needsStreak, log],
