@@ -56,7 +56,9 @@ describe('account section', () => {
 
   it('labels sync states', () => {
     expect(syncStatusLabel({ kind: 'syncing' }, 0)).toBe('Syncing…');
-    expect(syncStatusLabel({ kind: 'offline' }, 3)).toBe('Offline, will sync');
+    expect(syncStatusLabel({ kind: 'offline' }, 0)).toBe('Offline, will sync');
+    expect(syncStatusLabel({ kind: 'offline' }, 3)).toBe('Offline · 3 changes waiting');
+    expect(syncStatusLabel({ kind: 'synced', at: 0 }, 1, 0)).toBe('1 change waiting');
     expect(syncStatusLabel({ kind: 'synced', at: 0 }, 0, 5 * 60_000)).toBe('Synced 5 min ago');
   });
 });

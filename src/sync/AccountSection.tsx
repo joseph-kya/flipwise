@@ -10,7 +10,7 @@ export function syncStatusLabel(status: SyncStatus, pending: number, now = Date.
     case 'syncing':
       return 'Syncing…';
     case 'offline':
-      return 'Offline, will sync';
+      return pending > 0 ? `Offline · ${plural(pending, 'change')} waiting` : 'Offline, will sync';
     case 'error':
       return 'Couldn’t sync';
     case 'synced': {
