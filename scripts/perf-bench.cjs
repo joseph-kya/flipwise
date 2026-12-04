@@ -298,29 +298,55 @@ async function measureFlow(page, cdp, fn, contentSelector) {
   };
 }
 
-async function finishSetupAfterExplainer(page, ctx) {
-  const cont = page.getByRole('button', { name: 'Continue' }).first();
-  if (await cont.isVisible({ timeout: 2500 }).catch(() => false)) {
-    await cont.click({ timeout: 4000 });
-    await page.waitForTimeout(450);
+async function finishSetupBeforeExplainer(page, ctx) {
+  // 1. Pick a look -> Continue -> account
+  const look = page.getByRole('heading', { name: 'Pick a look' }).first();
+  if (await look.isVisible({ timeout: 5000 }).catch(() => false)) {
+    const cont = page.getByRole('button', { name: 'Continue' }).first();
+    if (await cont.isVisible({ timeout: 2500 }).catch(() => false)) {
+      await cont.click({ timeout: 4000 });
+      await page.waitForTimeout(400);
+    }
   }
-  await page.getByText('AI & Robotics starter set').first().click();
-  await page.getByRole('button', { name: /Add all/ }).click();
-  await page.waitForTimeout(900);
+  // 2. Account -> Not now / Continue offline -> connect
   const notNow = page.getByRole('button', { name: /Not now|Continue offline/ }).first();
-  if (await notNow.isVisible({ timeout: 1500 }).catch(() => false)) {
+  if (await notNow.isVisible({ timeout: 2500 }).catch(() => false)) {
     await notNow.click({ timeout: 4000 });
     await page.waitForTimeout(400);
   } else {
-    // Fallback if Firebase sign-in step appeared without Not now
     const signIn = page.getByRole('button', { name: 'Sign in with Google' }).first();
-    if (await signIn.isVisible({ timeout: 500 }).catch(() => false)) {
+    if (await signIn.isVisible({ timeout: 800 }).catch(() => false)) {
       await ctx.setOffline(true);
       await page.waitForTimeout(250);
       await page.getByText('Continue offline').click();
       await ctx.setOffline(false);
       await page.waitForTimeout(400);
     }
+  }
+  // 3. Connect -> AI & Robotics starter set -> Add all -> power
+  const starterRow = page.getByText('AI & Robotics starter set').first();
+  if (await starterRow.isVisible({ timeout: 3500 }).catch(() => false)) {
+    await starterRow.click({ timeout: 4000 });
+    await page.waitForTimeout(350);
+    await page.getByRole('button', { name: /Add all/ }).click({ timeout: 6000 });
+    await page.waitForTimeout(900);
+  }
+  // 4. Power (OpenRouter) -> Continue / Skip -> learn (explainer)
+  const powerHeading = page.getByRole('heading', { name: /Turn on AI|Power/ }).first();
+  if (await powerHeading.isVisible({ timeout: 2500 }).catch(() => false)) {
+    const cont = page.getByRole('button', { name: 'Continue' }).first();
+    if (await cont.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await cont.click({ timeout: 4000 });
+      await page.waitForTimeout(400);
+    }
+  }
+}
+
+async function finishSetupAfterExplainer(page) {
+  const cont = page.getByRole('button', { name: 'Continue' }).first();
+  if (await cont.isVisible({ timeout: 2500 }).catch(() => false)) {
+    await cont.click({ timeout: 4000 });
+    await page.waitForTimeout(450);
   }
   const start = page.getByRole('button', { name: 'Start studying' }).first();
   if (await start.isVisible({ timeout: 3000 }).catch(() => false)) {
@@ -372,15 +398,8 @@ async function clickText(page, text) {
     await page.goto(U, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(800);
 
-    // Pick a look (first onboarding step) then explainer: Next, Next
-    const look = page.getByRole('heading', { name: 'Pick a look' }).first();
-    if (await look.isVisible({ timeout: 5000 }).catch(() => false)) {
-      const cont = page.getByRole('button', { name: 'Continue' }).first();
-      if (await cont.isVisible().catch(() => false)) {
-        await cont.click({ timeout: 4000 });
-        await page.waitForTimeout(450);
-      }
-    }
+    // Onboarding steps before explainer: look -> account -> connect (starter set) -> power -> learn
+    await finishSetupBeforeExplainer(page, ctx);
     // Explainer: Next (panel 1→2), Next (panel 2→3)
     for (const label of ['Next', 'Next']) {
       const loc = page.getByRole('button', { name: label, exact: true }).first();
@@ -394,7 +413,7 @@ async function clickText(page, text) {
       log('explainer', label, m.inp, m.frames.max, 'lay', m.cdp.layout);
       await page.waitForTimeout(500);
     }
-    await finishSetupAfterExplainer(page, ctx);
+    await finishSetupAfterExplainer(page);
     await page.waitForTimeout(400);
     // Seed a realistic 60-day review history (~540 reviews on non-Logic cards) so Calendar,
     // Progress, More stats, the Study options forecast, and Subjects mastery are measured under realistic load.
@@ -482,7 +501,7 @@ async function clickText(page, text) {
     };
 
     async function recoverAppShell() {
-      const alive = await page.locator('a[href="#/subjects"], button.subject-trigger, .tab-bar').first().isVisible().catch(() => false);
+      const alive = await page.locator('a[href="#/subjects"], button.subject-trigger, .tabbar').first().isVisible().catch(() => false);
       if (alive) return;
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(800);
@@ -555,7 +574,7 @@ async function clickText(page, text) {
         '[aria-label="Combined new cards per day"]',
       );
       await page.waitForTimeout(250);
-      loop.tabsToday = await measureFlow(page, cdp, async () => { await clickTab('Today', '#/'); }, '.due-figure');
+      loop.tabsToday = await measureFlow(page, cdp, async () => { await clickTab('Today', '#/'); }, '.home-count, .due-figure');
       await page.waitForTimeout(250);
 
       // Deck open from lecture list
