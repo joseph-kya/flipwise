@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createEmptyCard, State } from 'ts-fsrs';
-import { sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, intervalLabel, STUDY_CONFIG } from './scheduler';
+import { sessionCounts, sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, intervalLabel, STUDY_CONFIG } from './scheduler';
 import type { ReviewEvent } from './reviewLog';
 const at=new Date(2026,10,23,12);
 const event=(cardId: string, rating: ReviewEvent['rating'], time=at): ReviewEvent=>({id:cardId+ +time,cardId,subjectId:'physics-1',lessonId:'a',rating,at:time.toISOString(),durationMs:1000,isNew:true,fuzz:false});
@@ -240,6 +240,42 @@ describe('Anki session parity', () => {
   expect(intervalLabel(due(45), at)).toBe('1.5mo');
   expect(intervalLabel(due(90), at)).toBe('3mo');
   expect(intervalLabel(due(450), at)).toBe('1.2y');
+ });
+
+ describe('sessionCounts (Anki live new + learning + review)', () => {
+  const counts = (scope: ReturnType<typeof card>[], log: ReviewEvent[], when: Date) => sessionCounts(queue(scope, log, when), scope, replay(log), when);
+  const past = new Date(2026, 9, 1, 12);
+  // a, b new; r a review card due today; f a review card not yet due (waits, uncounted).
+  const scope = [card('a'), card('b', { queuePosition: 1 }), card('r'), card('f')];
+  const history = [ev('r', 'easy', past), ev('f', 'easy', new Date(+at - 60_000))];
+  it('starts with every bucket and the shown card current', () => {
+   expect(counts(scope, history, at)).toEqual({ new: 2, learning: 0, review: 1, current: 'review' });
+  });
+  it('Good on a new card: new goes down, the card waits in learning (10m step is inside learn-ahead)', () => {
+   expect(counts(scope, [...history, ev('a', 'good', at)], at)).toEqual({ new: 1, learning: 1, review: 1, current: 'review' });
+   // Easy graduates it: it leaves the session entirely.
+   expect(counts(scope, [...history, ev('a', 'easy', at)], at)).toEqual({ new: 1, learning: 0, review: 1, current: 'review' });
+  });
+  it('Again on the last new card: new goes to 0, learning goes up and is current (learn-ahead)', () => {
+   const log = [...history, ev('r', 'good', at), ev('a', 'good', at), ev('b', 'again', new Date(+at + 1000))];
+   const c = counts(scope, log, new Date(+at + 2000));
+   expect(c.new).toBe(0); expect(c.review).toBe(0); expect(c.learning).toBe(2);
+   expect(c.current).toBe('learning');
+  });
+  it('Hard on a learning card keeps it in learning', () => {
+   const t1 = new Date(+at + 60_000);
+   const log = [ev('x', 'again', at), ev('x', 'hard', t1)];
+   expect(counts([card('x')], log, t1)).toEqual({ new: 0, learning: 1, review: 0, current: 'learning' });
+  });
+  it('excludes buried siblings immediately after the first sibling is answered', () => {
+   const fwd = card('fwd', { guid: 'n1' }), rev = card('rev', { guid: 'n1', queuePosition: 1 }), o = card('o', { queuePosition: 2 });
+   expect(counts([fwd, rev, o], [], at)).toMatchObject({ new: 3 });
+   expect(counts([fwd, rev, o], [ev('fwd', 'good', at)], at)).toEqual({ new: 1, learning: 1, review: 0, current: 'new' });
+  });
+  it('does not count a learning card due beyond the 20m learn-ahead window', () => {
+   const log = [ev('x', 'good', new Date(+at + 30 * 60_000))]; // due at +40m
+   expect(counts([card('x'), card('y')], log, new Date(+at + 15 * 60_000))).toEqual({ new: 1, learning: 0, review: 0, current: 'new' });
+  });
  });
 
  it('nextAvailableAt gives today 4 AM between midnight and 3:59', () => {

@@ -13,7 +13,6 @@ import type { Card } from 'ts-fsrs';
 import { CardContent, prewarmCardHtml, warmKatexFonts } from '../anki/content';
 import type { DemoCard, Subject } from '../demoSubjects';
 import { AccuracyRing, ConfettiBurst } from '../motion';
-import { plural } from '../plural';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import {
   intervalLabel,
@@ -21,10 +20,13 @@ import {
   nextAvailableAt,
   ratingEvent,
   schedule,
+  sessionCounts,
   sessionOutcome,
   studyDay,
+  type CountBucket,
   type QueueCard,
   type QueueLimits,
+  type SessionCounts,
 } from '../scheduler';
 import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
@@ -58,15 +60,41 @@ function SessionElapsed({ started, paused = false }: { started: number; paused?:
   return <>{formatElapsed(tick - started)}</>;
 }
 
+const COUNT_LABELS: Record<CountBucket, string> = { new: 'new', learning: 'learning', review: 'review' };
+
+/** Anki's three live counts: new + learning + review, the shown card's bucket underlined. */
+function RemainingCounts({ counts, className = '' }: { counts: SessionCounts; className?: string }) {
+  const buckets: CountBucket[] = ['new', 'learning', 'review'];
+  return (
+    <span className={`remaining-counts tabular ${className}`.trim()} role="group" aria-label="Cards left">
+      {buckets.map((b, i) => (
+        <span key={b} className="remaining-count-wrap">
+          {i > 0 && <span className="remaining-sep" aria-hidden="true">+</span>}
+          <span
+            className={`remaining-count remaining-${b}${counts.current === b ? ' is-current' : ''}`}
+            title={`${COUNT_LABELS[b]} cards left`}
+          >
+            {counts[b]}
+            <span className="sr-only">
+              {` ${COUNT_LABELS[b]} cards left`}
+              {counts.current === b ? ', including this card' : ''}
+            </span>
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function SessionStatsGroup({
   stats,
-  totalCards,
+  counts,
   started,
   motion,
   showHeader = false,
 }: {
   stats: ReturnType<typeof sessionStats>;
-  totalCards: number;
+  counts: SessionCounts;
   started: number;
   motion: EffectiveMotion;
   showHeader?: boolean;
@@ -77,9 +105,7 @@ function SessionStatsGroup({
         <div className="group-row session-head-row">
           <div className="row-main">
             <h2 className="session-sidebar-title">Session</h2>
-            <span className="row-sub tabular">
-              {stats.done} / {plural(totalCards, 'card')}
-            </span>
+            <RemainingCounts counts={counts} className="row-sub" />
           </div>
           <AccuracyRing
             percent={stats.accuracy}
@@ -90,16 +116,7 @@ function SessionStatsGroup({
           />
         </div>
       )}
-      <Row
-        title="Done"
-        value={
-          <span className="tabular">
-            {stats.done} / {totalCards}
-          </span>
-        }
-        valueStrong
-      />
-      <Row title="Remaining" value={<span className="tabular">{stats.remaining}</span>} valueStrong />
+      <Row title="Answered" value={<span className="tabular">{stats.done}</span>} valueStrong />
       <Row title="Correct" value={<span className="tabular">{stats.right}</span>} valueStrong />
       <Row title="Hard" value={<span className="tabular">{stats.hard}</span>} valueStrong />
       <Row title="Again" value={<span className="tabular">{stats.again}</span>} valueStrong />
@@ -204,11 +221,14 @@ export function StudySession({
   const activeStudy = studying && Boolean(card);
 
   // A large backlog gets one quiet offer of the fast pass, measured once when the session starts.
+  const scopeCards = useMemo(
+    () => catalog.filter(
+      (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
+    ),
+    [catalog, globalStudy, subjectId, lectureId],
+  );
   const behindRef = useRef<number | null>(null);
   if (behindRef.current === null && storageReady) {
-    const scopeCards = catalog.filter(
-      (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
-    );
     behindRef.current = dueCount(scopeCards, studyLog, previewAt, states);
   }
   const [offerDismissed, setOfferDismissed] = useState(() => readOfferDismissed());
@@ -219,15 +239,9 @@ export function StudySession({
   const nextAvailable = useMemo(
     () =>
       studying && !card
-        ? nextAvailableAt(
-            catalog.filter(
-              (c) => globalStudy || (c.subjectId === subjectId && (lectureId === 'all' || c.lessonId === lectureId)),
-            ),
-            studyLog,
-            new Date(now),
-          )
+        ? nextAvailableAt(scopeCards, studyLog, new Date(now))
         : null,
-    [studying, card, catalog, globalStudy, subjectId, lectureId, studyLog, now],
+    [studying, card, scopeCards, studyLog, now],
   );
   const learningPendingToday = nextAvailable !== null && studyDay(nextAvailable) === studyDay(new Date(now));
   const outcome = sessionOutcome(studying, cards.length, session.length, learningPendingToday);
@@ -565,9 +579,14 @@ export function StudySession({
     }
   };
 
+  const counts = useMemo(
+    () => sessionCounts(cards, scopeCards, states, previewAt),
+    [cards, scopeCards, states, previewAt],
+  );
+  const remaining = counts.new + counts.learning + counts.review;
   const stats = sessionStats(
     log.filter((e) => session.some((review) => review.id === e.id)),
-    session.length + cards.length,
+    session.length + remaining,
   );
   const canUndo =
     session.length > 0 &&
@@ -622,9 +641,7 @@ export function StudySession({
                       Undo
                     </Button>
                   )}
-                  <span className="tabular">
-                    {stats.done} / {session.length + cards.length} done
-                  </span>
+                  <RemainingCounts counts={counts} />
                 </span>
                 <span className="tabular">
                   {stats.done > 0 && <>{stats.accuracy}% · </>}
@@ -635,7 +652,9 @@ export function StudySession({
                 <div
                   className="progress-fill"
                   style={{
-                    transform: `scaleX(${cards.length ? Math.min(1, stats.done / (session.length + cards.length)) : 0})`,
+                    // Honest progress: answered / (answered + still to show now). Again keeps the card in
+                    // `remaining`, so a re-queued card never makes the bar jump.
+                    transform: `scaleX(${stats.done + remaining ? Math.min(1, stats.done / (stats.done + remaining)) : 0})`,
                   }}
                 />
               </div>
@@ -688,9 +707,6 @@ export function StudySession({
                     >
                       <div className="card-meta">
                         <span>Question</span>
-                        <span>
-                          {session.length + 1} of {session.length + cards.length}
-                        </span>
                       </div>
                       <div className="card-question">
                         <CardContent card={card} side="front" media={media} />
@@ -718,9 +734,6 @@ export function StudySession({
                         )}
                         <div className="card-meta">
                           <span>Question</span>
-                          <span>
-                            {session.length + 1} of {session.length + cards.length}
-                          </span>
                         </div>
                         <div className="card-question">
                           <CardContent card={card} side="front" media={media} />
@@ -751,7 +764,7 @@ export function StudySession({
           <aside className="study-sidebar" aria-label="Session stats">
             <SessionStatsGroup
               stats={stats}
-              totalCards={session.length + cards.length}
+              counts={counts}
               started={started}
               motion={effectiveMotion}
               showHeader

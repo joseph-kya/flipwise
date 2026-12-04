@@ -766,6 +766,21 @@ textarea:focus-visible,
 .progress-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); min-height: 32px; font-size: var(--text-xs); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 .progress-meta-left { display: inline-flex; align-items: center; gap: var(--spacing-2); }
 .progress-undo-btn { min-height: 44px; padding: 0 var(--spacing-2); margin-block: -6px; margin-left: calc(-1 * var(--spacing-2)); font-size: var(--text-xs); }
+/* Anki-style live counts (new + learning + review). Not animated: they change on every keypress. */
+.remaining-counts {
+  --count-new: light-dark(#0058c4, #6cb6ff);
+  --count-learning: var(--sem-red);
+  --count-review: var(--sem-green);
+  display: inline-flex; align-items: baseline; gap: var(--spacing-1);
+  font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.35;
+}
+.remaining-count-wrap { display: inline-flex; align-items: baseline; gap: var(--spacing-1); }
+.remaining-sep { color: var(--label-secondary); font-weight: 400; }
+.remaining-count { min-width: 1ch; text-align: center; }
+.remaining-new { color: var(--count-new); }
+.remaining-learning { color: var(--count-learning); }
+.remaining-review { color: var(--count-review); }
+.remaining-count.is-current { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .progress-track { height: 4px; border-radius: var(--radius-pill); background: var(--fill); overflow: hidden; }
 .progress-fill { height: 100%; width: 100%; border-radius: inherit; background: var(--accent); transform-origin: left center; transition: transform var(--dur-base) var(--ease-out); }
 

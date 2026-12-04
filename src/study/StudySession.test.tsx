@@ -465,6 +465,32 @@ describe('StudySession Anki parity', () => {
     expect(host.textContent).toContain('Session complete');
   });
 
+  it('shows live new + learning + review counts with the shown card\'s bucket current, no "N of M"', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const host = mount(<Harness scope={CATALOG.slice(0, 2)} />);
+    const read = () => {
+      const group = host.querySelector('.study-progress-mobile [aria-label="Cards left"]')!;
+      const n = (b: string) => group.querySelector(`.remaining-${b}`)!;
+      return {
+        new: n('new').firstChild!.textContent, learning: n('learning').firstChild!.textContent, review: n('review').firstChild!.textContent,
+        current: group.querySelector('.is-current')?.className.match(/remaining-(new|learning|review)/)?.[1],
+        label: n('new').textContent,
+      };
+    };
+    expect(read()).toEqual({ new: '2', learning: '0', review: '0', current: 'new', label: '2 new cards left, including this card' });
+    expect(host.textContent).not.toMatch(/\d+ of \d+|\d+ \/ \d+ done/);
+    // Desktop sidebar shows the same counts.
+    expect(host.querySelector('.study-sidebar [aria-label="Cards left"]')?.textContent).toBe(host.querySelector('.study-progress-mobile [aria-label="Cards left"]')?.textContent);
+
+    await key(SPACE);
+    await key({ key: '1' }); // Again: new 2 → 1, learning 0 → 1
+    expect(read()).toMatchObject({ new: '1', learning: '1', review: '0', current: 'new' });
+    await key(SPACE);
+    await key({ key: '1' }); // Again on the last new card: new 0, learning 2, learning card is shown
+    expect(read()).toMatchObject({ new: '0', learning: '2', current: 'learning' });
+  });
+
   it('shows a calm countdown, not "Session complete", while a learning card is pending beyond 20 min', () => {
     const answered = new Date(+T + 15 * 60_000);
     const log: ReviewEvent[] = [{ id: 'e1', cardId: ONE[0].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'good', at: answered.toISOString(), durationMs: 1000, isNew: true, fuzz: false }];

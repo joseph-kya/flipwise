@@ -226,3 +226,22 @@ export function nextAvailableAt(cards: readonly QueueCard[], events: readonly Re
   }).filter(date => date > at).sort((a,b)=>+a- +b);
   return candidates[0] ?? null;
 }
+export type CountBucket = 'new' | 'learning' | 'review';
+export interface SessionCounts { new: number; learning: number; review: number; current: CountBucket | null }
+const bucketOf = (s: Card | undefined): CountBucket => !s || s.state === State.New ? 'new' : s.state === State.Review ? 'review' : 'learning';
+/**
+ * Anki-style live remaining counts. `available` is `queue()`'s output (so caps and buried siblings are
+ * already excluded); `scope` is every card in the session's scope. New and review come from what is
+ * left to show now; learning is every learning/relearning card already due or due within the 20m
+ * learn-ahead window (Again/Hard re-queues included). Reviews not due today and learning cards due
+ * later than that wait, uncounted. `current` is the bucket of the card on screen (`available[0]`).
+ */
+export function sessionCounts(available: readonly QueueCard[], scope: readonly QueueCard[], states: ReadonlyMap<string, Card>, at: Date): SessionCounts {
+  const counts: SessionCounts = { new: 0, learning: 0, review: 0, current: available.length ? bucketOf(states.get(available[0].cardId)) : null };
+  const learning = new Set<string>();
+  for (const c of available) { const b = bucketOf(states.get(c.cardId)); if (b === 'learning') learning.add(c.cardId); else counts[b]++; }
+  const limit = +at + LEARN_AHEAD_MS;
+  for (const c of scope) { const s = states.get(c.cardId); if (s && isLearning(s) && +s.due <= limit) learning.add(c.cardId); }
+  counts.learning = learning.size;
+  return counts;
+}
