@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="referrer" content="no-referrer" />
+    <!-- Preserve the Origin header on the callback POST while hiding the sign-in path and query. -->
+    <meta name="referrer" content="strict-origin" />
     <meta name="robots" content="noindex" />
     <title>Flipwise sign-in</title>
     <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%icons/favicon-32.png" />

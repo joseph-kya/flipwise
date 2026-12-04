@@ -10,12 +10,12 @@ button{font:inherit;padding:.6rem 1.1rem;border-radius:8px;border:1px solid #c7c
 button.primary{background:#1d4ed8;color:#fff;border-color:#1d4ed8}.row{display:flex;gap:.6rem;margin-top:1rem}
 @media (prefers-color-scheme:dark){body{background:#111;color:#eee}.card{background:#1c1c1e;border-color:#333}button{background:#2c2c2e;color:#eee;border-color:#444}small{color:#aaa}.warn{background:#3a2e10;border-color:#7a5a12}}`;
 
-export function page(title: string, body: string, opts: { nonce?: string; status?: number; headers?: Headers } = {}): Response {
+export function page(title: string, body: string, opts: { nonce?: string; status?: number; headers?: Headers; referrerPolicy?: 'strict-origin' } = {}): Response {
   const headers = opts.headers ?? new Headers();
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Cache-Control', 'no-store');
   headers.set('X-Frame-Options', 'DENY');
-  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('Referrer-Policy', opts.referrerPolicy ?? 'no-referrer');
   headers.set(
     'Content-Security-Policy',
     `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'${opts.nonce ? `; script-src 'nonce-${opts.nonce}'` : ''}`,
@@ -61,6 +61,6 @@ export function handoffPage(action: string, sealed: string, nonce: string): Resp
     'Finishing sign-in',
     `<h1>Finishing sign-in…</h1><div class="card"><form id="f" method="post" action="${esc(action)}"><input type="hidden" name="h" value="${esc(sealed)}"><button class="primary">Continue</button></form></div>
 <script nonce="${nonce}">document.getElementById('f').submit()</script>`,
-    { nonce },
+    { nonce, referrerPolicy: 'strict-origin' },
   );
 }
