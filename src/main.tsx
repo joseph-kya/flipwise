@@ -3,6 +3,11 @@ import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
 import { PowerUpPage } from './ai/PowerUpPage';
 import { openRouterReturnHash } from './ai/connect';
+import { useGame } from './game/store';
+import { applyModeChoice, currentChoice } from './game/ui/applyChoice';
+
+/** The warm, orange-leaning palette game mode switches gradients to. */
+const GAME_PALETTE = 'ember';
 import { PracticePage } from './quiz/PracticePage';
 import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
@@ -107,6 +112,8 @@ const loadAiGuidePage = () => import('./AiGuidePage');
 const loadAiImportSheet = () => import('./ai-import/AiImportSheet');
 const loadAiImportFlow = () => import('./ai-import/AiImportFlow');
 const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
+const loadGameHome = () => import('./game/ui/GameHome');
+const loadModePicker = () => import('./game/ui/ModePicker');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function preloadableLazy<T extends ComponentType<any>>(
@@ -150,6 +157,8 @@ const AiGuidePage = preloadableLazy(() => loadAiGuidePage().then((m) => ({ defau
 const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ default: m.AiImportSheet })));
 const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ default: m.AiImportFlow })));
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
+const GameHome = preloadableLazy(() => loadGameHome().then((m) => ({ default: m.GameHome })));
+const ModePicker = preloadableLazy(() => loadModePicker().then((m) => ({ default: m.ModePicker })));
 
 const todayWeekdayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long' });
 const todayDateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' });
@@ -778,14 +787,31 @@ export function App() {
     [needsStreak, dailyAggregate, todayKey],
   );
 
+  // Game mode: paws come from real (non-demo) reviews only.
+  const gameLog = useMemo(() => log.filter((e) => !e.demo), [log]);
+  const game = useGame(gameLog);
+  const gameOn = game.state.mode === 'game' && !!game.state.puppy;
+  const gameHome = isHomeRoute && gameOn;
+
+  // Game mode wears a warm palette and orange accent everywhere (sheets, heroes, practice) without touching the
+  // saved choice: switching back to Focus restores the user's own palette.
   useEffect(() => {
     const root = document.documentElement;
-    if (isHomeRoute) root.dataset.homeBg = 'on';
+    root.dataset.gradientPalette = gameOn ? GAME_PALETTE : settings.gradientPalette;
+    root.dataset.accent = gameOn ? 'orange' : settings.accent;
+  }, [gameOn, settings, effectiveMotion]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isHomeRoute && !gameOn) root.dataset.homeBg = 'on';
     else delete root.dataset.homeBg;
+    if (gameHome) root.dataset.game = 'on';
+    else delete root.dataset.game;
     return () => {
       delete root.dataset.homeBg;
+      delete root.dataset.game;
     };
-  }, [isHomeRoute]);
+  }, [isHomeRoute, gameOn, gameHome]);
 
   const demoReviewCount = useMemo(
     () => (route.screen === 'settings' && route.params[0] === 'data' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
@@ -854,6 +880,17 @@ export function App() {
           imported={imported}
           appearance={settings}
           onAppearance={updateSettings}
+          renderMode={(onDone) => (
+            <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
+              <ModePicker
+                initial={currentChoice(game)}
+                onDone={(choice) => {
+                  applyModeChoice(game, choice);
+                  onDone();
+                }}
+              />
+            </Suspense>
+          )}
           onAddStarter={async (pack, ids) => {
             const base = importedRef.current;
             const { data } = mergeImport(base, starterImport(pack, ids), log);
@@ -1369,6 +1406,20 @@ export function App() {
               back={back ?? undefined}
             />
           </Suspense>
+        ) : route.screen === 'settings' && route.params[0] === 'game' ? (
+          <div className="section-stack settings-page settings-subpage gm-settings">
+            <PageHeader backHref="#/settings" backLabel="Settings" title="Game mode" />
+            <Suspense fallback={null}>
+              <ModePicker
+                heading={false}
+                initial={currentChoice(game)}
+                onDone={(choice) => {
+                  applyModeChoice(game, choice);
+                  location.hash = '#/';
+                }}
+              />
+            </Suspense>
+          </div>
         ) : route.screen === 'settings' && route.params[0] === 'ai' ? (
           <PowerUpPage subjects={subjects} />
         ) : route.screen === 'settings' ? (
@@ -1421,7 +1472,12 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
-      {isHomeRoute && (
+      {gameHome && (
+        <Suspense fallback={null}>
+          <GameHome game={game} />
+        </Suspense>
+      )}
+      {isHomeRoute && !gameOn && (
         <>
           {gradientReduced ? (
             // Reduced gradient: the calm even field with an even 0.75 scrim and a soft radial veil.

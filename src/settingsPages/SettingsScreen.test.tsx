@@ -50,6 +50,7 @@ describe('Settings', () => {
     expect(links).toEqual([
       ['#/settings/appearance', 'Dark · Gradients on'],
       ['#/settings/study', '90% retention · 40 new/day'],
+      ['#/settings/game', 'Raise a puppy with the paws you earn'],
       ['#/settings/ai', 'Optional quizzes, feedback and chat'],
       ['#/settings/data', 'Add cards · Export .apkg'],
       ['#/settings/about', 'Version 0.2.0'],

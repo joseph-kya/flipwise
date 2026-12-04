@@ -453,6 +453,28 @@ describe('onboarding screens', () => {
     expect(el.querySelector('.ob-stage')).not.toBeNull();
   });
 
+  it('asks how to study after Pick a look, then continues to sign-in; Back returns to the look', () => {
+    const chosen: string[] = [];
+    const o = mount({
+      account: null,
+      renderMode: (onDone) => (
+        <button type="button" onClick={() => { chosen.push('game'); onDone(); }}>
+          mock game mode
+        </button>
+      ),
+    });
+    expect(o.el.textContent).toContain('Pick a look');
+    o.click(/^Continue$/);
+    expect(o.el.textContent).toContain('mock game mode');
+    expect((o.el.querySelector('.ob-progress') as HTMLElement).style.getPropertyValue('--ob-idx')).toBe('1');
+    o.back();
+    expect(o.el.textContent).toContain('Pick a look');
+    o.click(/^Continue$/);
+    o.click(/mock game mode/);
+    expect(chosen).toEqual(['game']);
+    expect(o.el.textContent).toContain('Sign in to start');
+  });
+
   it('tracks direction-aware step choreography, shared progress pill, and motion=reduced/off modes', async () => {
     document.documentElement.dataset.gradient = 'on';
     document.documentElement.dataset.motion = 'full';
@@ -467,24 +489,24 @@ describe('onboarding screens', () => {
 
     // Advance forward: look -> account -> connect -> power -> learn
     o.click(/^Continue$/);
-    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('1');
-    o.click(/^Continue offline$/);
     expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('2');
-    expect(o.el.querySelectorAll('.ob-progress-seg.is-done').length).toBe(2);
+    o.click(/^Continue offline$/);
+    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('3');
+    expect(o.el.querySelectorAll('.ob-progress-seg.is-done').length).toBe(3);
     await act(async () => {
       o.click(/Skip for now/);
     });
-    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('3');
-    o.click(/^Continue$/);
     expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('4');
+    o.click(/^Continue$/);
+    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('5');
     expect(stepEl()?.classList.contains('ob-step-forward')).toBe(true);
-    expect(o.el.querySelectorAll('.ob-progress-seg.is-done').length).toBe(4);
+    expect(o.el.querySelectorAll('.ob-progress-seg.is-done').length).toBe(5);
 
     // Navigate back -> direction flips to back
     await act(async () => {
       o.back();
     });
-    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('3');
+    expect(progress()?.style.getPropertyValue('--ob-idx')).toBe('4');
     expect(stepEl()?.classList.contains('ob-step-back')).toBe(true);
 
     // Move back into learn so persisted progress is on the explainer, then verify motion=reduced/off

@@ -43,12 +43,14 @@ export interface OnboardingProps {
   renderAiImport?: (onDone: () => void, onAdvanced: () => void) => ReactNode;
   renderAiGuide: (onImport: () => void) => ReactNode;
   onFinish: () => void;
+  /** Focus vs Game mode picker (lazy); calls onDone once a choice is applied. */
+  renderMode?: (onDone: () => void) => ReactNode;
   /** Step 1 reads and writes the same gradient settings as Settings › Appearance. */
   appearance: LookSettings;
   onAppearance: (patch: Partial<AppearanceSettings>) => void;
 }
 
-const TOTAL_SEGMENTS = 8; // look, account, connect, power, 3 explainer panels, ready
+const TOTAL_SEGMENTS = 9; // look, mode, account, connect, power, 3 explainer panels, ready
 
 function useOnline() {
   const [online, setOnline] = useState(
@@ -79,6 +81,7 @@ export function Onboarding({
   onFinish,
   appearance,
   onAppearance,
+  renderMode,
 }: OnboardingProps) {
   const [saved] = useState(restoreProgress);
   const [step, setStep] = useState<OnboardingStep>(saved.step);
@@ -160,15 +163,17 @@ export function Onboarding({
   const segIndex =
     step === 'look'
       ? 0
-      : step === 'account'
+      : step === 'mode'
         ? 1
-        : step === 'connect' || step === 'start'
+        : step === 'account'
           ? 2
-          : step === 'power'
+          : step === 'connect' || step === 'start'
             ? 3
-            : step === 'learn'
-              ? 4 + panel
-              : 7;
+            : step === 'power'
+              ? 4
+              : step === 'learn'
+                ? 5 + panel
+                : 8;
 
   const canGoBack = !gate.loading && !gate.finish && step !== 'done' && step !== 'look';
 
@@ -186,8 +191,9 @@ export function Onboarding({
     }
     if (step === 'learn') return go('power', 'back');
     if (step === 'power') return go(returning ? 'look' : 'connect', 'back');
-    if (step === 'connect') return go(signedIn ? 'look' : 'account', 'back');
-    if (step === 'account') return go('look', 'back');
+    if (step === 'connect') return go(signedIn ? (renderMode ? 'mode' : 'look') : 'account', 'back');
+    if (step === 'account') return go(renderMode ? 'mode' : 'look', 'back');
+    if (step === 'mode') return go('look', 'back');
   };
 
   const courseNames = useMemo(
@@ -215,7 +221,9 @@ export function Onboarding({
     );
   } else if (step === 'look') {
     body = <LookStep settings={appearance} onChange={onAppearance} />;
-    actions = continueButton('Continue', signedIn ? 'connect' : 'account');
+    actions = continueButton('Continue', renderMode ? 'mode' : signedIn ? 'connect' : 'account');
+  } else if (step === 'mode' && renderMode) {
+    body = renderMode(() => go(signedIn ? 'connect' : 'account'));
   } else if (step === 'account') {
     const snap = account?.snapshot;
     const offlineOk = canContinueOffline({ configured, online });

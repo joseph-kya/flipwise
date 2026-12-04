@@ -100,6 +100,7 @@ export interface EngineOptions {
   isOnline?: () => boolean;
   onApplied?: (state: SyncState, changed: SyncReport['changed']) => void;
   onStatus?: (status: SyncStatus) => void;
+  syncGame?: () => Promise<void>;
 }
 
 export class SyncEngine {
@@ -188,6 +189,7 @@ export class SyncEngine {
       if (plan.stale.length || plan.staleRecords.length) await local.markPushed(uid, [], plan.stale, plan.staleRecords);
 
       await local.setUidMeta(uid, { ...cursors, initialized: true, lastSyncedAt: now() });
+      if (this.o.syncGame) await withTimeout(this.o.syncGame(), timeout);
       if (plan.oversize.length)
         this.setStatus({ kind: 'error', message: `${plan.oversize.length} card${plan.oversize.length === 1 ? ' is' : 's are'} too large to sync` });
       else this.setStatus({ kind: 'synced', at: now() });

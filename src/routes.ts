@@ -51,7 +51,7 @@ export const ALIASES: ReadonlyArray<readonly [RegExp, (m: RegExpMatchArray) => s
   [/^#\/calendar\/?$/, () => '#/progress'],
   [/^#\/insights\/?$/, () => '#/progress/stats'],
   [/^#\/insights\/([\w-]+)\/?$/, (m) => `#/progress/stats/${m[1]}`],
-  [/^#\/settings\/(?!(?:account|appearance|study|data|about|ai|setup)\/?$).+$/, () => '#/settings'],
+  [/^#\/settings\/(?!(?:account|appearance|study|data|about|ai|setup|game)\/?$).+$/, () => '#/settings'],
 ];
 
 const LABELS: Record<string, string> = {
@@ -65,6 +65,7 @@ const LABELS: Record<string, string> = {
   '#/settings/ai': 'AI power-up',
   '#/settings/about': 'About',
   '#/settings/setup': 'Setup',
+  '#/settings/game': 'Game mode',
 };
 
 const label = (href: string) => LABELS[href] ?? 'Back';

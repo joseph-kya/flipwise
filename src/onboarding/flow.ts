@@ -4,16 +4,16 @@ import type { AccountSnapshot } from '../sync/account';
 
 export const ONBOARDED_KEY = 'flipwise.onboarded.v1';
 /**
- * look: pick the gradient palette. account: Google sign-in (the AI connection needs it).
+ * look: pick the gradient palette. mode: Focus or Game mode (puppy). account: Google sign-in (the AI connection needs it).
  * connect: add Flipwise to ChatGPT / Claude / Gemini via the MCP link and say "Onboard me".
  * start: the other ways in (copy-prompt import, Anki, starter set). power: OpenRouter for in-app AI.
  * learn: the 3-panel explainer, now with the user's own courses. done: you're set.
  */
-export type OnboardingStep = 'look' | 'account' | 'connect' | 'start' | 'power' | 'learn' | 'done';
-export const STEPS: readonly OnboardingStep[] = ['look', 'account', 'connect', 'start', 'power', 'learn', 'done'];
+export type OnboardingStep = 'look' | 'mode' | 'account' | 'connect' | 'start' | 'power' | 'learn' | 'done';
+export const STEPS: readonly OnboardingStep[] = ['look', 'mode', 'account', 'connect', 'start', 'power', 'learn', 'done'];
 
-/** The intro step before any account or deck work: a reload here is still "not started". */
-export const isIntroStep = (step: OnboardingStep | undefined) => step === 'look';
+/** The intro steps before any account or deck work: a reload here is still "not started". */
+export const isIntroStep = (step: OnboardingStep | undefined) => step === 'look' || step === 'mode';
 
 /** Real decks = any imported/synced/starter card. Built-in demo decks never count. */
 export function hasRealDecks(data: ImportedData | null): boolean {

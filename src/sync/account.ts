@@ -11,6 +11,7 @@ import type { SyncEngine, SyncStatus } from './engine';
 import { AUTH_SETTLE_MS, AUTH_TIMEOUT_MESSAGE, nextFailureCount, readFailures, writeFailures } from './authRecovery';
 import type { SyncState } from './merge';
 import { requestPersistentStorage } from './persist';
+import { gameRepository } from '../game/persistence';
 
 export type AccountPhase = 'unavailable' | 'loading' | 'signedOut' | 'signingIn' | 'signedIn';
 
@@ -76,6 +77,7 @@ export class AccountController {
   start() {
     if (!this.setup) return;
     this.cleanup.push(this.storage.subscribe(() => this.schedule()));
+    this.cleanup.push(gameRepository.subscribeLocal(() => this.schedule()));
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') { if (this.timer) void this.syncNow(); }
       else void this.syncNow();
@@ -194,12 +196,14 @@ export class AccountController {
       if (this.preparing === user.uid) this.preparing = null;
     }
     if (this.disposed || this.authSeq !== seq) return;
+    gameRepository.bind(user.uid, prep !== 'switched');
     if (prep === 'switched') this.callbacks.onReplaced();
     void requestPersistentStorage();
     this.uid = user.uid;
-    const [meta, { SyncEngine }] = await Promise.all([
+    const [meta, { SyncEngine }, { createGameSync }] = await Promise.all([
       local.getUidMeta(user.uid),
       import('./engine'),
+      import('../game/sync'),
     ]);
     if (this.disposed || this.authSeq !== seq) return;
     const engine: SyncEngine = new SyncEngine({
@@ -207,6 +211,7 @@ export class AccountController {
       cloud: this.client!.cloud,
       uid: user.uid,
       isSyncable: isSyncableReview,
+      syncGame: createGameSync(gameRepository, user.uid, this.client!.cloud),
       isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
       onApplied: (state) => { if (this.engine === engine) this.callbacks.onApplied(state); },
       // A stopped engine (signed out / switched) may still finish a cycle: ignore it.
@@ -244,7 +249,12 @@ export class AccountController {
 
   private async refreshPending() {
     if (!this.storage.sync || this.snap.phase !== 'signedIn') return;
-    try { this.set({ pending: await this.storage.sync.pending() }); } catch { /* ignore */ }
+    const uid = this.uid;
+    if (!uid) return;
+    try {
+      const pending = await this.storage.sync.pending();
+      if (this.uid === uid) this.set({ pending: pending + gameRepository.pending(uid).length });
+    } catch { /* ignore */ }
   }
 
   async syncNow() {
@@ -288,7 +298,8 @@ export class AccountController {
     if (!this.client) return;
     if (!force) {
       await Promise.race([this.syncNow(), new Promise((r) => setTimeout(r, 8_000))]);
-      const pending = this.storage.sync ? await this.storage.sync.pending() : 0;
+      const pending = (this.storage.sync ? await this.storage.sync.pending() : 0) +
+        (this.uid ? gameRepository.pending(this.uid).length : 0);
       if (pending > 0) { this.set({ confirmSignOut: pending }); return; }
     }
     this.set({ confirmSignOut: null });

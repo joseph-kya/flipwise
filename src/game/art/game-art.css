@@ -1,0 +1,217 @@
+.pup-art,
+.item-art {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  flex: none;
+}
+
+.pup-body {
+  transform-origin: 194px 189px;
+  animation: pup-breathe 3.6s ease-in-out infinite;
+}
+
+.pup-tail {
+  transform-origin: 251px 165px;
+  animation: pup-wag 1.65s ease-in-out infinite;
+}
+
+.pup-art[data-mood="happy"] .pup-tail,
+.pup-art[data-action="happy"] .pup-tail {
+  animation-duration: .53s;
+}
+
+.pup-art[data-mood="hungry"] .pup-tail,
+.pup-art[data-mood="thin"] .pup-tail {
+  animation-name: pup-wag-small;
+  animation-duration: 2.8s;
+}
+
+.pup-art[data-mood="starving"] .pup-tail,
+.pup-art[data-action="sleeping"] .pup-tail {
+  animation: none;
+  transform: rotate(12deg);
+}
+
+.pup-ear-near {
+  transform-origin: 136px 83px;
+  animation: pup-twitch 8s 1.5s ease-in-out infinite;
+}
+
+.pup-ear-far {
+  transform-origin: 67px 88px;
+  animation: pup-twitch 11s 4s ease-in-out infinite reverse;
+}
+
+.pup-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pup-blink 5.7s ease-in-out infinite;
+}
+
+.pup-head {
+  transform-origin: 101px 144px;
+  transition: transform 230ms var(--ease-out, cubic-bezier(.23, 1, .32, 1));
+}
+
+.pup-art[data-action="happy"] .pup-head { transform: rotate(-8deg) translateY(-2px); }
+.pup-art[data-action="sleeping"] .pup-head { transform: translateY(3px) rotate(4deg); }
+.pup-art[data-action="sleeping"] .pup-body { animation-duration: 5.8s; }
+.pup-art[data-action="sleeping"] :is(.pup-ear-near, .pup-ear-far) { animation: none; }
+
+.pup-mouth { transform-origin: 83px 144px; }
+.pup-art[data-action="eating"] .pup-mouth { animation: pup-chomp .44s ease-in-out infinite; }
+.pup-rumble { animation: pup-rumble 3.7s ease-in-out infinite; }
+.pup-stink { animation: pup-stink 3.4s ease-in-out infinite; }
+.pup-stink-later { animation-delay: -1.6s; }
+.pup-fly { animation: pup-fly 2.05s linear infinite; }
+.pup-fly-other { animation-delay: -.8s; animation-direction: reverse; }
+
+@keyframes pup-breathe { 50% { transform: scaleY(1.034); } }
+@keyframes pup-wag { 50% { transform: rotate(-12deg); } 0%, 100% { transform: rotate(7deg); } }
+@keyframes pup-wag-small { 50% { transform: rotate(2deg); } 0%, 100% { transform: rotate(8deg); } }
+@keyframes pup-twitch { 4% { transform: rotate(-7deg); } 8% { transform: rotate(2deg); } 0%, 11%, 100% { transform: none; } }
+@keyframes pup-blink { 0%, 43%, 48%, 100% { transform: scaleY(1); } 45.5% { transform: scaleY(.1); } }
+@keyframes pup-chomp { 50% { transform: scaleY(.34); } }
+@keyframes pup-rumble { 0%, 100% { opacity: .7; } 48% { transform: translateY(-3px); opacity: 1; } 65% { opacity: .48; } }
+@keyframes pup-stink { 0%, 100% { opacity: .63; } 50% { transform: translate(2px, -5px); opacity: .92; } }
+@keyframes pup-fly {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(7px, -4px); }
+  50% { transform: translate(10px, 3px); }
+  75% { transform: translate(2px, 7px); }
+}
+
+.room-art {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-height: 260px;
+  overflow: hidden;
+  container-type: size;
+  background: #d78c66;
+}
+
+.room-scene,
+.room-wall {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.room-wall {
+  background:
+    radial-gradient(ellipse at 73% 37%, #ffdea5 0, transparent 53%),
+    linear-gradient(118deg, #bc6e58, #eea777 49%, #dc9067 86%);
+}
+
+.room-window {
+  position: absolute;
+  right: 12%;
+  bottom: 40%;
+  width: min(32%, 38cqh, 300px);
+  height: auto;
+}
+
+.room-print {
+  position: absolute;
+  left: 23%;
+  bottom: 49%;
+  width: min(12%, 17cqh, 125px);
+  transform: rotate(-4deg);
+}
+
+.room-floor {
+  position: absolute;
+  inset: 71% 0 0;
+  background:
+    linear-gradient(180deg, #78463b85, transparent 37%, #f6a67836),
+    repeating-conic-gradient(from 64deg at 54% -76%, #a9654824 0deg 9deg, #6d3d343a 9.2deg 9.5deg, #f8b17c42 9.7deg 17deg, #91584048 17deg 17.4deg),
+    linear-gradient(110deg, #98563f, #d5976a 68%, #a45e45);
+}
+
+.room-baseboard {
+  position: absolute;
+  inset: auto 0 29%;
+  height: 2.3%;
+  background: linear-gradient(#ffd0a0 0 15%, #bd7658 16% 76%, #9d5a48 77% 100%);
+  box-shadow: 0 4px 10px #69433533;
+}
+
+.room-light {
+  position: absolute;
+  inset: 67% -5% -5% 29%;
+  clip-path: polygon(53% 0, 68% 0, 93% 100%, 0 100%);
+  background: linear-gradient(168deg, #ffd59724, #ffe8ac75);
+}
+
+.room-rug {
+  position: absolute;
+  width: min(61%, 720px);
+  height: min(18%, 146px);
+  left: 9%;
+  bottom: 6%;
+  border-radius: 50%;
+  background:
+    repeating-linear-gradient(5deg, #d7d1a115 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 55% 40%, #88a18d 0 60%, #c1bd96 61% 64%, #668376 66% 69%, #3f635e 73%);
+  border: 1px solid #6b796a;
+  box-shadow: 0 7px 10px #58393466, inset 0 -3px 1px #3e5a56;
+}
+
+.room-plant {
+  position: absolute;
+  width: min(14%, 20cqh, 164px);
+  height: auto;
+  right: 10%;
+  bottom: 17%;
+}
+
+.room-puppy {
+  position: absolute;
+  left: 13%;
+  bottom: 10%;
+  width: min(48%, 48cqh, 420px);
+  display: grid;
+  place-items: end start;
+}
+
+.room-puppy > .pup-art { width: 100%; }
+
+.room-mote {
+  position: absolute;
+  width: 3px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff3cc;
+  opacity: .55;
+  animation: room-drift 9s ease-in-out infinite alternate;
+}
+
+.room-mote-first { right: 32%; bottom: 61%; }
+.room-mote-second { right: 37%; bottom: 45%; animation-delay: -3s; }
+.room-mote-third { right: 23%; bottom: 38%; animation-delay: -6s; }
+@keyframes room-drift { to { transform: translate(-12px, -11px); opacity: .2; } }
+
+@container (max-width: 560px) {
+  /* Hang the decor low so the upper wall stays empty for the home screen's text. */
+  .room-window { right: 9%; bottom: 31%; width: min(34%, 24cqh); }
+  .room-print { left: 12%; bottom: 33%; width: 13%; }
+  .room-rug { left: 4%; width: 77%; height: 12%; bottom: 9%; }
+  .room-puppy { left: 7%; width: 69%; bottom: 11%; }
+  .room-plant { width: 23%; right: 5%; bottom: 19%; }
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"]) :is(.pup-art *, .room-mote) {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pup-art *,
+  .room-mote {
+    animation: none !important;
+    transition: none !important;
+  }
+}

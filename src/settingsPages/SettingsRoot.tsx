@@ -17,6 +17,18 @@ import { SETUP_TOTAL, setupDone, useSetupStatus } from './SetupSettings';
 import { THEME_OPTIONS } from './AppearanceSettings';
 import { SettingsPage } from './settingsUi';
 
+function GamepadGlyph() {
+  return (
+    <svg width={18} height={18} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <ellipse cx="6.2" cy="9.4" rx="2.1" ry="2.6" />
+      <ellipse cx="10" cy="5.8" rx="2.1" ry="2.7" />
+      <ellipse cx="14.6" cy="5.9" rx="2.1" ry="2.7" />
+      <ellipse cx="18.3" cy="9.6" rx="2.1" ry="2.6" />
+      <path d="M12.3 11.2c-3.4 0-6.4 3.6-6.4 6.3 0 1.9 1.4 2.9 3.1 2.9 1.4 0 2.1-.7 3.3-.7s1.9.7 3.3.7c1.7 0 3.1-1 3.1-2.9 0-2.7-3-6.3-6.4-6.3z" />
+    </svg>
+  );
+}
+
 function RowIcon({ children }: { children: ReactNode }) {
   return (
     <span className="settings-row-icon" aria-hidden="true">
@@ -60,6 +72,12 @@ export function SettingsRoot({
           leading={<RowIcon><SlidersIcon size={18} /></RowIcon>}
           title="Study"
           subtitle={`${Math.round(settings.retention * 100)}% retention · ${settings.newPerDay} new/day`}
+        />
+        <NavRow
+          href="#/settings/game"
+          leading={<RowIcon><GamepadGlyph /></RowIcon>}
+          title="Game mode"
+          subtitle="Raise a puppy with the paws you earn"
         />
         <NavRow
           href="#/settings/ai"

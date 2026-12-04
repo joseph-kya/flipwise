@@ -66,7 +66,7 @@ export interface CloudDoc {
   srv: number;
 }
 
-export type CloudCollection = 'records' | 'reviews';
+export type CloudCollection = 'records' | 'reviews' | 'puppy';
 
 export interface CloudWrite {
   collection: CloudCollection;
