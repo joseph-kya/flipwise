@@ -1,4 +1,4 @@
-export interface SearchDocument { id: string; href: string; title: string; text: string; tags?: readonly string[]; kind: 'card' | 'note' }
+export interface SearchDocument { id: string; href: string; title: string; text: string; tags?: readonly string[]; kind: 'card' | 'note'; /** Set on imported notes: the subject they belong to. */ subjectId?: string }
 export interface SearchResult { document: SearchDocument; score: number }
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
 /** All query words must match; title and tag matches rank ahead of body matches. */

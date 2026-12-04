@@ -1,3 +1,4 @@
+import { splitAiExport } from '../ai-import/aiExport';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -66,10 +67,10 @@ describe('parseCardText (Flipwise card text v1)', () => {
 
   it('parses the example block embedded inside docs/ai-import-prompt.md cleanly', () => {
     const prompt = readFileSync(resolve('docs/ai-import-prompt.md'), 'utf8');
-    const block = prompt.match(/```text\n([\s\S]*?)```/)?.[1];
+    const block = prompt.match(/```markdown\n([\s\S]*?)```/)?.[1];
     expect(block).toBeTruthy();
 
-    const res = parseCardText(block!);
+    const res = parseCardText(splitAiExport(block!).cards);
     expect(res.errors).toEqual([]);
     expect(res.data).not.toBeNull();
     expect(allCards(res.data!)).toHaveLength(2);

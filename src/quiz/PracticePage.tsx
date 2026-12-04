@@ -5,6 +5,8 @@ import { aiErrorMessage } from '../ai/providers';
 import { RichInline } from '../ai/RichText';
 import { useAiReady } from './useAiReady';
 import { makeAiQuiz } from './aiQuiz';
+import { sourceDocuments } from '../sources/source';
+import { useSources } from '../sources/store';
 import { RatingButtons } from '../study/RatingButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Subject } from '../demoSubjects';
@@ -12,7 +14,7 @@ import { stableCardId } from '../anki/types';
 import { CardContent } from '../anki/content';
 import { Button, CheckIcon, ChevronRight, SparklesIcon } from '../ui';
 import { makeQuestion, gradeQuestion } from './local';
-import { keywordSearch, type SearchDocument } from '../search/keyword';
+import { keywordSearch, rankDocuments, type SearchDocument } from '../search/keyword';
 import { cardDocuments, noteDocuments, plainText } from '../search/documents';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import { ratingEvent } from '../scheduler';
@@ -101,6 +103,14 @@ function PracticeRound({
       ),
     [cards, mode, subjectId, lectureId],
   );
+  // The subject's imported notes: the slide matching a card grounds Test me feedback and quiz distractors.
+  const sources = useSources(subjectId);
+  const slideDocs = useMemo(() => sourceDocuments(sources), [sources]);
+  const slideFor = (card: { front: string; back: string }) => {
+    if (!slideDocs.length) return undefined;
+    const [match] = rankDocuments(slideDocs, plainText(`${card.front} ${card.back}`), 1).map((m) => m.document);
+    return match ? `${match.title}\n${match.text}` : undefined;
+  };
   const ready = useAiReady();
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
   const checking = useRef<AbortController | null>(null);
@@ -140,7 +150,7 @@ function PracticeRound({
     setLoadingQuiz(true);
     setError('');
     try {
-      const generated = await makeAiQuiz(deck);
+      const generated = await makeAiQuiz(deck, slideFor);
       if (!generated.length) throw new Error();
       setAiQuestions(generated);
       reset();
@@ -210,7 +220,7 @@ function PracticeRound({
     const controller = (checking.current = new AbortController());
     setFeedback({ status: 'checking' });
     try {
-      const grade = await gradeAnswer(current, answer.trim(), controller.signal);
+      const grade = await gradeAnswer(current, answer.trim(), controller.signal, slideFor(current));
       if (controller.signal.aborted) return;
       setFeedback({ status: 'done', grade });
       setRevealed(true);

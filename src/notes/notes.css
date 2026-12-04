@@ -1148,3 +1148,18 @@
     corner-shape: squircle;
   }
 }
+
+/* Imported notes (SourceReader): one section per slide, plain and readable. */
+.source-section + .source-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--separator, rgba(127, 127, 127, 0.2));
+}
+.source-heading {
+  margin: 0 0 6px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+  scroll-margin-top: 72px;
+}
+.source-section { scroll-margin-top: 72px; }

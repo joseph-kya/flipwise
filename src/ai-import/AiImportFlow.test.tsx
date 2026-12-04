@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { act } from 'react';
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allCards, type ImportedData } from '../anki/types';
 import { AiImportFlow } from './AiImportFlow';
 import { AI_IMPORT_PROMPT } from './prompt';
+import { loadSources } from '../sources/store';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,6 +110,28 @@ describe('AiImportFlow', () => {
     expect(flow.committed).toHaveLength(1);
     expect(allCards(flow.committed[0])).toHaveLength(6);
     expect(flow.el.textContent).toContain('Cards added');
+  });
+
+  it('imports a two-part file: cards as usual, notes saved to the same course', async () => {
+    const sample = readFileSync(resolve('docs/ai-import-sample-with-notes.md'), 'utf8');
+    const flow = mountFlow();
+    flow.setTextarea(sample);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(flow.el.textContent).toContain('Found 2 cards across 1 lecture · notes for 3 slides');
+    act(() => {
+      flow.findButton(/Preview cards/).click();
+    });
+    vi.useRealTimers(); // fake-indexeddb completes on real timers
+    await act(async () => {
+      flow.findButton(/Confirm import/).click();
+    });
+    await vi.waitFor(() => expect(flow.el.textContent).toContain('Notes saved · 3 slides'));
+    expect(allCards(flow.committed[0])).toHaveLength(2);
+    const sources = await loadSources();
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toMatchObject({ subjectId: flow.committed[0].subjects[0].id, title: 'L05 Elasticity' });
   });
 
   it('shows line-numbered truncation error and lets user import complete cards', async () => {

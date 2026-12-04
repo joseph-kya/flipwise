@@ -24,6 +24,7 @@ import {
   type NoteOpenTarget,
 } from './sourceLink';
 import type { NoteCourseMeta, NoteDocument, NoteHeading, NotesIndex } from './types';
+import { SourceReader } from './SourceReader';
 import './notes.css';
 
 function formatReadingDuration(minutes: number): string {
@@ -1109,6 +1110,8 @@ export default function NotesApp({
       active = false;
     };
   }, [index]);
+
+  if (courseSlug === '@source' && noteSlug) return <SourceReader sourceId={noteSlug} headingId={headingId} />;
 
   if (error) {
     return (

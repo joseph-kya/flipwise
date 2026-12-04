@@ -1,5 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
+import { splitAiExport } from '../ai-import/aiExport';
 import { ImportPreview } from '../ai-import/ImportPreview';
+import { saveImportedNotes } from '../ai-import/saveNotes';
 import { Ambient } from '../gradient/Ambient';
 import { plural } from '../plural';
 import type { ReviewEvent } from '../reviewLog';
@@ -47,6 +49,8 @@ export function ImportPage({
   const [done, setDone] = useState(false);
   const [history, setHistory] = useState(false);
   const [filename, setFilename] = useState('');
+  /** A two-part AI file: its notes are saved with the cards. */
+  const [notesText, setNotesText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const historyLabelId = useId();
 
@@ -56,10 +60,13 @@ export function ImportPage({
     setFilename(file.name);
     setError('');
     setPreview(null);
+    setNotesText('');
     setDone(false);
     try {
       if (/\.(txt|md|text)$/i.test(file.name)) {
-        const res = parseCardText(await file.text(), {
+        const text = await file.text();
+        setNotesText(text);
+        const res = parseCardText(splitAiExport(text).cards, {
           packageName: file.name,
           existingSubjects: existing?.subjects,
         });
@@ -72,7 +79,7 @@ export function ImportPage({
           await parseInWorker(new Uint8Array(await file.arrayBuffer()), file.name),
         );
       } else {
-        throw new Error('Choose an .apkg, .colpkg or Flipwise .txt file.');
+        throw new Error('Choose an .apkg, .colpkg or Flipwise .txt or .md file.');
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -95,6 +102,7 @@ export function ImportPage({
         merged.data,
         history ? mergeReviews(events, preview.revlog) : events,
       );
+      if (notesText) await saveImportedNotes(notesText, preview, filename).catch(() => null);
       setDone(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -214,7 +222,7 @@ export function ImportPage({
               hidden
               aria-label="Anki package or card text file"
               type="file"
-              accept=".apkg,.colpkg,.txt"
+              accept=".apkg,.colpkg,.txt,.md"
               disabled={busy}
               onChange={(e) => {
                 void select(e.target.files?.[0]);
@@ -229,7 +237,7 @@ export function ImportPage({
               Choose file
             </Button>
             <p className="import-filename" role="status">
-              {filename || '.apkg, .colpkg or .txt'}
+              {filename || '.apkg, .colpkg, .txt or .md'}
             </p>
           </section>
 

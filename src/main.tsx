@@ -77,6 +77,7 @@ import {
   TodayTabIcon,
 } from './ui';
 import { LessonRows, SubjectGroup } from './SubjectsGroup';
+import { SubjectNotes } from './notes/SubjectNotes';
 import {
   findScrollContainer,
   isSubjectsIndexHash,
@@ -1169,6 +1170,8 @@ export function App() {
                 />
               </Group>
             </section>
+
+            <SubjectNotes subjectId={routeSubject.id} />
           </div>
         ) : parts[0] === 'practice' && parts[1] === 'chat' ? (
           (() => {

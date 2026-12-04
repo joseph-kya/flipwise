@@ -1,6 +1,8 @@
 import type { Subject } from '../demoSubjects';
 import { stableCardId } from '../anki/types';
 import { fetchNotesIndex, fetchNoteDocument } from '../notes/sourceLink';
+import { sourceDocuments } from '../sources/source';
+import { loadSources } from '../sources/store';
 import type { SearchDocument } from './keyword';
 export const plainText = (text: string) => {
   const template = document.createElement('template');
@@ -24,7 +26,15 @@ export function cardDocuments(subjects: readonly Subject[]): SearchDocument[] {
     ),
   );
 }
+/** Bundled lecture notes plus imported sources, one document per slide heading. */
 export async function noteDocuments(): Promise<SearchDocument[]> {
+  const [bundled, imported] = await Promise.all([
+    bundledNoteDocuments().catch(() => []),
+    loadSources().then(sourceDocuments, () => []),
+  ]);
+  return [...bundled, ...imported];
+}
+async function bundledNoteDocuments(): Promise<SearchDocument[]> {
   const index = await fetchNotesIndex();
   const documents = await Promise.all(
     (index?.courses ?? []).flatMap((course) =>

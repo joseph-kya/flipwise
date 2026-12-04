@@ -21,7 +21,10 @@ import {
   SparklesIcon,
   SubjectTile,
 } from '../ui';
+import { splitSections } from '../sources/source';
+import { splitAiExport } from './aiExport';
 import { ImportPreview } from './ImportPreview';
+import { saveImportedNotes, type SavedNotes } from './saveNotes';
 import { AI_IMPORT_PROMPT } from './prompt';
 
 const DRAFT_KEY = 'flipwise.ai-import-draft.v1';
@@ -45,8 +48,8 @@ const EXPLAINER_STEPS = [
   },
   {
     num: '3',
-    title: 'Paste cards here',
-    detail: 'Preview every deck and formula before importing',
+    title: 'Add the .md file here',
+    detail: 'Cards to preview, plus clean notes of the slides',
   },
 ] as const;
 
@@ -102,6 +105,7 @@ export function AiImportFlow({
   const [previewOverride, setPreviewOverride] = useState<ImportedData | null>(null);
   const [step, setStep] = useState<'compose' | 'preview' | 'done'>('compose');
   const [importedData, setImportedData] = useState<ImportedData | null>(null);
+  const [savedNotes, setSavedNotes] = useState<SavedNotes | null>(null);
 
   const [copied, setCopied] = useState(false);
   const [copyFallback, setCopyFallback] = useState(false);
@@ -141,14 +145,16 @@ export function AiImportFlow({
     [existing],
   );
 
+  const split = useMemo(() => splitAiExport(debouncedDraft), [debouncedDraft]);
   const parsed = useMemo(() => {
     if (!debouncedDraft.trim()) return null;
-    return parseCardText(debouncedDraft, {
+    return parseCardText(split.cards, {
       packageName: sourceName,
       existingSubjects,
       applySubjectMerges,
     });
-  }, [debouncedDraft, sourceName, existingSubjects, applySubjectMerges]);
+  }, [debouncedDraft, split, sourceName, existingSubjects, applySubjectMerges]);
+  const noteSlides = useMemo(() => (split.notes ? splitSections(split.notes).length : 0), [split]);
 
   const activePreview = previewOverride ?? parsed?.data ?? null;
   const merged = useMemo(
@@ -173,7 +179,7 @@ export function AiImportFlow({
     if (!file) return;
     setFileError('');
     if (!/\.(txt|md|text)$/i.test(file.name) && file.type && !file.type.startsWith('text/')) {
-      setFileError('Choose a .txt file (or paste the card block directly).');
+      setFileError('Choose the .md file from your AI (or paste its text).');
       return;
     }
     try {
@@ -182,7 +188,7 @@ export function AiImportFlow({
       setDraft(content);
       setDebouncedDraft(content);
       setPreviewOverride(null);
-      const immediate = parseCardText(content, {
+      const immediate = parseCardText(splitAiExport(content).cards, {
         packageName: file.name,
         existingSubjects,
         applySubjectMerges,
@@ -203,7 +209,7 @@ export function AiImportFlow({
       return;
     }
     // Re-parse latest draft synchronously in case user clicked before debounce settled.
-    const immediate = parseCardText(draft, {
+    const immediate = parseCardText(splitAiExport(draft).cards, {
       packageName: sourceName,
       existingSubjects,
       applySubjectMerges,
@@ -221,6 +227,7 @@ export function AiImportFlow({
     setCommitError('');
     try {
       await onCommit(merged.data, events);
+      setSavedNotes(await saveImportedNotes(draft, activePreview, sourceName).catch(() => null));
       setImportedData(activePreview);
       setDraft('');
       setDebouncedDraft('');
@@ -253,6 +260,13 @@ export function AiImportFlow({
               <p className="import-done-sub tabular">
                 {plural(totalCards, 'card')} · {plural(importedData.subjects.length, 'course')}
               </p>
+              {savedNotes && (
+                <p className="import-done-sub tabular">
+                  {savedNotes.status === 'unchanged'
+                    ? 'Notes already up to date'
+                    : `Notes ${savedNotes.status === 'replaced' ? 'updated' : 'saved'} · ${plural(savedNotes.slides, 'slide')}`}
+                </p>
+              )}
             </div>
           </div>
         </Group>
@@ -344,7 +358,7 @@ export function AiImportFlow({
           <div className="ai-hero-copy">
             <h3 className="ai-hero-title">Make cards from your slides</h3>
             <p className="ai-hero-sub">
-              Your AI asks a few quick questions, turns each lecture PDF into clean cards, and you paste them right here.
+              Your AI asks a few quick questions, then turns each lecture PDF into one .md file: clean cards plus notes of the slides.
             </p>
           </div>
         </div>
@@ -434,7 +448,7 @@ export function AiImportFlow({
       {/* Step 2: Paste result or upload .txt */}
       <section aria-label="Step 2: Paste cards" className="ai-section">
         <SectionHeader
-          title="2 · Paste the cards here"
+          title="2 · Add the file or paste it"
           action={
             hasDraft ? (
               <Button
@@ -469,7 +483,7 @@ export function AiImportFlow({
         >
           <textarea
             className="ai-paste-textarea"
-            aria-label="Paste Flipwise cards"
+            aria-label="Paste the AI's file"
             spellCheck={false}
             placeholder={'FLIPWISE CARDS v1\n\n# Deck: Spring 2027::Cell Biology::L03 Mitochondria\n\nQ: What is the main function of mitochondria?\nA: They produce most of the cell\'s ATP.\n\nEND FLIPWISE CARDS'}
             value={draft}
@@ -485,8 +499,8 @@ export function AiImportFlow({
               ref={fileInputRef}
               hidden
               type="file"
-              aria-label="Upload card text file"
-              accept=".txt,.md,text/plain"
+              aria-label="Upload the AI's .md file"
+              accept=".md,.txt,text/markdown,text/plain"
               onChange={(e) => {
                 void handleTextFile(e.target.files?.[0]);
                 e.target.value = '';
@@ -497,7 +511,7 @@ export function AiImportFlow({
               className="btn-compact ai-upload-btn"
               onClick={() => fileInputRef.current?.click()}
             >
-              Choose .txt file
+              Choose .md file
             </Button>
             <span className="ai-paste-hint">or paste from your AI</span>
           </div>
@@ -517,8 +531,17 @@ export function AiImportFlow({
                 <CheckIcon size={15} />
                 <span className="tabular">
                   Found {plural(parsed.cardCount, 'card')} across {plural(parsed.deckCount, 'lecture')}
+                  {noteSlides > 0 && ` · notes for ${plural(noteSlides, 'slide')}`}
                 </span>
               </div>
+            )}
+
+            {noteSlides > 0 && (
+              <p className="ai-warn-note">
+                {liveReady
+                  ? 'Notes are kept on this device only and are not synced.'
+                  : 'Notes need the card block too, so Flipwise knows which course they belong to.'}
+              </p>
             )}
 
             {parsed.hasDoubleEscapedMath && (

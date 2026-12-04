@@ -103,10 +103,17 @@ export function scopeDocuments(
     if (!course || !noteKey(note).startsWith(`${course.slug}/`)) return false;
     return !lecture || sameTitle(note.title, lecture.title);
   });
+  // Imported notes carry their subject; for one lecture, the source named like it.
+  const imported = notes.filter(
+    (note) =>
+      note.subjectId === subject.id &&
+      (!lecture || sameTitle(note.title.split(' · ')[0], lecture.title)),
+  );
   return [
     ...cardDocuments([scoped]),
-    ...notes.filter((note) => linked.has(noteKey(note))),
-    ...named.filter((note) => !linked.has(noteKey(note))),
+    ...notes.filter((note) => !note.subjectId && linked.has(noteKey(note))),
+    ...named.filter((note) => !note.subjectId && !linked.has(noteKey(note))),
+    ...imported,
   ];
 }
 
