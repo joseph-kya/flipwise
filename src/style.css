@@ -4408,3 +4408,13 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
   .tabbar { --tabbar-bg: light-dark(rgb(250, 250, 252), rgb(30, 30, 34)); }
   .tabbar::after { display: none; }
 }
+
+/* iOS zooms the whole page into any field under 16px when it is focused, and doesn't zoom back.
+   On touch screens every text field is at least 16px, so typing never zooms (pinch-zoom still works). */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range']),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}
