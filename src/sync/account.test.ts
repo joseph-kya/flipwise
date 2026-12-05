@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { gameRepository } from '../game/persistence';
+import { adopt, setMode } from '../game/state';
 import type { LogStorage } from '../reviewStorage';
 import type { AccountUser } from './client';
 import { AccountController } from './account';
 import { firebaseSetup } from './config';
 import { AUTH_SETTLE_MS, AUTH_TIMEOUT_MESSAGE, REDIRECT_EXPLANATION } from './authRecovery';
+import type { CloudAdapter } from './engine';
+import { emptyMeta } from './merge';
 
 const fake = vi.hoisted(() => ({
   ready: Promise.resolve<string | null>(null),
@@ -17,6 +21,8 @@ const fake = vi.hoisted(() => ({
   prepareAccount: vi.fn<() => Promise<'same' | 'bound' | 'switched'>>(),
   getUidMeta: vi.fn<() => Promise<{ initialized: boolean; cursorRecords: number; cursorReviews: number; lastSyncedAt?: number } | null>>(),
   pending: vi.fn<() => Promise<number>>(),
+  pull: vi.fn<CloudAdapter['pull']>(),
+  commit: vi.fn<CloudAdapter['commit']>(),
 }));
 vi.mock('./client', () => ({ createFirebaseClient: () => ({
   redirectError: fake.ready,
@@ -27,11 +33,7 @@ vi.mock('./client', () => ({ createFirebaseClient: () => ({
   },
   signIn: fake.signIn,
   signOut: fake.signOut,
-  cloud: {
-    pullRecords: async () => ({ items: [], maxSrv: 0 }),
-    pullReviews: async () => ({ items: [], maxSrv: 0 }),
-    pushBatch: async () => {},
-  },
+  cloud: { pull: fake.pull, commit: fake.commit },
 }) }));
 let controller: AccountController;
 const userA: AccountUser = { uid: 'u1', name: 'Joseph', email: 'j@example.test', photoURL: null };
@@ -39,6 +41,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   const values = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    get length() { return values.size; },
+    key: (i: number) => [...values.keys()][i] ?? null,
     getItem: (k: string) => values.get(k) ?? null,
     setItem: (k: string, v: string) => values.set(k, v),
     removeItem: (k: string) => values.delete(k),
@@ -53,16 +57,18 @@ beforeEach(() => {
   fake.prepareAccount.mockReset().mockResolvedValue('same');
   fake.getUidMeta.mockReset().mockResolvedValue({ initialized: true, cursorRecords: 0, cursorReviews: 0, lastSyncedAt: 1 });
   fake.pending.mockReset().mockResolvedValue(0);
+  fake.pull.mockReset().mockResolvedValue([]);
+  fake.commit.mockReset().mockResolvedValue(undefined);
   controller = new AccountController(
     {
       sync: {
         prepareAccount: fake.prepareAccount,
         getUidMeta: fake.getUidMeta,
         pending: fake.pending,
-        snapshot: async () => ({ data: null, events: [], meta: { v: 1, deviceId: 'd', rev: 0, bound: true, records: {}, tombs: {}, pendingReviews: [], pendingTombs: [] }, settings: { theme: 'system', motion: 'system', retention: 0.9 } }),
-        commit: async () => true,
-        saveUidMeta: async () => {},
-        markPushed: async () => {},
+        load: async () => ({ data: null, events: [], meta: emptyMeta('d', true), settings: null, binding: fake.initialUser?.uid ?? userA.uid }),
+        commit: async () => 'ok',
+        setUidMeta: async () => {},
+        markPushed: async () => true,
       },
       subscribe: () => () => {},
     } as unknown as LogStorage,
@@ -70,7 +76,7 @@ beforeEach(() => {
     firebaseSetup({ VITE_FIREBASE_EMULATOR: '1' }),
   );
 });
-afterEach(() => { controller.dispose(); vi.useRealTimers(); });
+afterEach(() => { controller.dispose(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('account readiness and recovery', () => {
   it('holds the gate through redirect settlement, then applies the first auth observer event', async () => {
@@ -175,5 +181,64 @@ describe('account readiness and recovery', () => {
     fake.ready = Promise.resolve(REDIRECT_EXPLANATION);
     await controller.preload();
     expect(controller.getSnapshot()).toMatchObject({ error: REDIRECT_EXPLANATION, failures: 1, authSettled: true });
+  });
+});
+
+describe('account sync triggers', () => {
+  const start = async (user = userA) => {
+    fake.initialUser = user;
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    controller.start();
+    await controller.preload();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getSnapshot().status.kind).toBe('synced');
+  };
+  const collections = () => fake.pull.mock.calls.map(([, collection]) => collection);
+
+  it('coalesces visibility and online syncs for 30 seconds after success, while Sync now still runs', async () => {
+    await start();
+    expect(collections()).toEqual(['records', 'reviews']);
+    await vi.advanceTimersByTimeAsync(29_999);
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.pull).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.pull).toHaveBeenCalledTimes(4);
+    await controller.syncNow();
+    expect(fake.pull).toHaveBeenCalledTimes(6);
+  });
+
+  it('runs a visibility-triggered sync when a local write is pending', async () => {
+    await start();
+    fake.pending.mockResolvedValue(1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(collections()).toEqual(['records', 'reviews', 'records', 'reviews']);
+  });
+
+  it('keeps unsynced puppy events in Focus mode and pushes them after Game mode is re-enabled', async () => {
+    const uid = 'puppy-user';
+    await start({ ...userA, uid });
+    const update = (reduce: Parameters<typeof gameRepository.update>[1]) => gameRepository.update(gameRepository.getSnapshot(), reduce);
+    update((state) => adopt(state, 'golden', 'Honey', Date.now(), 'adopt'));
+    update((state) => setMode(state, 'classic', Date.now(), 'focus'));
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(collections()).toEqual(['records', 'reviews', 'records', 'reviews']);
+    expect(fake.commit).not.toHaveBeenCalled();
+    expect(gameRepository.pending(uid).map((event) => event.id)).toEqual(['adopt', 'focus']);
+
+    update((state) => setMode(state, 'game', Date.now(), 'game'));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(collections().slice(-3)).toEqual(['records', 'reviews', 'puppy']);
+    expect(fake.commit).toHaveBeenCalledWith(uid, [
+      expect.objectContaining({ collection: 'puppy', id: 'adopt' }),
+      expect.objectContaining({ collection: 'puppy', id: 'focus' }),
+      expect.objectContaining({ collection: 'puppy', id: 'game' }),
+    ]);
+    expect(gameRepository.pending(uid)).toEqual([]);
   });
 });

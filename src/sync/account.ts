@@ -32,6 +32,7 @@ const HINT_KEY = 'flipwise.account.v1';
 const DEBOUNCE_MS = 15_000;
 const MAX_WAIT_MS = 60_000;
 const POLL_MS = 5 * 60_000;
+const RESUME_SYNC_MS = 30_000;
 
 const hint = {
   set: (on: boolean) => { try { if (on) localStorage.setItem(HINT_KEY, '1'); else localStorage.removeItem(HINT_KEY); } catch { /* ignore */ } },
@@ -54,6 +55,7 @@ export class AccountController {
   private preparing: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private firstPendingAt = 0;
+  private lastSuccessfulSyncAt = -Infinity;
   private poll: ReturnType<typeof setInterval> | null = null;
   private cleanup: (() => void)[] = [];
   private disposed = false;
@@ -80,9 +82,9 @@ export class AccountController {
     this.cleanup.push(gameRepository.subscribeLocal(() => this.schedule()));
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') { if (this.timer) void this.syncNow(); }
-      else void this.syncNow();
+      else void this.sync(true);
     };
-    const onOnline = () => void this.syncNow();
+    const onOnline = () => void this.sync(true);
     const onOffline = () => this.engine && this.set({ status: { kind: 'offline' } });
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onVisibility);
@@ -206,16 +208,24 @@ export class AccountController {
       import('../game/sync'),
     ]);
     if (this.disposed || this.authSeq !== seq) return;
+    const syncGame = createGameSync(gameRepository, user.uid, this.client!.cloud);
     const engine: SyncEngine = new SyncEngine({
       local,
       cloud: this.client!.cloud,
       uid: user.uid,
       isSyncable: isSyncableReview,
-      syncGame: createGameSync(gameRepository, user.uid, this.client!.cloud),
+      syncGame: async () => {
+        const { uid, state } = gameRepository.getSnapshot();
+        if (uid === user.uid && state.mode === 'game') await syncGame();
+      },
       isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
       onApplied: (state) => { if (this.engine === engine) this.callbacks.onApplied(state); },
       // A stopped engine (signed out / switched) may still finish a cycle: ignore it.
-      onStatus: (status) => { if (this.engine === engine) this.set({ status }); },
+      onStatus: (status) => {
+        if (this.engine !== engine) return;
+        if (status.kind === 'synced') this.lastSuccessfulSyncAt = status.at;
+        this.set({ status });
+      },
     });
     this.engine = engine;
     this.set({
@@ -232,6 +242,7 @@ export class AccountController {
     this.timer = null;
     this.poll = null;
     this.firstPendingAt = 0;
+    this.lastSuccessfulSyncAt = -Infinity;
     this.engine = null;
     this.uid = null;
   }
@@ -252,19 +263,35 @@ export class AccountController {
     const uid = this.uid;
     if (!uid) return;
     try {
-      const pending = await this.storage.sync.pending();
-      if (this.uid === uid) this.set({ pending: pending + gameRepository.pending(uid).length });
+      const pending = await this.countPending(uid);
+      if (this.uid === uid) this.set({ pending });
     } catch { /* ignore */ }
   }
 
-  async syncNow() {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  private async countPending(uid: string): Promise<number> {
+    return (await this.storage.sync!.pending()) + gameRepository.pending(uid).length;
+  }
+
+  syncNow() { return this.sync(false); }
+
+  private async sync(coalesce: boolean) {
     const engine = this.engine;
-    if (!engine) return;
-    const run = () => engine.sync();
+    const uid = this.uid;
+    if (!engine || !uid) return;
+    const run = async () => {
+      if (this.engine !== engine) return false;
+      if (coalesce && Date.now() - this.lastSuccessfulSyncAt < RESUME_SYNC_MS) {
+        try {
+          if (await this.countPending(uid) === 0 && Date.now() - this.lastSuccessfulSyncAt < RESUME_SYNC_MS) return false;
+        } catch { /* Sync if pending state is unavailable. */ }
+      }
+      if (this.engine !== engine) return false;
+      if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+      return engine.sync();
+    };
     try {
       const locks = (navigator as Navigator & { locks?: { request: (n: string, f: () => Promise<unknown>) => Promise<unknown> } }).locks;
-      await (locks ? locks.request('flipwise-sync', run) : run());
+      if (await (locks ? locks.request('flipwise-sync', run) : run()) === false) return;
     } catch {
       /* status already reflects the failure; the next trigger retries */
     }

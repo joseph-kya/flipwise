@@ -164,10 +164,10 @@ async function main() {
       tools.map((t) => ({ name: t.name, annotations: t.annotations })),
     );
     const names = tools.map((t) => t.name);
-    for (const expected of ['list_subjects', 'search', 'get_card', 'get_note', 'due_stats']) {
+    for (const expected of ['onboarding_guide', 'list_subjects', 'search', 'get_card', 'get_note', 'due_stats']) {
       if (!names.includes(expected)) throw new Error(`Missing expected tool: ${expected}`);
     }
-    if (tools.length !== 5) throw new Error(`Expected exactly 5 read-only tools, got ${tools.length}`);
+    if (tools.length !== 6) throw new Error(`Expected exactly 6 read-only tools, got ${tools.length}`);
 
     const subjectsRes = await client.callTool({ name: 'list_subjects', arguments: {} });
     console.log('\n=== list_subjects ===');
@@ -214,7 +214,7 @@ async function main() {
     const wTools = (await writeClient.listTools()).tools;
     console.log('\n=== tools/list (--write) ===');
     console.log(wTools.map((t) => `${t.name}${t.annotations?.readOnlyHint ? '' : t.annotations?.destructiveHint ? ' [write, destructive]' : ' [write]'}`).join('\n'));
-    if (wTools.length !== 20) throw new Error(`Expected 20 tools with --write, got ${wTools.length}`);
+    if (wTools.length !== 21) throw new Error(`Expected 21 tools with --write, got ${wTools.length}`);
     const addArgs = {
       deckId: `${subjectId}/kinematics`,
       cards: [

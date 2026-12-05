@@ -234,7 +234,7 @@ async function main() {
     check('write grant scope', wg.scope?.split(' ').sort().join(' ') === 'flipwise:read flipwise:write', wg.scope);
     const mw = await mcpClient(wg.access_token);
     const wTools = (await mw.listTools()).tools.map((t) => t.name);
-    check('write grant lists 20 tools', wTools.length === 20 && wTools.includes('add_cards'), String(wTools.length));
+    check('write grant lists 21 tools', wTools.length === 21 && wTools.includes('add_cards'), String(wTools.length));
     const cards = [{ front: 'What is the powerhouse of the cell?', back: 'The mitochondrion' }, { front: 'Unit of force?', back: 'Newton' }];
     const dry = parse(await mw.callTool({ name: 'add_cards', arguments: { subjectName: 'E2E Biology', deckTitle: 'Lecture 1', cards } }));
     check('add_cards dry_run writes nothing', dry?.dryRun === true && dry.commits === 0 && dry.added === 2, JSON.stringify(dry));
@@ -250,7 +250,7 @@ async function main() {
     check('read grant scope', rg.scope === 'flipwise:read', rg.scope);
     const mr = await mcpClient(rg.access_token);
     const rTools = (await mr.listTools()).tools.map((t) => t.name);
-    check('read grant lists 5 read tools only', rTools.length === 5 && !rTools.includes('add_cards'), rTools.join(','));
+    check('read grant lists 6 read tools only', rTools.length === 6 && rTools.includes('onboarding_guide') && !rTools.includes('add_cards'), rTools.join(','));
     const subjects = parse(await mr.callTool({ name: 'list_subjects', arguments: {} }));
     check('list_subjects sees the written subject', JSON.stringify(subjects).includes('E2E Biology'), JSON.stringify(subjects).slice(0, 200));
     const found = parse(await mr.callTool({ name: 'search', arguments: { query: 'mitochondrion' } }));

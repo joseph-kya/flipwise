@@ -47,7 +47,7 @@ export const mcpApiHandler = {
       throw e;
     }));
     const rest = new FirestoreRestClient({ projectId: cfg.projectId, getToken, baseUrl: cfg.firestoreBaseUrl });
-    const store = new CachedStore(rest, props.uid);
+    const store = new CachedStore(rest, props.uid, undefined, env.LIBRARY_CACHE);
     const server = createFlipwiseMcpServer(store, {
       scopes: ctx.auth.scope,
       writeStore: store,

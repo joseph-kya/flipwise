@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CachedStore, IsolateLibraryCache } from '../src/cache.js';
 import { CommitConflictError, type RestWrite, type VersionedDoc } from '../../src/core/index.js';
 
 const vd = (id: string, srv: number, updateTime = `t${srv}`): VersionedDoc => ({ doc: { id, data: {}, srv }, updateTime });
+
+function fakeKV() {
+  const values = new Map<string, string>();
+  return {
+    values,
+    get: vi.fn(async (key: string, _type: 'json'): Promise<unknown> => JSON.parse(values.get(key) ?? 'null')),
+    put: vi.fn(async (key: string, value: string) => { values.set(key, value); }),
+  };
+}
 
 function fakeInner({ delta = true } = {}) {
   let clock = 10;
@@ -28,10 +37,10 @@ function fakeInner({ delta = true } = {}) {
     },
     ...(delta
       ? {
-          listChangedSince: async (sub: string, since: number) => {
+          listChangedSince: vi.fn(async (sub: string, since: number) => {
             inner.deltas++;
             return sub === 'records' ? [...docs.values()].filter((d) => d.doc.srv >= since) : [];
-          },
+          }),
         }
       : {}),
   };
@@ -113,5 +122,90 @@ describe('library cache', () => {
     for (const u of ['a', 'b', 'c']) await new CachedStore(inner as never, u, iso).fetchRecords();
     expect(iso.size).toBe(2);
     expect(iso.get('a', 'records')).toBeNull();
+  });
+
+  it('hydrates a cold isolate and then queries Firestore from the stored cursor', async () => {
+    const kv = fakeKV();
+    const inner = fakeInner();
+    let t = 0;
+    const cold = (uid = 'u1') => new CachedStore(inner, uid, new IsolateLibraryCache(20_000, 16, () => t), kv);
+    await cold().fetchRecords();
+    await cold().fetchReviews();
+    inner.write('card~new');
+    t = 6 * 60 * 60_000 + 1;
+    expect(await cold().listRecordsVersioned()).toEqual([...inner.docs.values()]);
+    expect(inner.listChangedSince).toHaveBeenCalledWith('records', 10);
+    expect([inner.lists, inner.reviews]).toEqual([1, 1]);
+    expect([...kv.values.keys()]).toEqual(['u1:records', 'u1:reviews']);
+    await cold('u2').fetchRecords();
+    expect(inner.lists).toBe(2);
+  });
+
+  it('throttles changed snapshots and persists pending changes on a later refresh', async () => {
+    const kv = fakeKV();
+    const inner = fakeInner();
+    let t = 0;
+    let iso = new IsolateLibraryCache(20_000, 16, () => t);
+    const store = () => new CachedStore(inner, 'u1', iso, kv);
+    await store().fetchRecords();
+    t = 60_000;
+    iso = new IsolateLibraryCache(20_000, 16, () => t);
+    const committed = store();
+    await committed.commit([]);
+    expect(await committed.fetchRecords()).toHaveLength(2);
+    expect(kv.put).toHaveBeenCalledTimes(1);
+    t = 300_000;
+    await store().fetchRecords();
+    expect(kv.put).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(kv.values.get('u1:records')!)).toMatchObject({ maxSrv: 11, savedAt: t, loadedAt: 0 });
+    t = 600_000;
+    await store().fetchRecords();
+    expect(kv.put).toHaveBeenCalledTimes(2);
+    expect([inner.lists, inner.deltas]).toEqual([1, 3]);
+  });
+
+  it('falls back to Firestore on KV read errors and retries failed persistence later', async () => {
+    const kv = fakeKV();
+    const inner = fakeInner();
+    let t = 0;
+    const iso = new IsolateLibraryCache(20_000, 16, () => t);
+    const store = () => new CachedStore(inner, 'u1', iso, kv);
+    kv.get.mockRejectedValueOnce(new Error('KV read unavailable'));
+    kv.put.mockRejectedValueOnce(new Error('KV write unavailable'));
+    expect(await store().fetchRecords()).toHaveLength(1);
+    expect([inner.lists, inner.deltas]).toEqual([1, 0]);
+    t = 25_000;
+    await store().fetchRecords();
+    expect(kv.put).toHaveBeenCalledTimes(1);
+    t = 300_000;
+    await store().fetchRecords();
+    expect(kv.put).toHaveBeenCalledTimes(2);
+    expect(kv.values.has('u1:records')).toBe(true);
+  });
+
+  it('does a full list for a schema mismatch', async () => {
+    const kv = fakeKV();
+    const inner = fakeInner();
+    const store = () => new CachedStore(inner, 'u1', new IsolateLibraryCache(), kv);
+    await store().fetchRecords();
+    const saved = JSON.parse(kv.values.get('u1:records')!);
+    kv.values.set('u1:records', JSON.stringify({ ...saved, version: 999 }));
+    await store().fetchRecords();
+    expect([inner.lists, inner.deltas]).toEqual([2, 0]);
+  });
+
+  it('does a full list if the KV delta fails or the full snapshot has aged out', async () => {
+    const kv = fakeKV();
+    const inner = fakeInner();
+    let t = 0;
+    const store = () => new CachedStore(inner, 'u1', new IsolateLibraryCache(20_000, 16, () => t), kv);
+    await store().fetchRecords();
+    inner.listChangedSince!.mockRejectedValueOnce(new Error('delta unavailable'));
+    t = 300_000;
+    await store().fetchRecords();
+    t += 7 * 24 * 60 * 60_000 + 1;
+    await store().fetchRecords();
+    expect(inner.listChangedSince).toHaveBeenCalledTimes(1);
+    expect(inner.lists).toBe(3);
   });
 });

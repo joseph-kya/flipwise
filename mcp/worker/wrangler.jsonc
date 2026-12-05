@@ -9,7 +9,8 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "kv_namespaces": [
     // `npx wrangler kv namespace create OAUTH_KV`, then paste the id here.
-    { "binding": "OAUTH_KV", "id": "a9634d6e265d4bbe9484825bb2171a20" }
+    { "binding": "OAUTH_KV", "id": "a9634d6e265d4bbe9484825bb2171a20" },
+    { "binding": "LIBRARY_CACHE", "id": "c5fda432556049f0b47d8326f70aaf13" }
   ],
   "vars": {
     "PUBLIC_URL": "https://flipwise-mcp.joseph-kya.workers.dev",
@@ -23,7 +24,10 @@
   "env": {
     // Local only: `wrangler dev --env local` against the Firebase emulator (used by npm run e2e).
     "local": {
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "local-oauth-kv" }],
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "local-oauth-kv" },
+        { "binding": "LIBRARY_CACHE", "id": "local-library-cache" }
+      ],
       "vars": {
         "PUBLIC_URL": "http://127.0.0.1:8787",
         "FIREBASE_PROJECT_ID": "demo-flipwise",

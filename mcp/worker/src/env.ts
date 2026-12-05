@@ -4,6 +4,7 @@ import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 export interface Env {
   /** KV namespace used by workers-oauth-provider (clients, grants, tokens, consent transactions). */
   OAUTH_KV: KVNamespace;
+  LIBRARY_CACHE: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   /** Public origin of this Worker, e.g. https://flipwise-mcp.<you>.workers.dev (no trailing slash). */
   PUBLIC_URL: string;
