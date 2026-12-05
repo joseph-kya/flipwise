@@ -32,6 +32,9 @@
   font: inherit;
 }
 .practice textarea {
+  /* Multi-line: a card, not a pill (a pill radius on a tall box turns it into an oval). */
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
   min-height: 112px;
   resize: vertical;
   line-height: 1.45;
@@ -1606,6 +1609,27 @@
 }
 :root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero::before {
   display: none;
+}
+/* Bare field: no surface to inset from, so the header lines up with the cards below it and the
+   progress bar runs the full width (the 82% limit only exists for the hero's own scrim). */
+:root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero {
+  padding-inline: 4px;
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero > :not(.ambient, .page-title, .page-sub) {
+  max-width: none;
+}
+/* Answer actions on the field: quiet glass like the back pill, and a disabled primary turns into
+   the same glass instead of a washed-out accent with grey text. */
+:root[data-gradient='on'][data-practice-bg='on'] .practice-answer-actions .btn-secondary,
+:root[data-gradient='on'][data-practice-bg='on'] .practice-answer-actions .btn-primary:disabled {
+  background: rgb(0 0 0 / 0.28);
+  color: #fff;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+:root[data-gradient='on'][data-practice-bg='on'] .practice-answer-actions .btn-primary:disabled {
+  opacity: 1;
+  color: rgb(255 255 255 / 0.5);
 }
 /* Veil the type, not the mesh: header text on the bare field carries its own shadow. */
 :root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero :is(.page-title, .page-sub, .chat-scope-kicker, .practice-hero-meta) {
