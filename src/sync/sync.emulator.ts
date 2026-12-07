@@ -9,6 +9,7 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firestore } from 'firebase/firestore/lite';
 import { afterAll, describe, expect, it } from 'vitest';
+import { allCards } from '../anki/types';
 import { replay } from '../scheduler';
 import { firestoreAdapter } from './firestoreAdapter';
 import { card, cardIds, deck, frontOf, makeDevice, review } from './testkit';
@@ -60,14 +61,22 @@ describe('Firebase emulator sync', () => {
     macDev.clock.now = 20_000;
     await macDev.storage.importDecks(deck([card(1, 'mac edit'), card(2)]), []);
     phoneDev.clock.now = 30_000;
-    await phoneDev.storage.importDecks(deck([card(1, 'phone edit'), card(2)]), []);
+    const before = await phoneDev.state();
+    const raw = '<pre><code>  a &lt; b\n    c</code></pre>  ';
+    await phoneDev.storage.editCard('anki:g1:0', { front: raw });
+    const after = await phoneDev.state();
+    expect(after.events).toEqual(before.events);
+    const previous = replay(before.events).get('anki:g1:0')!;
+    expect(previous.due).toBeInstanceOf(Date);
+    expect(replay(after.events).get('anki:g1:0')).toEqual(previous);
 
     for (let i = 0; i < 2; i++) { await m.engine.sync(); await p.engine.sync(); }
     const a = await macDev.state(), b = await phoneDev.state();
     expect(a.events.map((e) => e.id).sort()).toEqual(['anki-review:1:anki:g.1:0', 'mac-offline', 'phone-offline']);
     expect(a.events).toEqual(b.events);
-    expect(frontOf(a.data, 1)).toBe('phone edit');
-    expect(frontOf(b.data, 1)).toBe('phone edit');
+    expect(frontOf(a.data, 1)).toBe(raw);
+    expect(frontOf(b.data, 1)).toBe(raw);
+    expect(allCards(b.data!)[0].fields.Front).toBe(raw);
     expect([...replay(a.events)]).toEqual([...replay(b.events)]);
 
     // Idempotent: another round writes nothing.

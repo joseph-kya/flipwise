@@ -1,4 +1,4 @@
-import type { ImportedData } from "./anki/types";
+import { editCardContent, type CardContentEdit, type ImportedData } from "./anki/types";
 import { loadReviewLog, withStableId, type ReviewEvent } from "./reviewLogCore";
 import { loadSettings, saveSettings, type AppearanceSettings } from "./settings";
 import { isSyncableReview } from "./sync/syncable";
@@ -32,6 +32,7 @@ export interface LogStorage {
   append(event: ReviewEvent): Promise<ReviewEvent[]>;
   /** Remove entries by id (undo, clear demo); returns the full stored log. */
   remove(ids: readonly string[]): Promise<ReviewEvent[]>;
+  editCard(id: string, edit: CardContentEdit): Promise<ImportedData>;
   readDecks(): Promise<ImportedData | null>;
   /**
    * Store decks; `events` are unioned with the stored log (never replace it). Pass `base`, the
@@ -276,6 +277,18 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
           const added = incoming.filter((e) => !have.has(e.id) && !meta.tombs[e.id]);
           return added.length ? canonicalLog([...events, ...added]) : null;
         }),
+      editCard: async (id, edit) => {
+        const data = await run(db, ["decks", "sync"], "readwrite", async (t) => {
+          const prev = await getDecks(t), meta = await getMeta(t);
+          const next = editCardContent(prev, id, edit);
+          const stamped = stampDecks(meta, prev, next, now());
+          t.objectStore("decks").put(next, "imported");
+          t.objectStore("sync").put({ ...stamped, rev: meta.rev + 1 }, "meta");
+          return next;
+        });
+        emit();
+        return data;
+      },
       importDecks: async (input, incoming, base) => {
         const result = await run(db, ALL, "readwrite", async (t) => {
           const events = await getEvents(t), prev = await getDecks(t), meta = await getMeta(t);
@@ -339,6 +352,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         subscribe,
         subscribeExternal,
         readDecks: async () => null,
+        editCard: async () => { throw new Error("Card editing requires IndexedDB."); },
         importDecks: async () => {
           throw new Error(
             "Import requires IndexedDB. Please enable browser storage.",

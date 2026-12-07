@@ -4418,3 +4418,17 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
     font-size: max(16px, 1em) !important;
   }
 }
+
+.study-card-editor, .study-card-editor label {
+  display: grid;
+  gap: var(--spacing-2);
+}
+.study-card-editor {
+  gap: var(--spacing-4);
+}
+.study-card-editor textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-family: monospace;
+}

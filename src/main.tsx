@@ -680,6 +680,10 @@ export function App() {
   // Queue math is memoised on the log and a 15 s time bucket.
   const tick = Math.floor(now / 15_000);
   const previewAt = useMemo(() => new Date(tick * 15_000 + 14_999), [tick]);
+  const editableCardIds = useMemo(
+    () => new Set(imported?.subjects.flatMap((s) => s.lectures.flatMap((l) => l.cards.map((c) => stableCardId(s.id, l.id, c))))),
+    [imported],
+  );
   const visibleIds = useMemo(() => new Set(catalog.map((c) => c.cardId)), [catalog]);
   const studyLog = useMemo(
     () => (inOnboardingFlow ? [] : log.filter((e) => visibleIds.has(e.cardId))),
@@ -1339,6 +1343,11 @@ export function App() {
                 const next = await storageRef.current!.remove(ids);
                 setLog(next);
                 return next;
+              }}
+              canEditCard={(cardId) => Boolean(storageRef.current?.sync && editableCardIds.has(cardId))}
+              onEditCard={async (cardId, edit) => {
+                const next = await storageRef.current!.editCard(cardId, edit);
+                setImported(next);
               }}
               onStorageError={setStorageNotice}
               onOpenStudySheet={openStudySheet}
