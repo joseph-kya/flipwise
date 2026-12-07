@@ -463,6 +463,7 @@ export function encodeReview(e: ReviewEvent): string {
     c: e.cardId, s: e.subjectId, l: e.lessonId, r: e.rating, t: e.at, ms: e.durationMs,
     ...(e.retention !== undefined ? { ret: e.retention } : {}),
     ...(e.fuzz !== undefined ? { fz: e.fuzz } : {}),
+    ...(e.anki ? { anki: e.anki } : {}),
     ...(e.source ? { src: e.source } : {}),
   });
 }
@@ -478,6 +479,7 @@ export function decodeReview(id: string, raw: unknown): ReviewEvent | null {
       durationMs: Number.isFinite(o.ms) ? o.ms : 0, isNew: false,
       ...(typeof o.ret === 'number' ? { retention: o.ret } : {}),
       ...(typeof o.fz === 'boolean' ? { fuzz: o.fz } : {}),
+      ...(o.anki && ['ivl', 'lastIvl', 'factor', 'type'].every((key) => Number.isInteger(o.anki[key])) ? { anki: o.anki } : {}),
       ...(o.src === 'anki' ? { source: 'anki' as const } : {}),
     };
   } catch {

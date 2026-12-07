@@ -1,3 +1,4 @@
+import type { LibraryBackup } from "./anki/backup";
 import type { ImportedData } from "./anki/types";
 import { loadReviewLog, withStableId, type ReviewEvent } from "./reviewLogCore";
 import { loadSettings, saveSettings, type AppearanceSettings } from "./settings";
@@ -25,6 +26,7 @@ import type { AccountPreparation, SettingsIO, SyncLocalStore, SyncSnapshot } fro
 export const REVIEW_DATABASE_NAME = 'flipwise';
 
 export interface LogStorage {
+  restoreBackup(backup: LibraryBackup): Promise<void>;
   read(): Promise<ReviewEvent[]>;
   /** Replace the log. Removed syncable entries become tombstones. */
   write(events: readonly ReviewEvent[]): Promise<void>;
@@ -276,6 +278,23 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
           const added = incoming.filter((e) => !have.has(e.id) && !meta.tombs[e.id]);
           return added.length ? canonicalLog([...events, ...added]) : null;
         }),
+      restoreBackup: async (backup) => {
+        await run(db, ALL, "readwrite", async (t) => {
+          const events = await getEvents(t), prev = await getDecks(t), meta = await getMeta(t);
+          // Review tombstones are permanent. A restored review gets a new identity
+          // only if its old identity has already been deleted.
+          const restored = backup.events.map(e => meta.tombs[e.id]
+            ? { ...e, id: crypto.randomUUID() }
+            : e);
+          const time = now();
+          const decks = stampDecks(meta, prev, backup.data, time);
+          const reviews = stampEvents(decks, events, restored, isSyncable);
+          const stamped = stampSettings(reviews, backup.settings, time);
+          putAll(t, { events: restored, decks: backup.data, meta: { ...stamped, rev: meta.rev + 1 } });
+        });
+        settingsIO.save(backup.settings);
+        emit();
+      },
       importDecks: async (input, incoming, base) => {
         const result = await run(db, ALL, "readwrite", async (t) => {
           const events = await getEvents(t), prev = await getDecks(t), meta = await getMeta(t);
@@ -339,6 +358,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         subscribe,
         subscribeExternal,
         readDecks: async () => null,
+        restoreBackup: async () => { throw new Error("Restore requires IndexedDB."); },
         importDecks: async () => {
           throw new Error(
             "Import requires IndexedDB. Please enable browser storage.",
