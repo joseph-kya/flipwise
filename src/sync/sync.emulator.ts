@@ -10,7 +10,7 @@ import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWit
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firestore } from 'firebase/firestore/lite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { bulkEdit } from '../search/bulkCards';
-import type { ImportedData } from '../anki/types';
+import { allCards, type ImportedData } from '../anki/types';
 import { replay } from '../scheduler';
 import { DEFAULT_EASY_DAYS } from '../settings';
 import { firestoreAdapter } from './firestoreAdapter';
@@ -64,16 +64,24 @@ describe('Firebase emulator sync', () => {
     await macDev.storage.importDecks(deck([card(1, 'mac edit'), card(2)]), []);
     await macDev.setSettings({ loadBalance: true });
     phoneDev.clock.now = 30_000;
-    await phoneDev.storage.importDecks(deck([card(1, 'phone edit'), card(2)]), []);
+    const before = await phoneDev.state();
+    const raw = '<pre><code>  a &lt; b\n    c</code></pre>  ';
+    await phoneDev.storage.editCard('anki:g1:0', { front: raw });
+    const after = await phoneDev.state();
+    expect(after.events).toEqual(before.events);
+    const previous = replay(before.events).get('anki:g1:0')!;
+    expect(previous.due).toBeInstanceOf(Date);
+    expect(replay(after.events).get('anki:g1:0')).toEqual(previous);
     await phoneDev.setSettings({ easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' } });
 
     for (let i = 0; i < 2; i++) { await m.engine.sync(); await p.engine.sync(); }
     const a = await macDev.state(), b = await phoneDev.state();
     expect(a.events.map((e) => e.id).sort()).toEqual(['anki-review:1:anki:g.1:0', 'mac-offline', 'phone-offline']);
     expect(a.events).toEqual(b.events);
+    expect(frontOf(a.data, 1)).toBe(raw);
+    expect(frontOf(b.data, 1)).toBe(raw);
+    expect(allCards(b.data!)[0].fields.Front).toBe(raw);
     expect(a.events.find((e) => e.id === 'phone-offline')?.scheduledDays).toBe(9);
-    expect(frontOf(a.data, 1)).toBe('phone edit');
-    expect(frontOf(b.data, 1)).toBe('phone edit');
     expect(macDev.settings.loadBalance).toBe(true);
     expect(phoneDev.settings.loadBalance).toBe(true);
     expect(macDev.settings.easyDays).toEqual({ ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' });

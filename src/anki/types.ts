@@ -32,6 +32,45 @@ export interface ImportReport {
 }
 export const stableCardId = (s: string, l: string, c: DemoCard) =>
   c.stableId ?? `${s}/${l}/${c.id}`;
+export type CardContentEdit = Partial<Pick<DemoCard, "front" | "back">>;
+
+export function editCardContent(data: ImportedData | null, id: string, edit: CardContentEdit): ImportedData {
+  const target = data?.subjects.flatMap((subject) =>
+    subject.lectures.flatMap((lecture) =>
+      lecture.cards.filter((card) => stableCardId(subject.id, lecture.id, card) === id),
+    ),
+  )[0] as ImportedCard | undefined;
+  if (!data || !target) throw new Error("This card is no longer available.");
+
+  // Imported notes can have a reverse card sharing the same fields.
+  const forward = target.ord === 1 ? { front: edit.back, back: edit.front } : edit;
+  const subjects = data.subjects.map((subject) => ({
+    ...subject,
+    lectures: subject.lectures.map((lecture) => ({
+      ...lecture,
+      cards: lecture.cards.map((entry) => {
+        const card = entry as ImportedCard;
+        if (card !== target && (!target.guid || card.guid !== target.guid)) return card;
+        const fields = { ...card.fields };
+        const keys = Object.keys(fields);
+        for (const [index, side] of (["front", "back"] as const).entries()) {
+          const value = forward[side];
+          if (value === undefined) continue;
+          const key = keys.find((name) => name.toLowerCase() === side) ?? keys[index];
+          if (key !== undefined) fields[key] = value;
+        }
+        const reverse = card.ord === 1;
+        return {
+          ...card,
+          front: (reverse ? forward.back : forward.front) ?? card.front,
+          back: (reverse ? forward.front : forward.back) ?? card.back,
+          ...(card.fields && { fields }),
+        };
+      }),
+    })),
+  }));
+  return { ...data, subjects };
+}
 export function courseCap(name: string) {
   const key = ({'analysis 1':'analysis-1','introduction to robotics':'robotics',robotics:'robotics','physics 1':'physics-1','programming 1':'programming-1'} as Record<string, keyof typeof STUDY_CONFIG.courseNew>)[name.trim().toLowerCase()];
   return key ? STUDY_CONFIG.courseNew[key] : STUDY_CONFIG.defaultNew;

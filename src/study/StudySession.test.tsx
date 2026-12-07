@@ -617,3 +617,55 @@ it('uses Anki card shortcuts without logging a review', async () => {
   ]);
   expect(props.onAppendEvent).not.toHaveBeenCalled();
 });
+
+it('edits the revealed card without consuming study shortcuts inside the editor', async () => {
+  const onAppendEvent = vi.fn(async () => []);
+  const saved = vi.fn();
+  function Studying() {
+    const [cards, setCards] = useState(() => CATALOG.map((card) => ({ ...card, format: 'anki' as const })));
+    return <StudySession {...baseProps({
+      cards,
+      onAppendEvent,
+      canEditCard: () => true,
+      onEditCard: async (id, edit) => {
+        saved(id, edit);
+        setCards((current) => current.map((card) => card.cardId === id ? { ...card, ...edit } : card));
+      },
+    })} />;
+  }
+  const host = mount(<Studying />);
+  const key = (key: string, target: EventTarget = window) =>
+    act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const button = (label: string, within: ParentNode = host) =>
+    Array.from(within.querySelectorAll('button')).find((b) => b.textContent === label)!;
+  const dialog = () => document.body.querySelector('[role="dialog"]');
+
+  const input = document.createElement('input');
+  host.append(input);
+  key('e', input);
+  expect(dialog()).toBeNull();
+  key(' ');
+  expect(host.querySelector('.card-face-back')).toBeTruthy();
+  key('E');
+  const front = dialog()!.querySelector('textarea')!;
+  const edited = '<pre><code>  a &lt; b\n    c</code></pre>  ';
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(front, edited);
+    front.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  for (const shortcut of ['e', ' ', 'Enter', '3']) key(shortcut, front);
+  key('3', button('Save card', dialog()!));
+  expect(onAppendEvent).not.toHaveBeenCalled();
+  await act(async () => button('Save card', dialog()!).click());
+  expect(saved).toHaveBeenCalledWith(CATALOG[0].cardId, { front: edited });
+  expect(dialog()).toBeNull();
+  expect(host.querySelector('pre code')?.textContent).toBe('  a < b\n    c');
+  expect(host.textContent).toContain('Epsilon-delta answer');
+
+  act(() => button('Edit card').click());
+  expect(dialog()!.querySelector('textarea')!.value).toBe(edited);
+  key('Escape');
+  expect(dialog()).toBeNull();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
+  expect(onAppendEvent).toHaveBeenCalledOnce();
+});

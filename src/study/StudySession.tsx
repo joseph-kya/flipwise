@@ -36,7 +36,8 @@ import {
 import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
 import { MIN_STREAK } from '../calendar/dailyStats';
-import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
+import type { CardContentEdit } from '../anki/types';
+import { Button, FlameIcon, Group, PageHeader, Row, Sheet } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
 import { SessionPaws, type GameReward } from '../game/ui/SessionPaws';
@@ -161,6 +162,8 @@ export interface StudySessionProps {
   hasStorage: boolean;
   onAppendEvent: (event: ReviewEvent) => Promise<ReviewEvent[]>;
   onRemoveEvents: (ids: string[]) => Promise<ReviewEvent[]>;
+  canEditCard?: (cardId: string) => boolean;
+  onEditCard?: (cardId: string, edit: CardContentEdit) => Promise<void>;
   onStorageError: (message: string) => void;
   onOpenStudySheet: (target: { subjectId: string; lectureId?: string }) => void;
   onCompleteChange: (complete: boolean) => void;
@@ -189,11 +192,14 @@ export function StudySession({
   hasStorage,
   onAppendEvent,
   onRemoveEvents,
+  canEditCard,
+  onEditCard,
   onCardStatus,
   onStorageError,
   onOpenStudySheet,
   onCompleteChange,
 }: StudySessionProps) {
+  const [editing, setEditing] = useState<StudyCard | null>(null);
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
   const [session, setSession] = useState<ReviewEvent[]>([]);
   const [started, setStarted] = useState(() => Date.now());
@@ -443,6 +449,8 @@ export function StudySession({
     }
   };
 
+  const canEdit = Boolean(card && onEditCard && canEditCard?.(card.cardId));
+
   const saveStatus = card && onCardStatus?.(card.cardId);
   const changeStatus = async (patch: CardStatus) => {
     if (!card || !saveStatus || pendingWrite.current) return;
@@ -466,6 +474,8 @@ export function StudySession({
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         noteOverlayOpen ||
+        editing ||
+        e.isComposing ||
         e.repeat ||
         (e.target instanceof HTMLElement &&
           e.target.closest('input,textarea,select,[contenteditable]'))
@@ -491,6 +501,11 @@ export function StudySession({
         }
       }
       if (!studying || !card || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'e' && canEdit && !pendingWrite.current) {
+        e.preventDefault();
+        setEditing(card);
         return;
       }
       // Anki: Space/Enter reveals, then rates Good. A focused control keeps its own Space/Enter.
@@ -675,6 +690,10 @@ export function StudySession({
     );
   }
 
+  if (editing && !activeStudy && onEditCard) {
+    return <CardEditor card={editing} onSave={onEditCard} onClose={() => setEditing(null)} />;
+  }
+
   if (activeStudy && subject && card) {
     return (
       <>
@@ -685,6 +704,13 @@ export function StudySession({
           subtitle={globalStudy ? subject.name : subject.collectionLabel}
           trailing={
             <div className="study-head-actions">
+              {canEdit && (
+                <Button variant="plain" disabled={saving} onClick={() => {
+                  if (!pendingWrite.current) setEditing(card);
+                }}>
+                  Edit card
+                </Button>
+              )}
               <Button
                 variant="plain"
                 onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
@@ -695,6 +721,10 @@ export function StudySession({
           }
           className="study-page-head"
         />
+
+        {editing && onEditCard && (
+          <CardEditor card={editing} onSave={onEditCard} onClose={() => setEditing(null)} />
+        )}
 
         <div className="study-layout study-layout-has-mobile-bar">
           <div className="study-main">
@@ -996,5 +1026,45 @@ export function StudySession({
         </Button>
       </div>
     </div>
+  );
+}
+
+function CardEditor({ card, onSave, onClose }: {
+  card: StudyCard;
+  onSave: NonNullable<StudySessionProps['onEditCard']>;
+  onClose: () => void;
+}) {
+  const [front, setFront] = useState(card.front);
+  const [back, setBack] = useState(card.back);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <Sheet open title="Edit card" closeLabel="Cancel" closeDisabled={saving} onClose={() => { if (!saving) onClose(); }}>
+      <form className="study-card-editor" onSubmit={async (event) => {
+        event.preventDefault();
+        if (saving) return;
+        const edit: CardContentEdit = {};
+        if (front !== card.front) edit.front = front;
+        if (back !== card.back) edit.back = back;
+        setSaving(true);
+        setError('');
+        try {
+          if (Object.keys(edit).length) await onSave(card.cardId, edit);
+          onClose();
+        } catch (error) {
+          setError(error instanceof Error ? error.message : 'Could not save this card.');
+          setSaving(false);
+        }
+      }}>
+        <label>Front
+          <textarea rows={5} value={front} readOnly={saving} onChange={(event) => setFront(event.target.value)} />
+        </label>
+        <label>Back
+          <textarea rows={5} value={back} readOnly={saving} onChange={(event) => setBack(event.target.value)} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save card'}</button>
+      </form>
+    </Sheet>
   );
 }

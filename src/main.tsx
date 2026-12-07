@@ -1446,6 +1446,11 @@ export function App() {
                 setLog(next);
                 return next;
               }}
+              canEditCard={(cardId) => Boolean(storageRef.current?.sync && editableCardIds.has(cardId))}
+              onEditCard={async (cardId, edit) => {
+                const next = await storageRef.current!.editCard(cardId, edit);
+                setImported(next);
+              }}
               onCardStatus={cardId => editableCardIds.has(cardId) ? updateCardStatus : undefined}
               onStorageError={setStorageNotice}
               onOpenStudySheet={openStudySheet}
