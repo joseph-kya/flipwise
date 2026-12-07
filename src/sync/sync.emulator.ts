@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { bulkEdit } from '../search/bulkCards';
 import type { ImportedData } from '../anki/types';
 import { replay } from '../scheduler';
+import { DEFAULT_EASY_DAYS } from '../settings';
 import { firestoreAdapter } from './firestoreAdapter';
 import { card, cardIds, deck, frontOf, makeDevice, review } from './testkit';
 
@@ -58,19 +59,27 @@ describe('Firebase emulator sync', () => {
 
     // Both study offline (no sync), and both edit card 1; the phone's edit is later.
     await macDev.storage.append(review('mac-offline', 1, '2026-11-20T09:00:00.000Z', 'again'));
-    await phoneDev.storage.append(review('phone-offline', 2, '2026-11-20T10:00:00.000Z', 'easy'));
+    await phoneDev.storage.append(review('phone-offline', 2, '2026-11-20T10:00:00.000Z', 'easy', { scheduledDays: 9 }));
     macDev.clock.now = 20_000;
     await macDev.storage.importDecks(deck([card(1, 'mac edit'), card(2)]), []);
+    await macDev.setSettings({ loadBalance: true });
     phoneDev.clock.now = 30_000;
     await phoneDev.storage.importDecks(deck([card(1, 'phone edit'), card(2)]), []);
+    await phoneDev.setSettings({ easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' } });
 
     for (let i = 0; i < 2; i++) { await m.engine.sync(); await p.engine.sync(); }
     const a = await macDev.state(), b = await phoneDev.state();
     expect(a.events.map((e) => e.id).sort()).toEqual(['anki-review:1:anki:g.1:0', 'mac-offline', 'phone-offline']);
     expect(a.events).toEqual(b.events);
+    expect(a.events.find((e) => e.id === 'phone-offline')?.scheduledDays).toBe(9);
     expect(frontOf(a.data, 1)).toBe('phone edit');
     expect(frontOf(b.data, 1)).toBe('phone edit');
+    expect(macDev.settings.loadBalance).toBe(true);
+    expect(phoneDev.settings.loadBalance).toBe(true);
+    expect(macDev.settings.easyDays).toEqual({ ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' });
+    expect(phoneDev.settings.easyDays).toEqual({ ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' });
     expect([...replay(a.events)]).toEqual([...replay(b.events)]);
+    expect(replay(a.events).get('anki:g2:0')?.scheduled_days).toBe(9);
 
     // Idempotent: another round writes nothing.
     const again = await m.engine.sync();

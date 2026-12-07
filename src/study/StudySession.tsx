@@ -17,14 +17,17 @@ import { AccuracyRing, ConfettiBurst } from '../motion';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import {
   intervalLabel,
+  isBalanceActive,
   isLeech,
   nextAvailableAt,
   ratingEvent,
+  reviewDueCounts,
   schedule,
   sessionCounts,
   sessionOutcome,
   nextRollover,
   studyDay,
+  type BalanceOptions,
   type CountBucket,
   type QueueCard,
   type QueueLimits,
@@ -149,6 +152,7 @@ export interface StudySessionProps {
   previewAt: Date;
   now: number;
   retention: number;
+  scheduleBalance?: BalanceOptions;
   media: Record<string, string>;
   effectiveMotion: EffectiveMotion;
   gameReward?: GameReward;
@@ -176,6 +180,7 @@ export function StudySession({
   previewAt,
   now,
   retention,
+  scheduleBalance,
   media,
   effectiveMotion,
   gameReward,
@@ -271,15 +276,24 @@ export function StudySession({
   const timer = useAnswerTimer(`${card?.cardId ?? ''}#${presentation}`);
   const presentedAt = timer.current!.timer.presentedAt;
   const cardState = card ? states.get(card.cardId) : undefined;
+  const balanceActive = isBalanceActive(scheduleBalance);
+  const dueCounts = useMemo(
+    () => (balanceActive && scheduleBalance?.loadBalance ? reviewDueCounts(states, card?.cardId) : undefined),
+    [balanceActive, scheduleBalance?.loadBalance, states, card?.cardId],
+  );
+  const scheduleOpts = useMemo(
+    () => (balanceActive ? { balance: scheduleBalance, dueCounts } : undefined),
+    [balanceActive, scheduleBalance, dueCounts],
+  );
   const ratingIntervals = useMemo(() => {
     if (!card) return null;
     return {
-      again: intervalLabel(schedule(cardState, 'again', presentedAt, retention), presentedAt),
-      hard: intervalLabel(schedule(cardState, 'hard', presentedAt, retention), presentedAt),
-      good: intervalLabel(schedule(cardState, 'good', presentedAt, retention), presentedAt),
-      easy: intervalLabel(schedule(cardState, 'easy', presentedAt, retention), presentedAt),
+      again: intervalLabel(schedule(cardState, 'again', presentedAt, retention, true, scheduleOpts), presentedAt),
+      hard: intervalLabel(schedule(cardState, 'hard', presentedAt, retention, true, scheduleOpts), presentedAt),
+      good: intervalLabel(schedule(cardState, 'good', presentedAt, retention, true, scheduleOpts), presentedAt),
+      easy: intervalLabel(schedule(cardState, 'easy', presentedAt, retention, true, scheduleOpts), presentedAt),
     };
-  }, [card?.cardId, cardState, presentedAt, retention]);
+  }, [card?.cardId, cardState, presentedAt, retention, scheduleOpts]);
 
   // Warm KaTeX fonts once on session mount and pre-render the current card's back + next card's front
   // during idle so the first math card and rating→next never stall on font decoding or KaTeX parsing.
@@ -367,6 +381,8 @@ export function StudySession({
       retention,
       crypto.randomUUID(),
       states,
+      scheduleBalance,
+      dueCounts,
     );
     pendingWrite.current = true;
     const slowTimer = window.setTimeout(() => {

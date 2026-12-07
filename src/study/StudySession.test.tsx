@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
 import { earnedPaws, FIRST_REVIEW_BONUS, PAWS_PER_RATING } from '../game/points';
 import type { ReviewEvent } from '../reviewLog';
-import { DEFAULT_LIMITS, intervalLabel, queue, replay } from '../scheduler';
+import { DEFAULT_LIMITS, intervalLabel, queue, replay, type BalanceOptions } from '../scheduler';
+import { DEFAULT_EASY_DAYS } from '../settings';
 import { createEmptyCard, State, type Card } from 'ts-fsrs';
 import { StudySession, type StudyCard } from './StudySession';
 
@@ -406,8 +407,8 @@ describe('StudySession Anki parity', () => {
   afterEach(() => vi.useRealTimers());
 
   /** A parent that owns the log and recomputes the queue with the real scheduler, like main.tsx. */
-  function Harness({ scope = ONE, onAppend, puppy = false, initialLog = [] }: {
-    scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void; puppy?: boolean; initialLog?: ReviewEvent[];
+  function Harness({ scope = ONE, onAppend, puppy = false, initialLog = [], scheduleBalance }: {
+    scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void; puppy?: boolean; initialLog?: ReviewEvent[]; scheduleBalance?: BalanceOptions;
   }) {
     const [log, setLog] = useState(initialLog);
     const nowMs = Date.now();
@@ -422,6 +423,7 @@ describe('StudySession Anki parity', () => {
           states: replay(log),
           previewAt: new Date(nowMs),
           now: nowMs,
+          scheduleBalance,
           gameReward: puppy ? { name: 'Honey', hungry: true, earnedTotal: earnedPaws(log, nowMs).total } : undefined,
           ...(puppy ? { effectiveMotion: 'off' as const } : {}),
           onAppendEvent: async (e) => { onAppend?.(e); const next = [...log, e]; setLog(next); return next; },
@@ -554,6 +556,50 @@ describe('StudySession Anki parity', () => {
     expect(saved[1].cardId).toBe(saved[0].cardId);
     expect(saved[1].durationMs).toBe(4_000);
     expect(saved[1].at).toBe(new Date(undoneAt).toISOString());
+  });
+
+  it('preview matches saved interval for every rating when load balancing and Easy Days are enabled', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // Build a mature card plus sibling review cards creating uneven future loads.
+    const past = new Date('2026-10-01T12:00:00Z');
+    const history: ReviewEvent[] = [
+      { id: 'h-0', cardId: CATALOG[0].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'easy', at: past.toISOString(), durationMs: 1000, retention: 0.9, fuzz: false, isNew: true },
+      { id: 'h-1', cardId: CATALOG[1].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'easy', at: '2026-11-20T12:00:00Z', durationMs: 1000, retention: 0.9, fuzz: false, isNew: true },
+      { id: 'h-2', cardId: CATALOG[2].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'easy', at: '2026-11-20T12:01:00Z', durationMs: 1000, retention: 0.9, fuzz: false, isNew: true },
+    ];
+    const scheduleBalance: BalanceOptions = {
+      loadBalance: true,
+      easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' },
+    };
+
+    const ratingKeys = [
+      { key: '1', cls: 'rating-again', expectScheduledDays: false },
+      { key: '2', cls: 'rating-hard', expectScheduledDays: true },
+      { key: '3', cls: 'rating-good', expectScheduledDays: true },
+      { key: '4', cls: 'rating-easy', expectScheduledDays: true },
+    ] as const;
+
+    for (const { key: k, cls, expectScheduledDays } of ratingKeys) {
+      vi.setSystemTime(T);
+      const saved: ReviewEvent[] = [];
+      const host = mount(
+        <Harness scope={[CATALOG[0]]} initialLog={history} scheduleBalance={scheduleBalance} onAppend={(e) => saved.push(e)} />,
+      );
+      await key(SPACE);
+      const preview = host.querySelector(`.${cls} .rating-interval`)?.textContent;
+      expect(preview).toBeTruthy();
+      await key({ key: k });
+      expect(saved).toHaveLength(1);
+      if (expectScheduledDays) expect(saved[0].scheduledDays).toBeTypeOf('number');
+      else expect(saved[0].scheduledDays).toBeUndefined();
+      expect(intervalLabel(replay([...history, saved[0]]).get(CATALOG[0].cardId)!, T)).toBe(preview);
+      if (root) {
+        act(() => root!.unmount());
+        root = null;
+      }
+      container?.remove();
+      container = null;
+    }
   });
 });
 

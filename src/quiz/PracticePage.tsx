@@ -23,7 +23,7 @@ import { makeQuestion, gradeQuestion } from './local';
 import { keywordSearch, rankDocuments, type SearchDocument } from '../search/keyword';
 import { cardDocuments, noteDocuments, plainText } from '../search/documents';
 import type { Rating, ReviewEvent } from '../reviewLog';
-import { ratingEvent } from '../scheduler';
+import { ratingEvent, type BalanceOptions } from '../scheduler';
 import { AnswerReveal, PracticeHeader, PracticeProgress } from './PracticeHeader';
 import './practice.css';
 
@@ -34,6 +34,7 @@ export interface PracticeProps {
   lectureId?: string;
   log: readonly ReviewEvent[];
   retention: number;
+  scheduleBalance?: BalanceOptions;
   onAppend: (event: ReviewEvent) => Promise<unknown>;
   media?: Record<string, string>;
   today?: string;
@@ -75,6 +76,7 @@ function PracticeRound({
   lectureId,
   log,
   retention,
+  scheduleBalance,
   onAppend,
   media = {},
   today,
@@ -202,6 +204,8 @@ function PracticeRound({
         duration,
         retention,
         crypto.randomUUID(),
+        undefined,
+        scheduleBalance,
       ),
     );
   };

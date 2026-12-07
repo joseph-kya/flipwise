@@ -4,7 +4,7 @@ import { stableCardId } from '../anki/types';
 import { mastery } from '../mastery';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import type { CardStatus } from "../cardStatus";
-import { isStudyEligible, isLeech, schedule, studyDay } from '../scheduler';
+import { isStudyEligible, isLeech, scheduleEvent, studyDay } from '../scheduler';
 import { formatSubjectDisplay } from '../ui';
 import {
   aggregateByDay,
@@ -282,6 +282,7 @@ interface ReplaySnapshot {
   durationMs: number;
   retention: number | undefined;
   fuzz: boolean | undefined;
+  scheduledDays: number | undefined;
 }
 
 interface ReplayHistoryCache {
@@ -305,6 +306,7 @@ function toSnapshot(e: ReviewEvent): ReplaySnapshot {
     durationMs: e.durationMs,
     retention: e.retention,
     fuzz: e.fuzz,
+    scheduledDays: e.scheduledDays,
   };
 }
 
@@ -321,6 +323,7 @@ function prefixMatches(events: readonly ReviewEvent[], snapshots: readonly Repla
       e.at !== s.at ||
       e.retention !== s.retention ||
       e.fuzz !== s.fuzz ||
+      e.scheduledDays !== s.scheduledDays ||
       e.subjectId !== s.subjectId ||
       e.lessonId !== s.lessonId ||
       e.durationMs !== s.durationMs
@@ -373,7 +376,7 @@ function replayHistory(
         const at = new Date(timestamps[i]);
         const prev = states.get(event.cardId);
         const stateBefore = prev ? prev.state : State.New;
-        const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);
+        const next = scheduleEvent(prev, event, at);
         states.set(event.cardId, next);
         entries.push({
           event,
@@ -394,7 +397,7 @@ function replayHistory(
       const at = new Date(timestamps[i]);
       const prev = states.get(event.cardId);
       const stateBefore = prev ? prev.state : State.New;
-      const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);
+      const next = scheduleEvent(prev, event, at);
       states.set(event.cardId, next);
       entries.push({
         event,
@@ -423,7 +426,7 @@ function replayHistory(
     const at = new Date(ms);
     const prev = states.get(event.cardId);
     const stateBefore = prev ? prev.state : State.New;
-    const next = schedule(prev, event.rating, at, event.retention ?? 0.9, event.fuzz ?? true);
+    const next = scheduleEvent(prev, event, at);
     states.set(event.cardId, next);
     entries.push({
       event,
