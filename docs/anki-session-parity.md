@@ -53,3 +53,11 @@ Answer timing and button previews also drift: durations are uncapped, unpaused w
 In the reviewer, press `-` to bury the current card or `@` to suspend it. Ctrl+1–7 (or Command+1–7 on Mac) toggles the corresponding Anki flag. The Bury, Suspend and Flag controls work before or after revealing the answer. Burying expires at the next local 04:00 study-day cutoff. Suspending lasts until you unsuspend the card. Search for cards and select their checkboxes to suspend, unsuspend or set a flag in bulk.
 
 Suspended and currently buried cards are excluded from scheduling, learn-ahead, catch-up, remaining counts and forecasts. Flags have no scheduling effect.
+
+## Search and bulk editing
+
+Open Search to find cards with `deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended` or `tag:superseded-26W`. Deck names match the full Anki path and all its descendants. Tags match the entire tag. Both ignore case. Quotes group words and support escaped quotes. Adjacent terms are ANDed, `-` negates the following term or group, and `OR` has lower precedence than AND. Parentheses override precedence.
+
+The supported states are `new`, `due`, `review`, `suspended`, and `flagged`. Due uses the current study day and excludes suspended and buried cards. Review includes cards in relearning. Search shows a message for malformed syntax or an unknown state. Unrecognized prefixes are searched as text. Use plain words to search across cards and notes or use Meaning for semantic search.
+
+Select individual editable cards or all editable results. Suspend, unsuspend, set or clear a flag, move to an existing deck, add or remove a tag, or delete. Tag edits apply to all cards of the affected Anki notes. Undo reverses the most recent bulk action while the search view is open. If a changed card or its original deck no longer matches the action, the app reports a conflict. Deleting a card keeps its review history, so undo restores its scheduling.

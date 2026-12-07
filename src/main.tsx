@@ -1,3 +1,4 @@
+import { bulkEdit, type BulkAction } from './search/bulkCards';
 import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
 import { openRouterReturnHash } from './ai/connect';
@@ -358,6 +359,21 @@ export function App() {
       })),
     }));
     await commitImport({ ...base, subjects }, [], base);
+  };
+  const applyBulkAction = async (ids: readonly string[], action: BulkAction) => {
+    const storage = storageRef.current;
+    if (!storage) throw new Error('Storage is not ready.');
+    const edit = async (mutate: (current: ImportedData) => ImportedData) => {
+      await storage.importDecks(mutate, []);
+      setImported(await storage.readDecks());
+    };
+    let undo: ((current: ImportedData) => ImportedData) | undefined;
+    await edit(current => {
+      const result = bulkEdit(current, ids, action);
+      undo = result.undo;
+      return result.data;
+    });
+    return () => edit(undo!);
   };
   const reloadFromStorage = async () => {
     const storage = storageRef.current;
@@ -1312,7 +1328,7 @@ export function App() {
               practiceLecture?.id ?? (parts[3] ? safeDecodeParam(parts[3]) : undefined);
             return (
               <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
-                <PracticePage editableCardIds={editableCardIds} today={activeStudyDay} updateCardStatus={updateCardStatus} key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+                <PracticePage applyBulkAction={applyBulkAction} editableCardIds={editableCardIds} today={activeStudyDay} key={JSON.stringify([hash, accountSnapshot?.user?.uid])} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
               </Suspense>
             );
           })()

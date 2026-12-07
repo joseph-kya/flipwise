@@ -9,6 +9,8 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firestore } from 'firebase/firestore/lite';
 import { afterAll, describe, expect, it } from 'vitest';
+import { bulkEdit } from '../search/bulkCards';
+import type { ImportedData } from '../anki/types';
 import { replay } from '../scheduler';
 import { firestoreAdapter } from './firestoreAdapter';
 import { card, cardIds, deck, frontOf, makeDevice, review } from './testkit';
@@ -89,6 +91,46 @@ describe('Firebase emulator sync', () => {
     expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({
       front: 'legacy reimport', suspended: true, flag: 5,
     });
+
+    let undoStatus!: (current: ImportedData) => ImportedData;
+    await macDev.storage.importDecks(current => {
+      const result = bulkEdit(current, ['anki:g2:0'], { kind: 'status', patch: { suspended: true, flag: 3 } });
+      undoStatus = result.undo;
+      return result.data;
+    }, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[1]).toMatchObject({ suspended: true, flag: 3 });
+    await macDev.storage.importDecks(undoStatus, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[1]).toMatchObject({ suspended: false, flag: 0 });
+
+    const selected = ['anki:g1:0'];
+    await macDev.storage.importDecks(current => bulkEdit(current, selected, { kind: 'tag', tag: 'coverage' }).data, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({ tags: ['coverage'] });
+
+    let undo!: (current: ImportedData) => ImportedData;
+    await macDev.storage.importDecks(current => {
+      const result = bulkEdit(current, selected, { kind: 'delete' });
+      undo = result.undo;
+      return result.data;
+    }, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect(cardIds((await phoneDev.state()).data)).toEqual(['anki:g2:0']);
+    const deleted = await getDoc(doc(mac.db, 'users', uid, 'records', 'card~anki%3Ag1%3A0'));
+    expect(deleted.data()).toMatchObject({ del: true, d: null });
+
+    await macDev.storage.importDecks(undo, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    const restored = await phoneDev.state();
+    expect(cardIds(restored.data)).toEqual(['anki:g1:0', 'anki:g2:0']);
+    expect(restored.data?.subjects[0].lectures[0].cards[0]).toMatchObject({ tags: ['coverage'], suspended: true, flag: 5 });
+    expect(restored.events).toEqual(b.events);
 
     // Rules: a different signed-in user can neither read nor write this user's tree.
     await createUserWithEmailAndPassword(stranger.auth, `stranger-${run}@example.test`, password);

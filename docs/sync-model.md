@@ -368,3 +368,5 @@ Confirmed backup restore replaces the local library and stamps deck changes, rev
 ### Card status
 
 Card payloads may contain `suspended`, `flag` (0–7) and `buriedUntil` (a local study-day key or null). Existing records use read-time defaults and recover suspension from Anki schedule metadata where present. Status edits use the card record's normal last-write-wins version. Ordinary older-client sync round-trips unknown card fields. If a legacy client reconstructs a card and omits the fields, an updated client with the previous values repairs the omission on pull. A fresh client cannot recover a value already discarded by an older client if no other device has a copy. Explicit false, zero and null clear the corresponding status.
+
+Search bulk edits use the current IndexedDB library inside the deck write transaction. Tags already live on the card record, so bulk tag edits use the existing per-record merge. Bulk deletion writes the usual versioned card tombstone and keeps review records. Undo after sync writes a newer live card record with the same stable ID. Undo is local to the search view and checks the affected cards before restoring them.
