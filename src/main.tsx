@@ -63,7 +63,17 @@ import {
   type AppearanceSettings,
   type EffectiveMotion,
 } from './settings';
-import { requestPersistentStorage } from './sync/persist';
+import {
+  dismissPersistWarning,
+  getPersistenceStatus,
+  isPersistWarningDismissed,
+  requestPersistentStorage,
+  subscribePersistence,
+} from './sync/persist';
+import type { LibraryBackup } from './anki/backup';
+import { dailyBackups } from './safety/dailyBackup';
+import { checkLibraryIntegrity, shouldSkipAutoBackup, type IntegrityReport } from './safety/integrity';
+import { SafetyBanner } from './safety/SafetyBanner';
 import { AnimatedNumber } from './motion';
 import {
   Button,
@@ -197,6 +207,10 @@ export function App() {
   };
   const [demoList, setDemoList] = useState<Subject[]>([]);
   const [demoStudy, setDemoStudy] = useState<DemoStudyStore>(() => loadDemoStudy());
+  const showDemoPrefRef = useRef(showDemoPref);
+  showDemoPrefRef.current = showDemoPref;
+  const demoStudyRef = useRef(demoStudy);
+  demoStudyRef.current = demoStudy;
   const [studySheet, setStudySheet] = useState<{ subjectId: string; lectureId?: string } | null>(null);
   const [retainedStudySheet, setRetainedStudySheet] = useState<{ subjectId: string; lectureId?: string } | null>(null);
   const openStudySheet = useCallback((target: { subjectId: string; lectureId?: string }) => {
@@ -284,6 +298,10 @@ export function App() {
   const storageReadyRef = useRef(false);
   storageReadyRef.current = storageReady;
   const [storageNotice, setStorageNotice] = useState('');
+  const persistenceStatus = useSyncExternalStore(subscribePersistence, getPersistenceStatus);
+  const [persistDismissed, setPersistDismissed] = useState(() => isPersistWarningDismissed());
+  const [integrityReport, setIntegrityReport] = useState<IntegrityReport | null>(null);
+  const [integrityDismissed, setIntegrityDismissed] = useState(false);
   const [completedStudyKey, setCompletedStudyKey] = useState<string | null>(null);
   const [insightsRange, setInsightsRange] = useState<RangeKey>('90d');
   const [insightsSubject, setInsightsSubject] = useState<SubjectFilter>('all');
@@ -321,12 +339,29 @@ export function App() {
     }
     return initialEvents;
   };
+  const readLibraryBackup = async (): Promise<LibraryBackup> => {
+    const storage = storageRef.current!;
+    const snapshot = await storage.sync?.load();
+    return {
+      data: snapshot ? snapshot.data : await storage.readDecks(),
+      events: snapshot ? snapshot.events : await storage.read(),
+      settings: snapshot?.settings ?? loadSettings(),
+      showDemo: showDemoPrefRef.current,
+      demoStudy: demoStudyRef.current,
+      sources: await (await import('./sources/store')).loadSources(),
+    };
+  };
   const applySynced = (next: { data: ImportedData | null; events: ReviewEvent[] }) => {
     const firstRealDecks = !hasRealDecks(importedRef.current) && hasRealDecks(next.data);
     setImported(next.data);
     setLog(next.events);
     setSettings(loadSettings());
+    const report = checkLibraryIntegrity({ decks: next.data, events: next.events });
+    setIntegrityReport(report);
     if (firstRealDecks) void retireDemoHistory(next.events).then(setLog).catch(() => undefined);
+    if (hasRealDecks(next.data) && !shouldSkipAutoBackup(report, next.data)) {
+      void dailyBackups.runIfDue(readLibraryBackup).catch(() => undefined);
+    }
   };
   const importedRef = useRef(imported);
   importedRef.current = imported;
@@ -341,9 +376,15 @@ export function App() {
     const firstRealDecks = !hasRealDecks(importedRef.current) && hasRealDecks(data);
     let stored = await storage.importDecks(data, events, base);
     if (firstRealDecks) stored = await retireDemoHistory(stored);
-    setImported((await storage.readDecks()) ?? data);
+    const savedDecks = (await storage.readDecks()) ?? data;
+    setImported(savedDecks);
     setLog(stored);
+    const report = checkLibraryIntegrity({ decks: savedDecks, events: stored });
+    setIntegrityReport(report);
     void requestPersistentStorage();
+    if (!shouldSkipAutoBackup(report, savedDecks)) {
+      void dailyBackups.runIfDue(readLibraryBackup).catch(() => undefined);
+    }
   };
   const reloadFromStorage = async () => {
     const storage = storageRef.current;
@@ -389,6 +430,18 @@ export function App() {
         if (fallback) {
           setStorageNotice('Using local browser storage because IndexedDB is unavailable.');
         }
+        // Deferred so startup renders immediately and integrity / backup never block the UI.
+        setTimeout(() => {
+          const report = checkLibraryIntegrity({ decks, events: initialEvents });
+          setIntegrityReport(report);
+          const hasUserData = hasRealDecks(decks) || initialEvents.some((e) => !e.demo);
+          if (!showOnboard && hasUserData) {
+            void requestPersistentStorage();
+          }
+          if (!fallback && !showOnboard && !shouldSkipAutoBackup(report, decks)) {
+            void dailyBackups.runIfDue(readLibraryBackup).catch(() => undefined);
+          }
+        }, 0);
       })
       .catch(() => setStorageNotice('Study storage is unavailable. Please reload before studying.'),
       );
@@ -1126,6 +1179,19 @@ export function App() {
             {storageNotice}
           </p>
         )}
+      {!studyActiveOrLoading && !immersive && (
+        <SafetyBanner
+          persistenceDenied={persistenceStatus === 'denied'}
+          persistDismissed={persistDismissed}
+          onDismissPersist={() => {
+            dismissPersistWarning();
+            setPersistDismissed(true);
+          }}
+          integrity={integrityReport}
+          integrityDismissed={integrityDismissed}
+          onDismissIntegrity={() => setIntegrityDismissed(true)}
+        />
+      )}
         <main
         id="main"
         className={`main${showTabBar ? ' main-above-tabbar' : ''}${immersive ? ' main-immersive' : ''}${isHomeRoute ? ' main-home' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
@@ -1463,18 +1529,7 @@ export function App() {
               onChange={updateSettings}
               data={{ ...(imported ?? { subjects, media: {}, packageName: 'Flipwise', notes: 0, warnings: [] }), revlog: log }}
               backup={dataReady ? {
-                read: async () => {
-                  const storage = storageRef.current!;
-                  const snapshot = await storage.sync?.load();
-                  return {
-                    data: snapshot ? snapshot.data : await storage.readDecks(),
-                    events: snapshot ? snapshot.events : await storage.read(),
-                    settings: snapshot?.settings ?? loadSettings(),
-                    showDemo: showDemoPref,
-                    demoStudy,
-                    sources: await (await import('./sources/store')).loadSources(),
-                  };
-                },
+                read: readLibraryBackup,
                 restore: async (backup) => {
                   const storage = storageRef.current!;
                   await storage.restoreBackup(backup);
@@ -1486,11 +1541,21 @@ export function App() {
                     setShowDemoPref(null);
                     try { localStorage.removeItem('flipwise.showDemo'); } catch { /* preference stays in memory */ }
                   }
-                  setImported(await storage.readDecks());
-                  setLog(await storage.read());
+                  const nextDecks = await storage.readDecks();
+                  const nextLog = await storage.read();
+                  setImported(nextDecks);
+                  setLog(nextLog);
                   await (await import('./sources/store')).replaceSources(backup.sources);
+                  setIntegrityReport(checkLibraryIntegrity({ decks: nextDecks, events: nextLog }));
+                  setIntegrityDismissed(false);
+                },
+                daily: {
+                  list: () => dailyBackups.list(),
+                  readPayload: (day) => dailyBackups.readPayload(day),
+                  subscribe: (listener) => dailyBackups.subscribe(listener),
                 },
               } : undefined}
+              persistenceStatus={persistenceStatus}
               showDemo={showDemo}
               onShowDemo={setShowDemo}
               demoReviewCount={demoReviewCount}

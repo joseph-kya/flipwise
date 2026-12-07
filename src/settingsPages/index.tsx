@@ -38,6 +38,7 @@ export interface SettingsScreenProps {
   onChange: (patch: Partial<Settings>) => void;
   data: ImportedData;
   backup?: ComponentProps<typeof DataSettings>['backup'];
+  persistenceStatus?: ComponentProps<typeof DataSettings>['persistenceStatus'];
   showDemo: boolean;
   onShowDemo: (show: boolean) => void;
   demoReviewCount: number;
@@ -107,6 +108,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         <DataSettings
           data={props.data}
           backup={props.backup}
+          persistenceStatus={props.persistenceStatus}
           showDemo={props.showDemo}
           onShowDemo={props.onShowDemo}
           demoReviewCount={props.demoReviewCount}

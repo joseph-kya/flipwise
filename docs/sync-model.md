@@ -36,6 +36,9 @@ and a re-import updates all sibling cards in the same local write.
   1 MiB and media can be many MB, so syncing them would need Cloud Storage. Until then a card
   that references an image shows its text on other devices, but not the image. Re-importing the
   `.apkg` on that device restores the images.
+- **Automatic daily local backups.** Stored in a separate device-only IndexedDB database
+  (`flipwise-backups`, latest 7 days kept) in the versioned `flipwise-backup` format. They never
+  enter `flipwise`, `SyncMeta`, account stashes or Firestore, and never include AI keys.
 
 ## Types
 
