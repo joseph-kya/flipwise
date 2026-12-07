@@ -200,6 +200,45 @@ describe('hidden appearance prefs survive sync', () => {
   });
 });
 
+describe('lecture reading gate record sync compatibility', () => {
+  it('preserves requireLectureRead on subject and read on deck through decompose/materialize without altering existing records', () => {
+    const legacy = deck([card(1, 'q1', 'L1'), card(2, 'q2', 'L2')]);
+    const legacyMeta = stampDecks(emptyMeta('dev-a', true), null, legacy, 100);
+    // Existing records without requireLectureRead or read produce zero dirty writes when re-stamped.
+    const unchanged = stampDecks(legacyMeta, legacy, structuredClone(legacy), 200);
+    expect(unchanged.records).toEqual(legacyMeta.records);
+
+    // Enabling requireLectureRead dirties only the subject record; marking L1 read dirties only L1's deck record.
+    const next = structuredClone(legacy);
+    next.subjects[0].requireLectureRead = true;
+    next.subjects[0].lectures.find((l) => l.id === 'L1')!.read = true;
+    const stamped = stampDecks(
+      { ...legacyMeta, records: Object.fromEntries(Object.entries(legacyMeta.records).map(([k, v]) => [k, { u: v.u, dev: v.dev, h: v.h }])) },
+      legacy,
+      next,
+      300,
+    );
+    const dirty = Object.entries(stamped.records).filter(([, m]) => m.dirty).map(([k]) => k).sort();
+    expect(dirty).toEqual(['deck~anki-course%2FL1', 'subject~anki-course']);
+
+    // Pulling those records into a clean client materializes both fields, and an older-style
+    // edit to a sibling field (study) preserves them without dropping unknown keys.
+    const plan = planPush(state({ data: next, meta: stamped }), isSyncableReview);
+    const docs: CloudDoc[] = plan.items.map((item) => ({
+      id: item.write.id,
+      srv: 1,
+      data: item.write.data,
+    }));
+    const pulled = mergePulled(state({ data: legacy, meta: legacyMeta }), { records: docs, reviews: [] }, { full: false, isSyncable: isSyncableReview });
+    expect(pulled.state.data!.subjects[0].requireLectureRead).toBe(true);
+    expect(pulled.state.data!.subjects[0].lectures.find((l) => l.id === 'L1')!.read).toBe(true);
+    expect(pulled.state.data!.subjects[0].lectures.find((l) => l.id === 'L2')!.read).toBeUndefined();
+    const roundTrip = materialize(decompose(pulled.state.data).values(), pulled.state.data)!;
+    expect(roundTrip.subjects[0].requireLectureRead).toBe(true);
+    expect(roundTrip.subjects[0].lectures.find((l) => l.id === 'L1')!.read).toBe(true);
+  });
+});
+
 it('repairs a legacy replacement while letting explicit card status changes win', () => {
   const sample = card(1);
   const key = recordKey('card', sample.stableId);

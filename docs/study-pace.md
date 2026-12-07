@@ -33,9 +33,14 @@ interface GlobalStudy {
 - **Course and lecture overrides** sit on the imported `Subject` / `Lecture` objects. Those are
   already per-record LWW sync records (`subject~…`, `deck~…`), so an edit on one device merges
   record by record with edits elsewhere and never overwrites a whole collection.
-  - `mergeImport` keeps `study` when a deck is re-imported.
+  - `mergeImport` keeps `study`, `Subject.requireLectureRead`, and `Lecture.read` when a deck is re-imported.
   - `Subject.dailyNew` (set at import) stays as the course's built-in default.
-- **Demo courses** aren't imported data, so their overrides live in localStorage
+- **Lecture reading gate** (optional per subject, default off):
+  - `Subject.requireLectureRead?: boolean` (stored on the `subject~…` record, omitted when off).
+  - `Lecture.read?: boolean` (stored on the `deck~…` record, omitted when unread).
+  - When `Subject.requireLectureRead` is true, `queueLimits()` sets the per-lecture `newPerDay` cap to `0` for any unread lecture (`!lecture.read`). Already-studied review and learning cards are unaffected, and course/global new-card quota flows to read lectures.
+  - Older clients preserve unknown fields on `subject` and `deck` records across sync and study-limit edits. Existing records are untouched (absent = gate off / unread).
+- **Demo courses** aren't imported data, so their overrides (including `requireLectureRead` and `readLectures`) live in localStorage
   (`flipwise.demoStudy.v1`) and are never uploaded, like every other piece of demo data.
 
 ### Migration

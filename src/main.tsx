@@ -509,6 +509,7 @@ export function App() {
   };
 
   const persistImportedDecks = (nextData: ImportedData, base: ImportedData | null) => {
+    importedRef.current = nextData;
     setImported(nextData);
     void storageRef.current?.importDecks(nextData, [], base).catch(() => {
       setStorageNotice('Could not save study options. Please try again.');
@@ -565,6 +566,73 @@ export function App() {
       if (next) lectures[key] = next;
       else delete lectures[key];
       const updated = { ...prev, lectures };
+      saveDemoStudy(updated);
+      return updated;
+    });
+  };
+
+  const saveCourseReadGate = (subjectId: string, enabled: boolean) => {
+    const cur = importedRef.current;
+    if (cur?.subjects.some((s) => s.id === subjectId)) {
+      const updated: ImportedData = {
+        ...cur,
+        subjects: cur.subjects.map((s) => {
+          if (s.id !== subjectId) return s;
+          const { requireLectureRead: _old, ...rest } = s;
+          return enabled ? { ...rest, requireLectureRead: true } : rest;
+        }),
+      };
+      persistImportedDecks(updated, cur);
+      return;
+    }
+    setDemoStudy((prev) => {
+      const requireLectureRead = { ...(prev.requireLectureRead ?? {}) };
+      if (enabled) requireLectureRead[subjectId] = true;
+      else delete requireLectureRead[subjectId];
+      const updated: DemoStudyStore = {
+        courses: prev.courses,
+        lectures: prev.lectures,
+        ...(Object.keys(requireLectureRead).length > 0 ? { requireLectureRead } : {}),
+        ...(prev.readLectures && Object.keys(prev.readLectures).length > 0 ? { readLectures: prev.readLectures } : {}),
+      };
+      saveDemoStudy(updated);
+      return updated;
+    });
+  };
+
+  const saveLectureRead = (subjectId: string, lectureId: string, read: boolean) => {
+    const cur = importedRef.current;
+    if (cur?.subjects.some((s) => s.id === subjectId)) {
+      const updated: ImportedData = {
+        ...cur,
+        subjects: cur.subjects.map((s) => {
+          if (s.id !== subjectId) return s;
+          return {
+            ...s,
+            lectures: s.lectures.map((l) => {
+              if (l.id !== lectureId) return l;
+              const { read: _old, ...rest } = l;
+              return read ? { ...rest, read: true } : rest;
+            }),
+          };
+        }),
+      };
+      persistImportedDecks(updated, cur);
+      return;
+    }
+    const key = `${subjectId}/${lectureId}`;
+    setDemoStudy((prev) => {
+      const readLectures = { ...(prev.readLectures ?? {}) };
+      if (read) readLectures[key] = true;
+      else delete readLectures[key];
+      const updated: DemoStudyStore = {
+        courses: prev.courses,
+        lectures: prev.lectures,
+        ...(prev.requireLectureRead && Object.keys(prev.requireLectureRead).length > 0
+          ? { requireLectureRead: prev.requireLectureRead }
+          : {}),
+        ...(Object.keys(readLectures).length > 0 ? { readLectures } : {}),
+      };
       saveDemoStudy(updated);
       return updated;
     });
@@ -1286,6 +1354,7 @@ export function App() {
               restoreSnapshotRef={subjectsReturnSnapshotRef}
               onOpenAiImport={openAiSheet}
               onOpenLectureOptions={(subjectId, lectureId) => openStudySheet({ subjectId, lectureId })}
+              onToggleLectureRead={saveLectureRead}
             />
           </div>
         ) : parts[0] === 'subjects' && !routeSubject && !dataReady ? (
@@ -1348,13 +1417,23 @@ export function App() {
             </section>
 
             <section aria-label="Lessons">
-              <SectionHeader title="Lessons" />
+              <SectionHeader
+                title="Lessons"
+                action={
+                  routeSubject.requireLectureRead ? (
+                    <span className="section-meta tabular">
+                      {routeSubject.lectures.filter((l) => l.read).length} of {routeSubject.lectures.length} read
+                    </span>
+                  ) : undefined
+                }
+              />
               <Group inset="lessons" divider={false}>
                 <LessonRows
                   subject={routeSubject}
                   log={log}
                   preloadStudy={preloadStudy}
                   onOpenLectureOptions={(lectureId) => openStudySheet({ subjectId: routeSubject.id, lectureId })}
+                  onToggleLectureRead={(lectureId, read) => saveLectureRead(routeSubject.id, lectureId, read)}
                 />
               </Group>
             </section>
@@ -1454,6 +1533,7 @@ export function App() {
               onCardStatus={cardId => editableCardIds.has(cardId) ? updateCardStatus : undefined}
               onStorageError={setStorageNotice}
               onOpenStudySheet={openStudySheet}
+              onToggleLectureRead={saveLectureRead}
               onCompleteChange={(complete) => setCompletedStudyKey(complete ? studySessionKey : null)}
             />
           </Suspense>
@@ -1759,6 +1839,8 @@ export function App() {
             today={previewAt}
             onSaveCourse={saveCourseStudy}
             onSaveLecture={saveLectureStudy}
+            onSaveCourseReadGate={saveCourseReadGate}
+            onToggleLectureRead={saveLectureRead}
           />
         </Suspense>
       </ErrorBoundary>

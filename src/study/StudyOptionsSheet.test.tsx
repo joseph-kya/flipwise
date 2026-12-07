@@ -207,4 +207,57 @@ describe('StudyOptionsSheet & StudySettingsSection', () => {
     expect(dialog.textContent).toContain('Forecast');
     expect(dialog.textContent).toContain('Study options');
   });
+
+  it('toggles per-subject lecture read gate and per-lecture read status in StudyOptionsSheet', () => {
+    const onSaveCourseReadGate = vi.fn();
+    const onToggleLectureRead = vi.fn();
+    const subj: Subject = { ...makeSubject(), requireLectureRead: false };
+
+    render(
+      <StudyOptionsSheet
+        open
+        onClose={() => undefined}
+        subject={subj}
+        global={DEFAULT_SETTINGS}
+        retention={0.9}
+        states={new Map()}
+        logSignature="0:"
+        secPerAnswer={8}
+        today={today}
+        onSaveCourse={() => undefined}
+        onSaveLecture={() => undefined}
+        onSaveCourseReadGate={onSaveCourseReadGate}
+      />,
+    );
+    const gateSwitch = document.body.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Hold new cards until lecture is read"]')!;
+    expect(gateSwitch).toBeTruthy();
+    expect(gateSwitch.getAttribute('aria-checked')).toBe('false');
+    act(() => gateSwitch.click());
+    expect(onSaveCourseReadGate).toHaveBeenCalledWith('robotics', true);
+
+    act(() => {
+      root!.render(
+        <StudyOptionsSheet
+          open
+          onClose={() => undefined}
+          subject={{ ...subj, requireLectureRead: true }}
+          lecture={subj.lectures[0]}
+          global={DEFAULT_SETTINGS}
+          retention={0.9}
+          states={new Map()}
+          logSignature="0:"
+          secPerAnswer={8}
+          today={today}
+          onSaveCourse={() => undefined}
+          onSaveLecture={() => undefined}
+          onToggleLectureRead={onToggleLectureRead}
+        />,
+      );
+    });
+    const readSwitch = document.body.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Mark Kinematics as read"]')!;
+    expect(readSwitch).toBeTruthy();
+    expect(readSwitch.getAttribute('aria-checked')).toBe('false');
+    act(() => readSwitch.click());
+    expect(onToggleLectureRead).toHaveBeenCalledWith('robotics', 'l1', true);
+  });
 });

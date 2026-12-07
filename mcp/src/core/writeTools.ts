@@ -148,10 +148,12 @@ export const UpdateStudySettingsSchema = z.object({
   newPerDay: z.number().int().min(0).optional().describe('global 0-500, subject/deck 0-200'),
   reviewsPerDay: z.number().int().min(0).nullable().optional().describe('global 1-5000 or null (no limit); subject/deck 0-1000 or null (inherit)'),
   targetDate: z.string().regex(dayRe, 'targetDate must be YYYY-MM-DD').nullable().optional().describe('subject/deck only: exam date, null clears'),
+  requireLectureRead: z.boolean().optional().describe('subject only: hold new cards of a lecture until that lecture is marked read'),
 }).strict().superRefine((v, ctx) => {
   const bad = (m: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message: m });
   if (v.scope === 'subject' && !v.subjectId) bad('scope subject needs subjectId');
   if (v.scope === 'deck' && !v.deckId) bad('scope deck needs deckId');
+  if (v.requireLectureRead !== undefined && v.scope !== 'subject') bad('requireLectureRead is a per-subject setting (scope subject)');
   if (v.scope === 'global') {
     if (v.targetDate !== undefined) bad('targetDate is per subject/deck');
     if (v.newPerDay !== undefined && v.newPerDay > 500) bad('global newPerDay max is 500');
@@ -161,8 +163,19 @@ export const UpdateStudySettingsSchema = z.object({
     if (v.newPerDay !== undefined && v.newPerDay > 200) bad('subject/deck newPerDay max is 200');
     if (v.reviewsPerDay != null && v.reviewsPerDay > 1000) bad('subject/deck reviewsPerDay max is 1000');
   }
-  if ([v.retention, v.newPerDay, v.reviewsPerDay, v.targetDate].every((x) => x === undefined)) bad('nothing to change');
+  if ([v.retention, v.newPerDay, v.reviewsPerDay, v.targetDate, v.requireLectureRead].every((x) => x === undefined)) bad('nothing to change');
 });
+
+export const SetLectureReadSchema = z.object({
+  subject: z.string().trim().min(1, 'subject must be non-empty').max(300)
+    .describe('Subject id or name (from list_subjects).'),
+  deck: z.string().trim().min(1, 'deck must be non-empty').max(300)
+    .describe('Lecture deck id (<subjectId>/<lessonId>), lesson id, or title within the subject.'),
+  read: z.boolean()
+    .describe('true to mark the lecture as read (unblocks new cards when the subject gate is on); false to mark unread.'),
+  dry_run: dryRun(false),
+  idempotency_key: idemKey,
+}).strict();
 
 // ---------------------------------------------------------------------------
 // Tool catalogue
@@ -172,7 +185,7 @@ export type WriteToolName =
   | 'create_deck' | 'rename_deck' | 'delete_deck' | 'restore_deck'
   | 'suspend_cards' | 'unsuspend_cards' | 'flag_cards'
   | 'add_cards' | 'update_card' | 'move_cards' | 'delete_cards' | 'restore_cards'
-  | 'import_cards' | 'update_study_settings';
+  | 'import_cards' | 'update_study_settings' | 'set_lecture_read';
 
 export interface WriteToolSpec {
   name: WriteToolName;
@@ -203,7 +216,8 @@ export const WRITE_TOOLS: readonly WriteToolSpec[] = [
   spec('delete_cards', 'Delete Cards', 'Soft-delete cards (tombstones that sync to every device). Undo with restore_cards.', DeleteCardsSchema, true),
   spec('restore_cards', 'Restore Cards', 'Restore cards deleted through MCP (their deck must exist).', RestoreCardsSchema),
   spec('import_cards', 'Import AI Cards', `Import a FLIPWISE CARDS v1 block with the app's own AI-import parser (up to ${MAX_IMPORT_CARDS} cards). Creates subjects/decks, upserts by note id, skips duplicates. dry_run defaults to true.`, ImportCardsSchema),
-  spec('update_study_settings', 'Update Study Settings', 'Change study limits: global (desired retention, new/reviews per day) via the per-field settings merge, or per subject/deck (new/reviews per day, exam date).', UpdateStudySettingsSchema),
+  spec('update_study_settings', 'Update Study Settings', 'Change study limits: global (desired retention, new/reviews per day) via the per-field settings merge, or per subject/deck (new/reviews per day, exam date, subject requireLectureRead gate).', UpdateStudySettingsSchema),
+  spec('set_lecture_read', 'Set Lecture Read', 'Mark a lecture deck as read or unread (used by the per-subject reading gate for introducing new cards). Accepts subject id/name and deck id/lesson id/title.', SetLectureReadSchema),
 ];
 
 export const WRITE_TOOL_NAMES: readonly WriteToolName[] = WRITE_TOOLS.map((t) => t.name);
@@ -251,6 +265,45 @@ function requireDeck(lib: AppLibrary, deckId: string) {
   const d = liveDeck(lib, deckId);
   if (!d) throw new WriteToolError(`Deck not found: "${deckId}". Deck ids look like "<subjectId>/<lessonId>"; use list_subjects.`);
   return d;
+}
+
+/** Resolve a subject by exact id or case-insensitive name (or "collectionLabel::name"). */
+function resolveSubject(lib: AppLibrary, query: string): AppSubject {
+  assertNotDemo(query);
+  const exact = liveSubject(lib, query);
+  if (exact) return exact;
+  const q = query.trim().toLowerCase();
+  const live = lib.subjects.filter((s) => !s.syncPlaceholder);
+  const matches = live.filter(
+    (s) =>
+      s.name.trim().toLowerCase() === q ||
+      (s.collectionLabel && `${s.collectionLabel}::${s.name}`.trim().toLowerCase() === q),
+  );
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new WriteToolError(
+      `Ambiguous subject "${query}" matches multiple subjects: ${matches.map((s) => s.id).join(', ')}. Pass the exact subjectId.`,
+    );
+  }
+  throw new WriteToolError(`Subject not found: "${query}". Use list_subjects to see available subjects.`);
+}
+
+/** Resolve a lecture deck inside `subject` by deckId, lessonId, encoded lessonId, or case-insensitive title. */
+function resolveDeck(subject: AppSubject, query: string): AppLecture {
+  const live = subject.lectures.filter((l) => !l.syncPlaceholder);
+  const exact = live.find(
+    (l) => `${subject.id}/${l.id}` === query || l.id === query || l.id === encodeURIComponent(query),
+  );
+  if (exact) return exact;
+  const q = query.trim().toLowerCase();
+  const matches = live.filter((l) => l.title.trim().toLowerCase() === q);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new WriteToolError(
+      `Ambiguous deck "${query}" in "${subject.name}" matches: ${matches.map((l) => `${subject.id}/${l.id}`).join(', ')}. Pass the exact deckId.`,
+    );
+  }
+  throw new WriteToolError(`Deck not found in "${subject.name}": "${query}". Use list_subjects to see available decks.`);
 }
 
 export const subjectIdFor = (name: string, collectionLabel?: string) =>
@@ -798,9 +851,51 @@ const HANDLERS: Record<WriteToolName, Handler> = {
       const lib = cloneLibrary(snap.lib);
       const target = a.scope === 'subject' ? requireSubject(lib, a.subjectId) : requireDeck(lib, a.deckId).lecture;
       assertNotDemo(a.scope === 'subject' ? a.subjectId : a.deckId);
-      const study = editLimits(target.study, { newPerDay: a.newPerDay, reviewsPerDay: a.reviewsPerDay, targetDate: a.targetDate });
-      if (study) target.study = study; else delete target.study;
-      return { lib, result: { scope: a.scope, id: a.scope === 'subject' ? a.subjectId : a.deckId, study: study ?? null } };
+      const hasLimitPatch = a.newPerDay !== undefined || a.reviewsPerDay !== undefined || a.targetDate !== undefined;
+      if (hasLimitPatch) {
+        const study = editLimits(target.study, { newPerDay: a.newPerDay, reviewsPerDay: a.reviewsPerDay, targetDate: a.targetDate });
+        if (study) target.study = study; else delete target.study;
+      }
+      if (a.scope === 'subject' && a.requireLectureRead !== undefined) {
+        if (a.requireLectureRead) (target as AppSubject).requireLectureRead = true;
+        else delete (target as AppSubject).requireLectureRead;
+      }
+      return {
+        lib,
+        result: {
+          scope: a.scope,
+          id: a.scope === 'subject' ? a.subjectId : a.deckId,
+          study: target.study ?? null,
+          ...(a.scope === 'subject' ? { requireLectureRead: Boolean((target as AppSubject).requireLectureRead) } : {}),
+        },
+      };
+    });
+  },
+
+  async set_lecture_read(a, ctx) {
+    return run(ctx, 'set_lecture_read', a, (snap) => {
+      const lib = cloneLibrary(snap.lib);
+      const subject = resolveSubject(lib, a.subject);
+      assertNotDemo(subject.id);
+      const lecture = resolveDeck(subject, a.deck);
+      const deckId = `${subject.id}/${lecture.id}`;
+      const previousRead = Boolean(lecture.read);
+      if (a.read) lecture.read = true;
+      else delete lecture.read;
+      return {
+        lib,
+        result: {
+          subjectId: subject.id,
+          subjectName: subject.name,
+          deckId,
+          lessonId: lecture.id,
+          deckTitle: lecture.title,
+          read: a.read,
+          previousRead,
+          changed: previousRead !== a.read,
+          subjectGateEnabled: Boolean(subject.requireLectureRead),
+        },
+      };
     });
   },
 };

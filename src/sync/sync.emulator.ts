@@ -162,4 +162,56 @@ describe('Firebase emulator sync', () => {
     await signOut(phone.auth);
     await expect(firestoreAdapter(phone.db).pull(uid, 'reviews', 0)).rejects.toMatchObject({ code: 'permission-denied' });
   });
+
+  it('syncs per-subject requireLectureRead and per-lecture read state across two emulator clients', async () => {
+    const mac = client('read-mac'), phone = client('read-phone');
+    const readEmail = `read-${run}@example.test`;
+    const { user } = await createUserWithEmailAndPassword(mac.auth, readEmail, password);
+    await signInWithEmailAndPassword(phone.auth, readEmail, password);
+    const uid = user.uid;
+
+    const macDev = await makeDevice('emu-read-mac', 10_000), phoneDev = await makeDevice('emu-read-phone', 10_000);
+    await macDev.storage.importDecks(deck([card(1, 'q1', 'L1'), card(2, 'q2', 'L2')]), []);
+    const m = await macDev.signIn(uid, firestoreAdapter(mac.db));
+    const p = await phoneDev.signIn(uid, firestoreAdapter(phone.db));
+    await m.engine.sync();
+    await p.engine.sync();
+
+    // Mac enables the subject gate and marks L1 read; Phone marks L2 read offline.
+    macDev.clock.now = 20_000;
+    const mBase = (await macDev.storage.readDecks())!;
+    const mNext = structuredClone(mBase);
+    mNext.subjects[0].requireLectureRead = true;
+    mNext.subjects[0].lectures.find((l) => l.id === 'L1')!.read = true;
+    await macDev.storage.importDecks(mNext, [], mBase);
+
+    phoneDev.clock.now = 21_000;
+    const pBase = (await phoneDev.storage.readDecks())!;
+    const pNext = structuredClone(pBase);
+    pNext.subjects[0].lectures.find((l) => l.id === 'L2')!.read = true;
+    await phoneDev.storage.importDecks(pNext, [], pBase);
+
+    for (let i = 0; i < 2; i++) { await m.engine.sync(); await p.engine.sync(); }
+    for (const dev of [macDev, phoneDev]) {
+      const s = (await dev.state()).data!.subjects[0];
+      expect(s.requireLectureRead).toBe(true);
+      expect(s.lectures.find((l) => l.id === 'L1')!.read).toBe(true);
+      expect(s.lectures.find((l) => l.id === 'L2')!.read).toBe(true);
+    }
+
+    // Phone marks L1 unread later; converges on both devices.
+    phoneDev.clock.now = 30_000;
+    const pBase2 = (await phoneDev.storage.readDecks())!;
+    const pNext2 = structuredClone(pBase2);
+    delete pNext2.subjects[0].lectures.find((l) => l.id === 'L1')!.read;
+    await phoneDev.storage.importDecks(pNext2, [], pBase2);
+
+    for (let i = 0; i < 2; i++) { await p.engine.sync(); await m.engine.sync(); }
+    for (const dev of [macDev, phoneDev]) {
+      const s = (await dev.state()).data!.subjects[0];
+      expect(s.lectures.find((l) => l.id === 'L1')!.read).toBeUndefined();
+      expect(s.lectures.find((l) => l.id === 'L2')!.read).toBe(true);
+    }
+    expect((await m.engine.sync()).pushedWrites).toBe(0);
+  });
 });

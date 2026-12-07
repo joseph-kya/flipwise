@@ -270,6 +270,7 @@ export function materializeLibrary(docs: readonly CloudDoc[]): MaterializedLibra
       ...(typeof d.collectionLabel === 'string' && d.collectionLabel ? { collectionLabel: d.collectionLabel } : {}),
       ...(typeof d.dailyNew === 'number' && Number.isFinite(d.dailyNew) ? { dailyNew: d.dailyNew } : {}),
       ...(asStudyLimits(d.study) ? { study: asStudyLimits(d.study) } : {}),
+      ...(d.requireLectureRead === true ? { requireLectureRead: true } : {}),
       pos: Number(d.pos) || 0,
       total: 0,
       decks: [],
@@ -292,6 +293,7 @@ export function materializeLibrary(docs: readonly CloudDoc[]): MaterializedLibra
       title: typeof d.title === 'string' && d.title.trim() ? d.title : lessonId,
       pos: Number(d.pos) || 0,
       ...(asStudyLimits(d.study) ? { study: asStudyLimits(d.study) } : {}),
+      ...(d.read === true ? { read: true } : {}),
       cards: [],
     };
     decksById.set(deckId, deck);

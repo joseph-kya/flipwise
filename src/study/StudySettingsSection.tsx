@@ -86,6 +86,9 @@ export function StudySettingsSection({
     if (lectureOverrides > 0) {
       parts.push(`${plural(lectureOverrides, 'lecture override')}`);
     }
+    if (item.subject.requireLectureRead) {
+      parts.push('Read gate');
+    }
     parts.push(`${resolved.unseen.toLocaleString()} unseen`);
     return parts.join(' · ');
   };

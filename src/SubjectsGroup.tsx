@@ -15,6 +15,7 @@ import {
 } from './subjectsState';
 import {
   Button,
+  CheckIcon,
   ChevronDown,
   ChevronRight,
   SUBJECT_DESCRIPTIONS,
@@ -27,12 +28,14 @@ export const LessonRows = memo(function LessonRows({
   subject,
   log,
   onOpenLectureOptions,
+  onToggleLectureRead,
   preloadStudy,
   onBeforeStudyNavigate,
 }: {
   subject: Subject;
   log: readonly ReviewEvent[];
   onOpenLectureOptions?: (lectureId: string) => void;
+  onToggleLectureRead?: (lectureId: string, read: boolean) => void;
   preloadStudy?: () => void;
   onBeforeStudyNavigate?: (info: {
     anchorHref: string;
@@ -40,6 +43,7 @@ export const LessonRows = memo(function LessonRows({
     element: HTMLElement;
   }) => void;
 }) {
+  const gateOn = Boolean(subject.requireLectureRead);
   const rows = useMemo(() => {
     const byLesson = new Map<string, ReviewEvent[]>();
     for (let i = 0; i < log.length; i++) {
@@ -61,6 +65,7 @@ export const LessonRows = memo(function LessonRows({
         lecture,
         knowledge,
         level: knowledge.label.toLowerCase().replace(' ', '-'),
+        isRead: Boolean(lecture.read),
         hasOverride: Boolean(
           lecture.study &&
             (lecture.study.newPerDay !== undefined || lecture.study.reviewsPerDay !== undefined),
@@ -71,12 +76,14 @@ export const LessonRows = memo(function LessonRows({
 
   return (
     <>
-      {rows.map(({ lecture, knowledge, level, hasOverride }) => {
+      {rows.map(({ lecture, knowledge, level, isRead, hasOverride }) => {
         const href = `#/study/${subject.id}/${lecture.id}`;
+        const showReadToggle = gateOn && Boolean(onToggleLectureRead);
+        const wrapItem = Boolean(onOpenLectureOptions) || showReadToggle;
         const link = (
           <a
-            key={onOpenLectureOptions ? undefined : lecture.id}
-            className="lesson-row"
+            key={wrapItem ? undefined : lecture.id}
+            className={`lesson-row${gateOn && !isRead ? ' is-unread' : ''}`}
             href={href}
             onPointerEnter={preloadStudy}
             onPointerDown={preloadStudy}
@@ -95,6 +102,11 @@ export const LessonRows = memo(function LessonRows({
             />
             <span className="lesson-title">{lecture.title}</span>
             <span className="lesson-meta">
+              {gateOn && !showReadToggle && (
+                <span className={`lesson-read-badge${isRead ? ' is-read' : ''}`}>
+                  {isRead ? 'Read' : 'Unread'}
+                </span>
+              )}
               {hasOverride && (
                 <span className="lesson-override-badge">
                   {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
@@ -107,19 +119,41 @@ export const LessonRows = memo(function LessonRows({
           </a>
         );
 
-        if (!onOpenLectureOptions) return link;
+        if (!wrapItem) return link;
         return (
           <div key={lecture.id} className="lesson-item">
             {link}
-            <button
-              type="button"
-              className={`lesson-options-btn${hasOverride ? ' has-override' : ''}`}
-              aria-label={`Study options for ${lecture.title}`}
-              title="Lecture study options"
-              onClick={() => onOpenLectureOptions(lecture.id)}
-            >
-              <SlidersIcon size={16} />
-            </button>
+            {showReadToggle && (
+              <button
+                type="button"
+                className={`lesson-read-btn${isRead ? ' is-read' : ''}`}
+                data-lecture-read={isRead ? 'true' : 'false'}
+                aria-pressed={isRead}
+                aria-label={isRead ? `Mark ${lecture.title} as unread` : `Mark ${lecture.title} as read`}
+                title={isRead ? 'Marked as read — click to mark unread' : 'Unread — mark as read to unlock new cards'}
+                onClick={() => onToggleLectureRead!(lecture.id, !isRead)}
+              >
+                {isRead ? (
+                  <>
+                    <CheckIcon size={13} />
+                    <span>Read</span>
+                  </>
+                ) : (
+                  <span>Mark read</span>
+                )}
+              </button>
+            )}
+            {onOpenLectureOptions && (
+              <button
+                type="button"
+                className={`lesson-options-btn${hasOverride ? ' has-override' : ''}`}
+                aria-label={`Study options for ${lecture.title}`}
+                title="Lecture study options"
+                onClick={() => onOpenLectureOptions(lecture.id)}
+              >
+                <SlidersIcon size={16} />
+              </button>
+            )}
           </div>
         );
       })}
@@ -136,6 +170,7 @@ export function SubjectGroup({
   restoreSnapshotRef,
   onOpenAiImport,
   onOpenLectureOptions,
+  onToggleLectureRead,
   only,
 }: {
   log: readonly ReviewEvent[];
@@ -151,6 +186,8 @@ export function SubjectGroup({
   onOpenAiImport?: () => void;
   /** Subjects tab: each lesson row gets the options button, which holds Quick quiz / Test me / Ask for that lesson. */
   onOpenLectureOptions?: (subjectId: string, lectureId: string) => void;
+  /** Toggle whether a lecture deck is marked read (used when the subject's reading gate is enabled). */
+  onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
   /** Today: show only these subjects, each with its due count (empty map: render nothing). */
   only?: ReadonlyMap<string, number>;
 }) {
@@ -270,6 +307,9 @@ export function SubjectGroup({
                       onBeforeStudyNavigate={onBeforeStudyNavigate}
                       onOpenLectureOptions={
                         onOpenLectureOptions ? (lectureId) => onOpenLectureOptions(s.id, lectureId) : undefined
+                      }
+                      onToggleLectureRead={
+                        onToggleLectureRead ? (lectureId, read) => onToggleLectureRead(s.id, lectureId, read) : undefined
                       }
                     />
                   </div>

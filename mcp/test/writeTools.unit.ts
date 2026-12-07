@@ -48,7 +48,8 @@ describe('gating & catalogue', () => {
       expect(t.annotations.destructiveHint).toBe(t.name.startsWith('delete_'));
       expect(t.annotations.openWorldHint).toBe(false);
     }
-    expect(WRITE_TOOLS.map((t) => t.name)).toHaveLength(18);
+    expect(WRITE_TOOLS.map((t) => t.name)).toHaveLength(19);
+    expect(WRITE_TOOLS.map((t) => t.name)).toContain('set_lecture_read');
   });
   it('validates input with actionable messages', async () => {
     const store = new FakeStore();
@@ -264,6 +265,72 @@ describe('update_study_settings', () => {
     await call(store, 'update_study_settings', { scope: 'deck', deckId: 'anki-course/L2', reviewsPerDay: null });
     s = appView(store).data!.subjects[0];
     expect(s.lectures[1].study).toBeUndefined();
+    await call(store, 'update_study_settings', { scope: 'subject', subjectId: 'anki-course', requireLectureRead: true });
+    s = appView(store).data!.subjects[0];
+    expect(s.requireLectureRead).toBe(true);
+    expect(s.study).toEqual({ newPerDay: 15, targetDate: '2027-02-01', preset: 'custom' });
+    await call(store, 'update_study_settings', { scope: 'subject', subjectId: 'anki-course', requireLectureRead: false });
+    s = appView(store).data!.subjects[0];
+    expect(s.requireLectureRead).toBeUndefined();
+    expect((await call(store, 'update_study_settings', { scope: 'global', requireLectureRead: true })).error).toMatch(/per-subject/);
+  });
+});
+
+describe('set_lecture_read', () => {
+  it('supports dry_run, resolves by id or human name/title, is idempotent, and round-trips into app merge', async () => {
+    const store = new FakeStore();
+    seed(store, library());
+
+    // dry_run previews the deck upsert without committing.
+    const dry = await call(store, 'set_lecture_read', { subject: 'Course', deck: 'Lecture L1', read: true, dry_run: true });
+    expect(dry.out).toMatchObject({
+      dryRun: true,
+      subjectId: 'anki-course',
+      deckId: 'anki-course/L1',
+      read: true,
+      previousRead: false,
+      changed: true,
+      writes: 1,
+      commits: 0,
+      preview: [{ op: 'upsert', key: recordKey('deck', 'anki-course/L1') }],
+    });
+    expect(store.commits).toHaveLength(0);
+
+    // Real write by human names (case-insensitive) with idempotency_key.
+    const args = { subject: '  course ', deck: 'lecture l1', read: true, idempotency_key: 'read-key-123456' };
+    const real = await call(store, 'set_lecture_read', args);
+    expect(real.out).toMatchObject({ dryRun: false, deckId: 'anki-course/L1', read: true, changed: true, writes: 1, commits: 1 });
+    expect(appView(store).data!.subjects[0].lectures[0].read).toBe(true);
+    expect(appView(store).data!.subjects[0].lectures[1].read).toBeUndefined();
+
+    // Replay with the same idempotency_key returns stored result without writing.
+    const replay = await call(store, 'set_lecture_read', args);
+    expect(replay.out).toMatchObject({ replayed: true, deckId: 'anki-course/L1', read: true });
+    expect(store.commits).toHaveLength(1);
+
+    // Calling again without idempotency_key when already read is a natural no-op (0 writes).
+    const noop = await call(store, 'set_lecture_read', { subject: 'anki-course', deck: 'anki-course/L1', read: true });
+    expect(noop.out).toMatchObject({ changed: false, writes: 0, commits: 0 });
+    expect(store.commits).toHaveLength(1);
+
+    // Marking unread deletes `read` and syncs back cleanly.
+    const unread = await call(store, 'set_lecture_read', { subject: 'Sem::Course', deck: 'L1', read: false });
+    expect(unread.out).toMatchObject({ read: false, previousRead: true, changed: true, writes: 1, commits: 1 });
+    expect(appView(store).data!.subjects[0].lectures[0].read).toBeUndefined();
+  });
+
+  it('enforces write scope and rejects demo, missing, or ambiguous targets', async () => {
+    const store = new FakeStore();
+    const lib = library();
+    lib.subjects.push({ id: 'anki-course-2', name: 'Course', collectionLabel: 'Sem 2', total: 0, lectures: [{ id: 'L1', title: 'Lecture L1', cards: [] }] });
+    seed(store, lib);
+
+    expect((await call(store, 'set_lecture_read', { subject: 'anki-course', deck: 'L1', read: true }, ctx(store, [SCOPE_READ]))).error).toMatch(/flipwise:write/);
+    expect((await call(store, 'set_lecture_read', { subject: 'analysis-1', deck: 'lecture-1', read: true })).error).toMatch(/demo/i);
+    expect((await call(store, 'set_lecture_read', { subject: 'Course', deck: 'L1', read: true })).error).toMatch(/Ambiguous subject/);
+    expect((await call(store, 'set_lecture_read', { subject: 'NoSuch', deck: 'L1', read: true })).error).toMatch(/Subject not found/);
+    expect((await call(store, 'set_lecture_read', { subject: 'anki-course', deck: 'NoSuchDeck', read: true })).error).toMatch(/Deck not found/);
+    expect(store.commits).toHaveLength(0);
   });
 });
 
