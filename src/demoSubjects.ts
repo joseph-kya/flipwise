@@ -1,7 +1,8 @@
+import type { CardStatus } from './cardStatus';
 import type { StudyLimits } from './studyOptions';
 import robotics from '../decks/intro-to-robotics.flipwise.json';
 
-export interface DemoCard { stableId?: string; format?: 'anki'; source?: string; queuePosition?: number; id: string; front: string; back: string }
+export interface DemoCard extends CardStatus { stableId?: string; format?: 'anki'; source?: string; queuePosition?: number; id: string; front: string; back: string }
 export interface Lecture { id: string; title: string; cards: DemoCard[]; syncPlaceholder?: boolean; study?: StudyLimits; read?: boolean }
 export interface Subject { study?: StudyLimits; requireLectureRead?: boolean; syncPlaceholder?: boolean; collectionLabel?: string; dailyNew?: number; id: string; name: string; total: number; lectures: Lecture[] }
 

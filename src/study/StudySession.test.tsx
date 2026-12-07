@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
 import { earnedPaws, FIRST_REVIEW_BONUS, PAWS_PER_RATING } from '../game/points';
 import type { ReviewEvent } from '../reviewLog';
-import { DEFAULT_LIMITS, intervalLabel, queue, replay } from '../scheduler';
+import { DEFAULT_LIMITS, intervalLabel, queue, replay, type BalanceOptions } from '../scheduler';
+import { DEFAULT_EASY_DAYS } from '../settings';
 import { createEmptyCard, State, type Card } from 'ts-fsrs';
 import { StudySession, type StudyCard } from './StudySession';
 
@@ -406,8 +407,8 @@ describe('StudySession Anki parity', () => {
   afterEach(() => vi.useRealTimers());
 
   /** A parent that owns the log and recomputes the queue with the real scheduler, like main.tsx. */
-  function Harness({ scope = ONE, onAppend, puppy = false, initialLog = [] }: {
-    scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void; puppy?: boolean; initialLog?: ReviewEvent[];
+  function Harness({ scope = ONE, onAppend, puppy = false, initialLog = [], scheduleBalance }: {
+    scope?: StudyCard[]; onAppend?: (e: ReviewEvent) => void; puppy?: boolean; initialLog?: ReviewEvent[]; scheduleBalance?: BalanceOptions;
   }) {
     const [log, setLog] = useState(initialLog);
     const nowMs = Date.now();
@@ -422,6 +423,7 @@ describe('StudySession Anki parity', () => {
           states: replay(log),
           previewAt: new Date(nowMs),
           now: nowMs,
+          scheduleBalance,
           gameReward: puppy ? { name: 'Honey', hungry: true, earnedTotal: earnedPaws(log, nowMs).total } : undefined,
           ...(puppy ? { effectiveMotion: 'off' as const } : {}),
           onAppendEvent: async (e) => { onAppend?.(e); const next = [...log, e]; setLog(next); return next; },
@@ -581,4 +583,114 @@ describe('StudySession Anki parity', () => {
     act(() => btn.click());
     expect(onToggleLectureRead).toHaveBeenCalledWith('analysis-1', 'lec-1', true);
   });
+  it('preview matches saved interval for every rating when load balancing and Easy Days are enabled', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // Build a mature card plus sibling review cards creating uneven future loads.
+    const past = new Date('2026-10-01T12:00:00Z');
+    const history: ReviewEvent[] = [
+      { id: 'h-0', cardId: CATALOG[0].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'easy', at: past.toISOString(), durationMs: 1000, retention: 0.9, fuzz: false, isNew: true },
+      { id: 'h-1', cardId: CATALOG[1].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'easy', at: '2026-11-20T12:00:00Z', durationMs: 1000, retention: 0.9, fuzz: false, isNew: true },
+      { id: 'h-2', cardId: CATALOG[2].cardId, subjectId: 'analysis-1', lessonId: 'lec-1', rating: 'easy', at: '2026-11-20T12:01:00Z', durationMs: 1000, retention: 0.9, fuzz: false, isNew: true },
+    ];
+    const scheduleBalance: BalanceOptions = {
+      loadBalance: true,
+      easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' },
+    };
+
+    const ratingKeys = [
+      { key: '1', cls: 'rating-again', expectScheduledDays: false },
+      { key: '2', cls: 'rating-hard', expectScheduledDays: true },
+      { key: '3', cls: 'rating-good', expectScheduledDays: true },
+      { key: '4', cls: 'rating-easy', expectScheduledDays: true },
+    ] as const;
+
+    for (const { key: k, cls, expectScheduledDays } of ratingKeys) {
+      vi.setSystemTime(T);
+      const saved: ReviewEvent[] = [];
+      const host = mount(
+        <Harness scope={[CATALOG[0]]} initialLog={history} scheduleBalance={scheduleBalance} onAppend={(e) => saved.push(e)} />,
+      );
+      await key(SPACE);
+      const preview = host.querySelector(`.${cls} .rating-interval`)?.textContent;
+      expect(preview).toBeTruthy();
+      await key({ key: k });
+      expect(saved).toHaveLength(1);
+      if (expectScheduledDays) expect(saved[0].scheduledDays).toBeTypeOf('number');
+      else expect(saved[0].scheduledDays).toBeUndefined();
+      expect(intervalLabel(replay([...history, saved[0]]).get(CATALOG[0].cardId)!, T)).toBe(preview);
+      if (root) {
+        act(() => root!.unmount());
+        root = null;
+      }
+      container?.remove();
+      container = null;
+    }
+  });
+});
+
+it('uses Anki card shortcuts without logging a review', async () => {
+  const update = vi.fn(async () => {});
+  const props = baseProps({ onCardStatus: () => update });
+  mount(<StudySession {...props} />);
+  for (const event of [ { key: '7', ctrlKey: true }, { key: '-' }, { key: '@', shiftKey: true } ]) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', event)); });
+  }
+  expect(update.mock.calls).toEqual([
+    [[props.cards[0].cardId], { flag: 7 }],
+    [[props.cards[0].cardId], { buriedUntil: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }],
+    [[props.cards[0].cardId], { suspended: true }],
+  ]);
+  expect(props.onAppendEvent).not.toHaveBeenCalled();
+});
+
+it('edits the revealed card without consuming study shortcuts inside the editor', async () => {
+  const onAppendEvent = vi.fn(async () => []);
+  const saved = vi.fn();
+  function Studying() {
+    const [cards, setCards] = useState(() => CATALOG.map((card) => ({ ...card, format: 'anki' as const })));
+    return <StudySession {...baseProps({
+      cards,
+      onAppendEvent,
+      canEditCard: () => true,
+      onEditCard: async (id, edit) => {
+        saved(id, edit);
+        setCards((current) => current.map((card) => card.cardId === id ? { ...card, ...edit } : card));
+      },
+    })} />;
+  }
+  const host = mount(<Studying />);
+  const key = (key: string, target: EventTarget = window) =>
+    act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const button = (label: string, within: ParentNode = host) =>
+    Array.from(within.querySelectorAll('button')).find((b) => b.textContent === label)!;
+  const dialog = () => document.body.querySelector('[role="dialog"]');
+
+  const input = document.createElement('input');
+  host.append(input);
+  key('e', input);
+  expect(dialog()).toBeNull();
+  key(' ');
+  expect(host.querySelector('.card-face-back')).toBeTruthy();
+  key('E');
+  const front = dialog()!.querySelector('textarea')!;
+  const edited = '<pre><code>  a &lt; b\n    c</code></pre>  ';
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(front, edited);
+    front.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  for (const shortcut of ['e', ' ', 'Enter', '3']) key(shortcut, front);
+  key('3', button('Save card', dialog()!));
+  expect(onAppendEvent).not.toHaveBeenCalled();
+  await act(async () => button('Save card', dialog()!).click());
+  expect(saved).toHaveBeenCalledWith(CATALOG[0].cardId, { front: edited });
+  expect(dialog()).toBeNull();
+  expect(host.querySelector('pre code')?.textContent).toBe('  a < b\n    c');
+  expect(host.textContent).toContain('Epsilon-delta answer');
+
+  act(() => button('Edit card').click());
+  expect(dialog()!.querySelector('textarea')!.value).toBe(edited);
+  key('Escape');
+  expect(dialog()).toBeNull();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
+  expect(onAppendEvent).toHaveBeenCalledOnce();
 });

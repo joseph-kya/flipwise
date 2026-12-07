@@ -143,6 +143,12 @@ describe('MCP tool schemas, annotations & handlers', () => {
     expect(searchJson.returned).toBe(1);
     expect(searchJson.hits[0].cardId).toBe('anki:c1:0');
 
+    for (const [query, expected] of [['is:due -is:new', 1], ['is:new OR is:review', 0]] as const) {
+      const result = await executeReadTool('search', { query }, ctx);
+      expect(result.isError).toBeUndefined();
+      expect(JSON.parse(result.content[0].text).returned).toBe(expected);
+    }
+
     const cardRes = await executeReadTool(
       'get_card',
       { cardId: 'anki:c1:0', includeReviewSummary: true },

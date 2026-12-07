@@ -2,6 +2,7 @@
  * Transport-agnostic read-only MCP tool definitions, schemas, annotations, and handlers.
  * Pure TypeScript (no Node-only APIs) so the same module runs in stdio and Cloudflare Workers.
  */
+import { parseSearch } from './vendor/cardSearch.js';
 import { z } from 'zod';
 import { decodeReviewBuckets, materializeLibrary } from './decoder.js';
 import { computeDueStats, replay, summarizeCardState } from './scheduler.js';
@@ -93,7 +94,7 @@ export const READ_TOOLS: readonly ReadToolSpec[] = [
     name: 'search',
     title: 'Search Flashcards',
     description:
-      'Keyword search across synced Flipwise cards (front, back, tags, source) with 240-char snippets. Max 20 results.',
+      'Search synced cards by words, deck, tag or state. Supports quotes, negation, implicit AND, OR and parentheses. Max 20 results.',
     inputSchema: SearchInputSchema,
     annotations: READ_ONLY_ANNOTATIONS,
   },
@@ -283,9 +284,14 @@ export async function handleSearch(
     });
   }
 
-  const docs = await ctx.dataSource.fetchRecords();
+  const syntax = parseSearch(query);
+  if (syntax.error) return toolError(syntax.error);
+  const [docs, states] = await Promise.all([
+    ctx.dataSource.fetchRecords(),
+    syntax.needsHistory ? ctx.dataSource.fetchReviews().then(docs => replay(decodeReviewBuckets(docs))) : undefined,
+  ]);
   const library = materializeLibrary(docs);
-  const result = searchLibrary(library, { query, subjectId, deckId, tag, limit });
+  const result = searchLibrary(library, { query, subjectId, deckId, tag, limit, parsed: syntax, states, now: ctx.now?.() });
 
   return okJson({
     ...result,

@@ -32,6 +32,9 @@ export interface StudyLimits {
 }
 
 export interface MaterializedCard {
+  suspended?: boolean;
+  buriedUntil?: string;
+  flag?: number;
   /** Primary card identifier (sync record id, usually stableId). */
   cardId: string;
   id: string;

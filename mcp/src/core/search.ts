@@ -2,6 +2,9 @@
  * Pure keyword search across materialized Flipwise cards.
  * Strips HTML markup to plain text, scores token matches, and produces <=240-char snippets.
  */
+import { State, type Card } from 'ts-fsrs';
+import { parseSearch } from './vendor/cardSearch.js';
+import { isDueState, studyDay } from './scheduler.js';
 import type { MaterializedCard, MaterializedLibrary } from './types.js';
 
 export const MAX_SEARCH_LIMIT = 20;
@@ -14,6 +17,9 @@ export interface SearchOptions {
   deckId?: string;
   tag?: string;
   limit?: number;
+  parsed?: ReturnType<typeof parseSearch>;
+  states?: ReadonlyMap<string, Card>;
+  now?: Date;
 }
 
 export interface SearchHit {
@@ -48,19 +54,6 @@ export function stripHtml(raw: string): string {
     .replace(/&#39;/gi, "'")
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-export function tokenize(query: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const part of query.toLowerCase().trim().split(/\s+/)) {
-    const clean = part.trim();
-    if (clean && !seen.has(clean)) {
-      seen.add(clean);
-      out.push(clean);
-    }
-  }
-  return out;
 }
 
 export function buildSnippet(frontText: string, backText: string, tokens: readonly string[]): string {
@@ -156,12 +149,15 @@ function scoreCard(
 
 export function searchLibrary(library: MaterializedLibrary, options: SearchOptions): SearchResult {
   const query = options.query.trim();
-  const tokens = tokenize(query);
+  const parsed = options.parsed ?? parseSearch(query);
+  if (parsed.error) throw new Error(parsed.error);
+  const tokens = [...new Set(parsed.words)];
+  const now = options.now ?? new Date();
   const limit = Math.min(MAX_SEARCH_LIMIT, Math.max(1, options.limit ?? DEFAULT_SEARCH_LIMIT));
   const phraseLower = query.toLowerCase();
   const tagFilter = options.tag?.trim().toLowerCase();
 
-  if (tokens.length === 0) {
+  if (!query) {
     return { query, totalMatches: 0, returned: 0, hits: [] };
   }
 
@@ -173,8 +169,24 @@ export function searchLibrary(library: MaterializedLibrary, options: SearchOptio
       if (options.deckId && deck.deckId !== options.deckId && deck.id !== options.deckId) continue;
       for (const card of deck.cards) {
         if (tagFilter && !card.tags.some((t) => t.toLowerCase() === tagFilter)) continue;
+        const state = options.states?.get(card.cardId)
+          ?? options.states?.get(card.stableId ?? card.id)
+          ?? options.states?.get(card.id);
+        const frontText = stripHtml(card.front);
+        const backText = stripHtml(card.back);
+        if (!parsed.matches?.({
+          text: [frontText, backText, card.source ?? '', ...Object.values(card.fields).map(stripHtml)],
+          tags: card.tags,
+          deck: card.deckPath || [subject.collectionLabel, subject.name, deck.title].filter(Boolean).join('::'),
+          states: {
+            new: !state || state.state === State.New,
+            review: state?.state === State.Review || state?.state === State.Relearning,
+            due: !card.suspended && (!card.buriedUntil || card.buriedUntil <= studyDay(now)) && isDueState(state, now),
+            suspended: !!card.suspended,
+            flagged: !!card.flag,
+          },
+        })) continue;
         const result = scoreCard(card, phraseLower, tokens);
-        if (!result) continue;
         scored.push({
           cardId: card.cardId,
           subjectId: subject.id,
@@ -183,8 +195,8 @@ export function searchLibrary(library: MaterializedLibrary, options: SearchOptio
           deckTitle: deck.title,
           tags: card.tags,
           ...(card.source ? { source: card.source } : {}),
-          snippet: buildSnippet(result.frontText, result.backText, tokens),
-          score: result.score,
+          snippet: buildSnippet(frontText, backText, tokens),
+          score: result?.score ?? 0,
         });
       }
     }

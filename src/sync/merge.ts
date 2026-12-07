@@ -5,7 +5,7 @@
 import type { ImportedData } from '../anki/types';
 import type { Lecture, Subject } from '../demoSubjects';
 import type { Rating, ReviewEvent } from '../reviewLog';
-import { sanitizeSettings, type AppearanceSettings } from '../settings';
+import { DEFAULT_SETTINGS, sanitizeSettings, type AppearanceSettings } from '../settings';
 
 export type RecordCollection = 'subject' | 'deck' | 'card' | 'settings';
 export type RecordKey = string; // `${collection}~${encodeURIComponent(id)}`, also the Firestore doc id
@@ -320,11 +320,24 @@ export function stampSettings(meta: SyncMeta, settings: AppearanceSettings, now:
   }
   const u = nextU(now, m);
   const f: FieldStamps = {};
+  const defaults = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
+  let anyChanged = false;
   for (const [k, v] of Object.entries(settings)) {
     const fh = hashValue(v), prev = m.f?.[k];
-    f[k] = prev && prev.h === fh ? prev : { u, dev: meta.deviceId, h: fh };
+    if (prev && prev.h === fh) {
+      f[k] = prev;
+    } else if (!prev && m.f && k in defaults && fh === hashValue(defaults[k])) {
+      // Newly added schema field still at its untouched default: keep at BASELINE_U so it never
+      // overwrites a real edit synced from another device and triggers no spurious upload.
+      f[k] = { u: BASELINE_U, dev: '', h: fh };
+    } else {
+      f[k] = { u, dev: meta.deviceId, h: fh };
+      anyChanged = true;
+    }
   }
-  out.records[SETTINGS_KEY] = { u, dev: meta.deviceId, h, f, dirty: true };
+  out.records[SETTINGS_KEY] = anyChanged
+    ? { u, dev: meta.deviceId, h, f, dirty: true }
+    : { ...m, h, f };
   return out;
 }
 
@@ -463,6 +476,8 @@ export function encodeReview(e: ReviewEvent): string {
     c: e.cardId, s: e.subjectId, l: e.lessonId, r: e.rating, t: e.at, ms: e.durationMs,
     ...(e.retention !== undefined ? { ret: e.retention } : {}),
     ...(e.fuzz !== undefined ? { fz: e.fuzz } : {}),
+    ...(e.scheduledDays !== undefined ? { sd: e.scheduledDays } : {}),
+    ...(e.anki ? { anki: e.anki } : {}),
     ...(e.source ? { src: e.source } : {}),
   });
 }
@@ -478,6 +493,8 @@ export function decodeReview(id: string, raw: unknown): ReviewEvent | null {
       durationMs: Number.isFinite(o.ms) ? o.ms : 0, isNew: false,
       ...(typeof o.ret === 'number' ? { retention: o.ret } : {}),
       ...(typeof o.fz === 'boolean' ? { fuzz: o.fz } : {}),
+      ...(typeof o.sd === 'number' && Number.isInteger(o.sd) && o.sd >= 1 ? { scheduledDays: o.sd } : {}),
+      ...(o.anki && ['ivl', 'lastIvl', 'factor', 'type'].every((key) => Number.isInteger(o.anki[key])) ? { anki: o.anki } : {}),
       ...(o.src === 'anki' ? { source: 'anki' as const } : {}),
     };
   } catch {
@@ -537,7 +554,21 @@ export function mergePulled(
         if (live.delete(r.key)) dataChanged = true;
       } else {
         const prev = live.get(r.key);
-        if (!prev || hashValue(prev.d) !== hashValue(r.d)) { live.set(r.key, { c: r.c, id: r.id, d: r.d! }); dataChanged = true; won.add(r.key); }
+        let payload = r.d!;
+        if (r.c === 'card' && prev) {
+          // A legacy replacement can omit status. Explicit false, zero and null still win.
+          for (const field of ['suspended', 'flag', 'buriedUntil']) {
+            if (!(field in payload) && field in prev.d) payload = { ...payload, [field]: prev.d[field] };
+          }
+          if (payload !== r.d) {
+            meta.records[r.key] = { u: nextU(r.u, r), dev: meta.deviceId, h: hashValue(payload), dirty: true };
+          }
+        }
+        if (!prev || hashValue(prev.d) !== hashValue(payload)) {
+          live.set(r.key, { c: r.c, id: r.id, d: payload });
+          dataChanged = true;
+          won.add(r.key);
+        }
       }
     } else if (cmp < 0) {
       if (local.u > BASELINE_U) meta.records[r.key] = { ...local, dirty: true }; // repair a stale cloud doc

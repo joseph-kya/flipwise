@@ -1,3 +1,4 @@
+import { isStudyEligible, studyDay } from '../scheduler';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { State, type Card } from 'ts-fsrs';
 import { stableCardId } from '../anki/types';
@@ -10,7 +11,6 @@ import {
   PRESET_LABEL,
   REALISTIC_NEW,
   applyPreset,
-  dayKey,
   editLimits,
   effectiveCap,
   parseDay,
@@ -87,6 +87,7 @@ export function StudyOptionsSheet({
 
   const color = subjectColor(subject.id, subject.name);
 
+  const activeDay = studyDay(today);
   // Scoped card states and unseen counts.
   const { scopeStates, scopeUnseen, scopeTotal, courseUnseen } = useMemo(() => {
     const courseStates = new Map<string, Card>();
@@ -97,6 +98,7 @@ export function StudyOptionsSheet({
     for (const l of subject.lectures) {
       const inLec = lecture && l.id === lecture.id;
       for (const c of l.cards) {
+        if (!isStudyEligible(c, activeDay)) continue;
         const id = stableCardId(subject.id, l.id, c);
         const st = states.get(id);
         const isUnseen = !st || st.state === State.New;
@@ -115,7 +117,7 @@ export function StudyOptionsSheet({
       scopeTotal: isLecture ? lTotal : subject.total,
       courseUnseen: cUnseen,
     };
-  }, [subject, lecture, states, isLecture]);
+  }, [subject, lecture, states, isLecture, activeDay]);
 
   const draftSubject: Subject = useMemo(
     () => (isLecture ? subject : { ...subject, study: draft }),
@@ -150,11 +152,12 @@ export function StudyOptionsSheet({
     ? effectiveCap(lectureResolved!.reviewsPerDay.value, courseResolved.reviewsPerDay.value, global.reviewsPerDay)
     : effectiveCap(courseResolved.reviewsPerDay.value, global.reviewsPerDay);
 
-  const todayStr = dayKey(today);
+  const todayStr = activeDay;
   const forecastKey = [
     isLecture ? `lec:${subject.id}/${lecture!.id}` : `course:${subject.id}`,
     logSignature,
     scopeUnseen,
+    JSON.stringify([...scopeStates.keys()].sort()),
     forecastNew,
     global.newPerDay,
     forecastReviews ?? 'inf',

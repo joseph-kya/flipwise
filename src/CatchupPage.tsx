@@ -4,7 +4,7 @@ import { catchupAnswer, catchupItems, type CatchupItem } from './catchup';
 import type { DemoCard, Subject } from './demoSubjects';
 import { plural } from './plural';
 import type { ReviewEvent } from './reviewLog';
-import type { QueueCard } from './scheduler';
+import type { BalanceOptions, QueueCard } from './scheduler';
 import type { EffectiveMotion } from './settings';
 import { Button, Group, PageHeader, RatingButton, Row, SectionFooter, Select, SubjectTile, Switch, type SelectOption } from './ui';
 import { AccuracyRing, AnimatedNumber, springSamples } from './motion';
@@ -19,13 +19,14 @@ const SWIPE_COMMIT = 0.32;    // fraction of card width
 const FLICK_VELOCITY = 0.5;   // px/ms
 
 export function CatchupPage({
-  scope, subjects, catalog, log, retention, media, motion, gameReward, onAppend, onRemove, onActiveChange,
+  scope, subjects, catalog, log, retention, scheduleBalance, media, motion, gameReward, onAppend, onRemove, onActiveChange,
 }: {
   scope: { subjectId: string; lessonId: string };
   subjects: readonly Subject[];
   catalog: readonly CatchupCard[];
   log: readonly ReviewEvent[];
   retention: number;
+  scheduleBalance?: BalanceOptions;
   media: Record<string, string>;
   motion: EffectiveMotion;
   gameReward?: GameReward;
@@ -90,7 +91,7 @@ export function CatchupPage({
     const done = answersRef.current, list = itemsRef.current;
     const item = list[done.length];
     if (!item) return;
-    const event = catchupAnswer(item.card, knew, logRef.current, new Date(), timer.current!.timer.durationMs(), retention, crypto.randomUUID());
+    const event = catchupAnswer(item.card, knew, logRef.current, new Date(), timer.current!.timer.durationMs(), retention, crypto.randomUUID(), scheduleBalance);
     if (event) logRef.current = await onAppend(event);
     const next = [...done, { cardId: item.card.cardId, knew, eventId: event?.id ?? null }];
     answersRef.current = next;

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PracticePage } from '../quiz/PracticePage';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
@@ -15,15 +17,15 @@ beforeAll(async () => {
     locateFile: () => `${process.cwd()}/node_modules/sql.js/dist/sql-wasm.wasm`,
   });
 });
-function fixture(edit = false) {
+function fixture(edit = false, searchable = false) {
   const db = new SQL.Database();
   db.run(
     "CREATE TABLE col (decks text,models text); CREATE TABLE notes (id integer,guid text,mid integer,flds text,tags text); CREATE TABLE cards (id integer,nid integer,did integer,ord integer,due integer); CREATE TABLE revlog (id integer,cid integer,ease integer,time integer);",
   );
   db.run("INSERT INTO col VALUES (?,?)", [
     JSON.stringify({
-      1: { name: "Root::Course::Lec1" },
-      2: { name: "Root::Course::Lec2" },
+      1: { name: searchable ? "Semester 1::Analysis 1::Lec1" : "Root::Course::Lec1" },
+      2: { name: searchable ? "Semester 1::Analysis 1::Lec2" : "Root::Course::Lec2" },
     }),
     JSON.stringify({
       1: {
@@ -53,7 +55,7 @@ function fixture(edit = false) {
           : "",
         `extra ${i}`,
       ].join("\x1f"),
-      " core definition ",
+      searchable ? (i === 1 ? " superseded-26W " : " coverage ") : " core definition ",
     ]);
   [
     [1, 1, 1, 0, 20],
@@ -70,6 +72,38 @@ function fixture(edit = false) {
   return bytes;
 }
 describe("Anki packages", () => {
+  it('finds the requested queries in app search after importing an Anki package', async () => {
+    const data = parsePackage(fixture(false, true), SQL, 'search.apkg');
+    const editableCardIds = new Set(allCards(data).map(card => card.stableId));
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = globals.IS_REACT_ACT_ENVIRONMENT;
+    globals.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      await act(async () => root.render(createElement(PracticePage, {
+        subjects: data.subjects, mode: 'search', editableCardIds, log: data.revlog,
+        retention: 0.9, onAppend: async () => undefined,
+      })));
+      const input = host.querySelector('input[type="search"]') as HTMLInputElement;
+      const search = async (value: string) => {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        return Array.from(host.querySelectorAll('.practice-result strong'), element => element.textContent);
+      };
+      expect(await search('deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended'))
+        .toEqual(['Front 2', 'Front 3', 'Back 3']);
+      expect(await search('tag:superseded-26W')).toHaveLength(1);
+    } finally {
+      await act(async () => root.unmount());
+      globals.IS_REACT_ACT_ENVIRONMENT = previous;
+      host.remove();
+    }
+  });
+
   it("maps hierarchy, fields, source, ord and positions", () => {
     const d = parsePackage(fixture(), SQL, "tiny.apkg");
     expect(d.notes).toBe(3);
@@ -231,4 +265,73 @@ it('renders bundled KaTeX and a quiet source link on imported answers',()=>{
  const back=renderToStaticMarkup(createElement(CardContent,{card,side:'back'}));
  expect(front).toContain('class="katex"');expect(back).toContain('katex-display');
  expect(front).not.toContain('Open source');expect(back).toContain('Open source');
+});
+
+it("round-trips Anki review days, intraday seconds, FSRS memory, and revlog intervals", () => {
+  const files = unzipSync(fixture());
+  const db = new SQL.Database(files["collection.anki2"]);
+  db.run(`
+    ALTER TABLE col ADD crt integer DEFAULT 1700000000;
+    ALTER TABLE col ADD conf text DEFAULT '{"creationOffset":-60}';
+    ALTER TABLE cards ADD type integer DEFAULT 0;
+    ALTER TABLE cards ADD queue integer DEFAULT 0;
+    ALTER TABLE cards ADD ivl integer DEFAULT 0;
+    ALTER TABLE cards ADD reps integer DEFAULT 0;
+    ALTER TABLE cards ADD lapses integer DEFAULT 0;
+    ALTER TABLE cards ADD left integer DEFAULT 0;
+    ALTER TABLE cards ADD factor integer DEFAULT 0;
+    ALTER TABLE cards ADD data text DEFAULT '';
+    UPDATE cards SET type=2, queue=2, due=20, ivl=18, reps=6, lapses=1, data='{"s":20.5,"d":5.3}' WHERE id=1;
+    UPDATE cards SET type=1, queue=1, due=1700100001, left=2 WHERE id=2;
+    ALTER TABLE revlog ADD ivl integer DEFAULT 18;
+    ALTER TABLE revlog ADD lastIvl integer DEFAULT -600;
+    ALTER TABLE revlog ADD factor integer DEFAULT 0;
+    ALTER TABLE revlog ADD type integer DEFAULT 0;
+  `);
+  const original = parsePackage(zipSync({ ...files, "collection.anki2": db.export() }), SQL, "source");
+  db.close();
+  const output = exportPackage(original, SQL);
+  const round = parsePackage(output, SQL, "round");
+  const content = (data: typeof original) => allCards(data).map(
+    ({ stableId, deckPath, front, back, extra, ankiSchedule }) =>
+      ({ stableId, deckPath, front, back, extra, ankiSchedule }),
+  );
+  expect(content(round)).toEqual(content(original));
+  expect(round.revlog).toEqual(original.revlog);
+});
+
+it("exports locally answered cards as real revlog and FSRS rows", () => {
+  const data = parsePackage(fixture(), SQL, "source");
+  const sample = data.revlog[0];
+  data.revlog = [{ ...sample, source: undefined, rating: "again", durationMs: 2345 }];
+  const output = exportPackage(data, SQL);
+  const round = parsePackage(output, SQL, "round");
+  const first = allCards(round)[0].ankiSchedule!;
+  expect(first).toMatchObject({ type: 1, queue: 1, reps: 1, left: 2, due: 1700000060 });
+  expect(JSON.parse(first.data)).toEqual({ s: expect.any(Number), d: expect.any(Number) });
+  expect(round.revlog[0]).toMatchObject({
+    rating: "again", durationMs: 2345, at: sample.at, anki: { ivl: -60, type: 0 },
+  });
+});
+
+it.each([-2, -3])('round-trips suspend and flags and imports Anki bury queue %s', queue => {
+  const files = unzipSync(fixture());
+  const db = new SQL.Database(files['collection.anki2']);
+  db.run(`
+    ALTER TABLE cards ADD type integer DEFAULT 0;
+    ALTER TABLE cards ADD queue integer DEFAULT 0;
+    ALTER TABLE cards ADD flags integer DEFAULT 0;
+    UPDATE cards SET type=2, queue=-1, flags=15, due=20 WHERE id=1;
+    UPDATE cards SET queue=${queue}, flags=4 WHERE id=2;
+  `);
+  const original = parsePackage(zipSync({ ...files, 'collection.anki2': db.export() }), SQL, 'source');
+  db.close();
+  const [suspended, buried] = allCards(original);
+  expect(suspended).toMatchObject({ suspended: true, flag: 7 });
+  expect(buried).toMatchObject({ suspended: false, flag: 4, buriedUntil: expect.any(String) });
+  const round = allCards(parsePackage(exportPackage(original, SQL), SQL, 'round'));
+  expect(round[0]).toMatchObject({ suspended: true, flag: 7, ankiSchedule: { due: suspended.ankiSchedule!.due, queue: -1 } });
+  expect(round[1]).toMatchObject({ flag: 4, buriedUntil: buried.buriedUntil, ankiSchedule: { queue: -3 } });
+  suspended.suspended = false;
+  expect(allCards(parsePackage(exportPackage(original, SQL), SQL, 'unsuspended'))[0].ankiSchedule?.queue).toBe(2);
 });
