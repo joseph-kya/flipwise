@@ -1,6 +1,8 @@
 import { createEmptyCard, fsrs, Rating as Grade, State, type Card } from 'ts-fsrs';
 import type { ReviewEvent, Rating } from './reviewLog';
 import { STUDY_DAY_START_HOUR } from './calendar/dailyStats';
+import { balanceCard, isBalanceActive, reviewDueCounts, type BalanceOptions } from './loadBalance';
+export { isBalanceActive, reviewDueCounts, type BalanceOptions } from './loadBalance';
 export const STUDY_CONFIG = { globalNew: 40, defaultNew: 20, rolloverHour: STUDY_DAY_START_HOUR, courseNew: { 'analysis-1': 6, 'robotics': 11, 'physics-1': 18, 'programming-1': 5 } };
 export const grades = { again: Grade.Again, hard: Grade.Hard, good: Grade.Good, easy: Grade.Easy };
 const engineCache = new Map<string, ReturnType<typeof fsrs>>();
@@ -13,18 +15,56 @@ export function engine(retention = .9, fuzz = true) {
   }
   return cached;
 }
-export function schedule(card: Card | undefined, rating: Rating, at: Date, retention = .9, fuzz = true): Card {
+export interface ScheduleOptions {
+  /** Load balancing and Easy Days configuration for live scheduling/preview. */
+  balance?: BalanceOptions;
+  /** Current Review-state due counts per study day (excluding the card being scheduled). */
+  dueCounts?: ReadonlyMap<string, number>;
+  /** Exact interval (in days) recorded on a balanced review event, replayed verbatim. */
+  scheduledDays?: number;
+}
+export function schedule(
+  card: Card | undefined,
+  rating: Rating,
+  at: Date,
+  retention = .9,
+  fuzz = true,
+  opts?: ScheduleOptions,
+): Card {
   const lastMs = card?.last_review instanceof Date ? +card.last_review : NaN;
   const atMs = at instanceof Date ? +at : NaN;
   const validAt = Number.isFinite(atMs) ? at : Number.isFinite(lastMs) ? new Date(lastMs) : new Date(0);
   const safeAt = Number.isFinite(lastMs) && +validAt < lastMs ? new Date(lastMs) : validAt;
   const safeRetention = Number.isFinite(retention) && retention > 0 && retention < 1 ? retention : .9;
   const grade = grades[rating] ?? Grade.Good;
+  const baseCard = card ?? createEmptyCard(safeAt);
   try {
-    return engine(safeRetention, fuzz).next(card ?? createEmptyCard(safeAt), safeAt, grade).card;
+    if (opts?.scheduledDays !== undefined && Number.isInteger(opts.scheduledDays) && opts.scheduledDays >= 1) {
+      const eng = engine(safeRetention, false);
+      const next = eng.next(baseCard, safeAt, grade).card;
+      if (next.state !== State.Review) return next;
+      const days = Math.min(opts.scheduledDays, eng.parameters.maximum_interval);
+      return { ...next, scheduled_days: days, due: new Date(+safeAt + days * 86_400_000) };
+    }
+    if (fuzz && isBalanceActive(opts?.balance)) {
+      return balanceCard(engine(safeRetention, false), baseCard, grade, safeAt, safeRetention, opts!.balance!, opts?.dueCounts);
+    }
+    return engine(safeRetention, fuzz).next(baseCard, safeAt, grade).card;
   } catch {
-    return card ?? createEmptyCard(safeAt);
+    return baseCard;
   }
+}
+
+/** Replay a single stored ReviewEvent at parsed timestamp `at`, honouring its recorded retention, fuzz and scheduledDays. */
+export function scheduleEvent(prev: Card | undefined, e: ReviewEvent, at: Date): Card {
+  return schedule(
+    prev,
+    e.rating,
+    at,
+    e.retention ?? .9,
+    e.fuzz ?? true,
+    e.scheduledDays !== undefined ? { scheduledDays: e.scheduledDays } : undefined,
+  );
 }
 
 interface ReplayKey {
@@ -34,6 +74,7 @@ interface ReplayKey {
   at: string;
   retention: number | undefined;
   fuzz: boolean | undefined;
+  scheduledDays: number | undefined;
 }
 
 interface ReplaySlot {
@@ -46,7 +87,7 @@ const MAX_CACHE_SLOTS = 2;
 const replaySlots: ReplaySlot[] = [];
 
 function toReplayKey(e: ReviewEvent): ReplayKey {
-  return { id: e.id, cardId: e.cardId, rating: e.rating, at: e.at, retention: e.retention, fuzz: e.fuzz };
+  return { id: e.id, cardId: e.cardId, rating: e.rating, at: e.at, retention: e.retention, fuzz: e.fuzz, scheduledDays: e.scheduledDays };
 }
 
 function replayPrefixMatches(events: readonly ReviewEvent[], keys: readonly ReplayKey[]): boolean {
@@ -61,7 +102,8 @@ function replayPrefixMatches(events: readonly ReviewEvent[], keys: readonly Repl
       e.rating !== k.rating ||
       e.at !== k.at ||
       e.retention !== k.retention ||
-      e.fuzz !== k.fuzz
+      e.fuzz !== k.fuzz ||
+      e.scheduledDays !== k.scheduledDays
     ) {
       return false;
     }
@@ -135,7 +177,7 @@ export function replay(events: readonly ReviewEvent[]): Map<string, Card> {
       const keys = slot.keys.slice();
       for (let i = 0; i < tailCount; i++) {
         const e = events[bestLen + i];
-        states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(tailMs[i]), e.retention ?? .9, e.fuzz ?? true));
+        states.set(e.cardId, scheduleEvent(states.get(e.cardId), e, new Date(tailMs[i])));
         keys.push(toReplayKey(e));
       }
       replaySlots[bestIdx] = { keys, lastMs: prevMs, states };
@@ -149,7 +191,7 @@ export function replay(events: readonly ReviewEvent[]): Map<string, Card> {
     const keys: ReplayKey[] = new Array(n);
     for (let i = 0; i < n; i++) {
       const e = events[i];
-      states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(timestamps[i]), e.retention ?? .9, e.fuzz ?? true));
+      states.set(e.cardId, scheduleEvent(states.get(e.cardId), e, new Date(timestamps[i])));
       keys[i] = toReplayKey(e);
     }
     if (replaySlots.length >= MAX_CACHE_SLOTS) replaySlots.shift();
@@ -158,7 +200,7 @@ export function replay(events: readonly ReviewEvent[]): Map<string, Card> {
   }
   const states = new Map<string, Card>();
   for (const e of chronologicalEvents(events)) {
-    states.set(e.cardId, schedule(states.get(e.cardId), e.rating, new Date(e.at), e.retention ?? .9, e.fuzz ?? true));
+    states.set(e.cardId, scheduleEvent(states.get(e.cardId), e, new Date(e.at)));
   }
   return states;
 }
@@ -241,6 +283,7 @@ function toUsageKey(e: ReviewEvent): UsageKey {
     at: e.at,
     retention: e.retention,
     fuzz: e.fuzz,
+    scheduledDays: e.scheduledDays,
   };
 }
 
@@ -258,7 +301,8 @@ function usagePrefixMatches(events: readonly ReviewEvent[], keys: readonly Usage
       e.rating !== k.rating ||
       e.at !== k.at ||
       e.retention !== k.retention ||
-      e.fuzz !== k.fuzz
+      e.fuzz !== k.fuzz ||
+      e.scheduledDays !== k.scheduledDays
     ) {
       return false;
     }
@@ -323,7 +367,7 @@ function usageToday(events: readonly ReviewEvent[], at: Date, today = studyDay(a
           else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
         }
         seen.add(e.cardId);
-        states.set(e.cardId, schedule(prev, e.rating, atDate, e.retention ?? .9, e.fuzz ?? true));
+        states.set(e.cardId, scheduleEvent(prev, e, atDate));
         keys.push(toUsageKey(e));
       }
       usageSlots[bestIdx] = { today, keys, lastMs: prevMs, states, seen, usage };
@@ -346,7 +390,7 @@ function usageToday(events: readonly ReviewEvent[], at: Date, today = studyDay(a
         else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
       }
       seen.add(e.cardId);
-      states.set(e.cardId, schedule(prev, e.rating, atDate, e.retention ?? .9, e.fuzz ?? true));
+      states.set(e.cardId, scheduleEvent(prev, e, atDate));
       keys[i] = toUsageKey(e);
     }
     if (usageSlots.length >= MAX_CACHE_SLOTS) usageSlots.shift();
@@ -365,7 +409,7 @@ function usageToday(events: readonly ReviewEvent[], at: Date, today = studyDay(a
       else if (prev?.state === State.Review) { usage.reviewTotal++; bump(usage.reviewBy, e.subjectId); bump(usage.reviewBy, `${e.subjectId}/${e.lessonId}`); }
     }
     seen.add(e.cardId);
-    states.set(e.cardId, schedule(prev, e.rating, atDate, e.retention ?? .9, e.fuzz ?? true));
+    states.set(e.cardId, scheduleEvent(prev, e, atDate));
   }
   return { states, usage };
 }
@@ -446,9 +490,40 @@ export function schedulingState(card: Card | undefined, queuePosition: number): 
   return {kind:'review',dueDay:studyDay(card.due),stability:card.stability,difficulty:card.difficulty,reps:card.reps,lapses:card.lapses,lastReviewAtMs:+card.last_review!,memory:card};
 }
 /** Queue cards carry stable ownership; never recover it through object identity. */
-export function ratingEvent(card: QueueCard, rating: Rating, events: readonly ReviewEvent[], at: Date, durationMs: number, retention: number, id: string, precomputedStates?: ReadonlyMap<string, Card>): ReviewEvent {
-  const isNew = precomputedStates ? !precomputedStates.has(card.cardId) : !events.some(e => e.cardId === card.cardId);
-  return { id, cardId: card.cardId, subjectId: card.subjectId, lessonId: card.lessonId, rating, at: at.toISOString(), durationMs, retention, fuzz: true, isNew };
+export function ratingEvent(
+  card: QueueCard,
+  rating: Rating,
+  events: readonly ReviewEvent[],
+  at: Date,
+  durationMs: number,
+  retention: number,
+  id: string,
+  precomputedStates?: ReadonlyMap<string, Card>,
+  balance?: BalanceOptions,
+  precomputedDueCounts?: ReadonlyMap<string, number>,
+): ReviewEvent {
+  const active = isBalanceActive(balance);
+  const states = precomputedStates ?? (active ? replay(events) : undefined);
+  const isNew = states ? !states.has(card.cardId) : !events.some(e => e.cardId === card.cardId);
+  let scheduledDays: number | undefined;
+  if (active && states) {
+    const dueCounts = precomputedDueCounts ?? (balance!.loadBalance ? reviewDueCounts(states, card.cardId) : undefined);
+    const next = schedule(states.get(card.cardId), rating, at, retention, true, { balance, dueCounts });
+    if (next.state === State.Review) scheduledDays = next.scheduled_days;
+  }
+  return {
+    id,
+    cardId: card.cardId,
+    subjectId: card.subjectId,
+    lessonId: card.lessonId,
+    rating,
+    at: at.toISOString(),
+    durationMs,
+    retention,
+    fuzz: true,
+    isNew,
+    ...(scheduledDays !== undefined ? { scheduledDays } : {}),
+  };
 }
 export function queueCounts(cards: readonly QueueCard[], events: readonly ReviewEvent[], precomputedStates?: ReadonlyMap<string, Card>) {
   const states = precomputedStates ?? replay(events);

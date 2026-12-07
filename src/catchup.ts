@@ -9,7 +9,7 @@
  */
 import type { Card } from 'ts-fsrs';
 import type { Rating, ReviewEvent } from './reviewLog';
-import { isDueState, ratingEvent, replay, studyDay, type QueueCard } from './scheduler';
+import { isDueState, ratingEvent, replay, studyDay, type BalanceOptions, type QueueCard } from './scheduler';
 
 export type CatchupKind = 'due' | 'practice';
 export interface CatchupItem<T extends QueueCard> { card: T; kind: CatchupKind }
@@ -42,8 +42,9 @@ export function dueCount(cards: readonly QueueCard[], events: readonly ReviewEve
  */
 export function catchupAnswer(
   card: QueueCard, knew: boolean, events: readonly ReviewEvent[], at: Date,
-  durationMs: number, retention: number, id: string,
+  durationMs: number, retention: number, id: string, balance?: BalanceOptions,
 ): ReviewEvent | null {
-  if (!isDueState(replay(events).get(card.cardId), at)) return null;
-  return ratingEvent(card, CATCHUP_RATING[knew ? 'knew' : 'missed'], events, at, durationMs, retention, id);
+  const states = replay(events);
+  if (!isDueState(states.get(card.cardId), at)) return null;
+  return ratingEvent(card, CATCHUP_RATING[knew ? 'knew' : 'missed'], events, at, durationMs, retention, id, states, balance);
 }

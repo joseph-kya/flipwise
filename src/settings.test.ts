@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  anyEasyDayConfigured,
+  DEFAULT_EASY_DAYS,
   DEFAULT_SETTINGS,
   GRADIENT_PALETTES,
+  hasEasyDays,
   isGradientPalette,
   SETTINGS_STORAGE_KEY,
   applyAppearance,
@@ -10,6 +13,7 @@ import {
   loadSettings,
   resolveGradientMotion,
   resolveMotion,
+  sanitizeEasyDays,
   sanitizeSettings,
   saveSettings,
   type AppearanceSettings,
@@ -35,6 +39,8 @@ describe('settings', () => {
     const storage = createMemoryStorage();
     const custom: AppearanceSettings = {
       retention: .9,
+      loadBalance: true,
+      easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' },
       newPerDay: 25,
       reviewsPerDay: 180,
       pace: 'medium',
@@ -88,6 +94,8 @@ describe('settings', () => {
     );
     expect(loadSettings(storage)).toEqual({
       retention: .9,
+      loadBalance: false,
+      easyDays: DEFAULT_EASY_DAYS,
       newPerDay: 40,
       reviewsPerDay: null,
       pace: 'custom',
@@ -216,5 +224,33 @@ describe('settings', () => {
     applyAppearance(loaded, false, { dataset: {} } as unknown as HTMLElement);
     saveSettings(loaded, storage);
     expect(storage.getItem(SETTINGS_STORAGE_KEY)).toBe(raw);
+  });
+
+  it('defaults loadBalance and easyDays to off, migrates legacy stored settings, and sanitizes corrupt values', () => {
+    expect(DEFAULT_SETTINGS.loadBalance).toBe(false);
+    expect(DEFAULT_SETTINGS.easyDays).toEqual(DEFAULT_EASY_DAYS);
+    expect(hasEasyDays(DEFAULT_SETTINGS.easyDays)).toBe(false);
+    expect(anyEasyDayConfigured(DEFAULT_SETTINGS.easyDays)).toBe(false);
+
+    // Pre-feature settings JSON missing loadBalance & easyDays migrates cleanly to defaults.
+    const storage = createMemoryStorage();
+    const { loadBalance: _lb, easyDays: _ed, ...legacy } = DEFAULT_SETTINGS;
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...legacy, retention: 0.95 }));
+    const migrated = loadSettings(storage);
+    expect(migrated.retention).toBe(0.95);
+    expect(migrated.loadBalance).toBe(false);
+    expect(migrated.easyDays).toEqual(DEFAULT_EASY_DAYS);
+
+    // Corrupt values fall back per-field while valid weekday entries survive.
+    expect(sanitizeSettings({
+      loadBalance: 'yes',
+      easyDays: { mon: 'bogus', sat: 'reduced', sun: 'minimum', extra: 'minimum' },
+    })).toMatchObject({
+      loadBalance: false,
+      easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' },
+    });
+    expect(sanitizeEasyDays(null)).toEqual(DEFAULT_EASY_DAYS);
+    expect(hasEasyDays({ ...DEFAULT_EASY_DAYS, sun: 'minimum' })).toBe(true);
+    expect(anyEasyDayConfigured({ ...DEFAULT_EASY_DAYS, sun: 'minimum' })).toBe(true);
   });
 });

@@ -4,6 +4,8 @@ export interface ReviewEvent {
   source?: 'anki';
   retention?: number;
   fuzz?: boolean;
+  /** Interval (in days) chosen by load balancing or Easy Days when this review graduated/rescheduled into Review. */
+  scheduledDays?: number;
   demo?: boolean;
   id: string;          // unique
   cardId: string;

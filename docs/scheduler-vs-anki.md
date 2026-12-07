@@ -4,7 +4,7 @@
 
 At 6906627, ratings were saved to localStorage and empty storage automatically generated demo history. There was no scheduler, queue, interval preview or daily quota enforcement. Today displayed a literal 24 due cards. Mastery used latest ratings; session statistics and calendar aggregated review events. Those existing aggregations now consume the real persisted log; mastery remains a rating-based indicator, not an FSRS retrievability estimate.
 
-Phase 1 uses the legacy FSRS-6 API in pinned ts-fsrs 6.0.1 (the package also has a newer FSRS-7 API, which we do not use). Scheduling is recomputed from ordered events; retention and fuzz are recorded per event so settings changes do not rewrite history. Legacy rows default to 0.90/fuzz enabled. New installs seed no history. Previously generated demo rows are retained rather than silently deleting potentially mixed real history.
+Phase 1 uses the legacy FSRS-6 API in pinned ts-fsrs 6.0.1 (the package also has a newer FSRS-7 API, which we do not use). Scheduling is recomputed from ordered events; retention, fuzz, and any load-balanced/Easy-Days interval (`scheduledDays`) are recorded per event so settings changes do not rewrite history and answer button previews always equal the saved interval. Legacy rows default to 0.90/fuzz enabled with no `scheduledDays` override. New installs seed no history. Previously generated demo rows are retained rather than silently deleting potentially mixed real history.
 
 | Feature | Parity | Implementation / limitation |
 | --- | --- | --- |
@@ -12,10 +12,10 @@ Phase 1 uses the legacy FSRS-6 API in pinned ts-fsrs 6.0.1 (the package also has
 | Desired retention | Same | 0.90 default; Study settings offer 85/90/95%. |
 | Learning/relearning steps | Same | 1m, 10m / 10m via ts-fsrs; model handles graduation and Easy. |
 | Fuzz | Same | Enabled; replay deterministic through ts-fsrs; tests disable fuzz for reference comparisons. |
-| Load balancing (Anki 24.11+) | Gap | No workload-aware selection within fuzz windows. |
-| Bury siblings | Gap | No automatic sibling burying; current content has one card per note. |
+| Load balancing (Anki 23.10+/24.11+) | Same | Opt-in in Settings → Study (off by default); picks the least-loaded day inside `ts-fsrs`'s `getFuzzRange` while preserving `Hard < Good < Easy` monotonicity and `preview == saved`. |
+| Bury siblings | Same | Derived from today's log by note `guid`; new and review siblings wait until the 04:00 rollover; undo unburies. |
 | Leech threshold/action | Partial | Derived `leech` tag at 8 lapses, shown during study; no auto-suspend or editable note-tag database. |
-| Easy days | Gap | No weekday workload preferences. |
+| Easy days (Anki 24.11+) | Same | Opt-in per weekday (Mon–Sun: Normal 100%, Reduced 50%, Minimum 0%) in Settings → Study (all Normal by default). Operates strictly inside the fuzz window, works both standalone (weighted fuzz) and with load balancing, and applies only to future reviews. |
 | Parameter optimization | Gap | Uses defaults; no in-browser optimizer. |
 | Day rollover | Same | Local 04:00 for quotas, review eligibility, calendar and streaks; fixed in Phase 1. |
 | New-card quotas/order | Same | Course caps plus global 40; due learning/relearning first, due reviews next, new by position; stable ID ties. |

@@ -704,6 +704,10 @@ export function App() {
     () => queueLimits(subjects, settings, unseenBySubject, previewAt),
     [subjects, settings, unseenBySubject, previewAt],
   );
+  const scheduleBalance = useMemo(
+    () => ({ loadBalance: settings.loadBalance, easyDays: settings.easyDays }),
+    [settings.loadBalance, settings.easyDays],
+  );
   const secPerAnswer = useMemo(
     () => (studySheet ? secondsPerAnswer(log) : 8),
     [studySheet, log],
@@ -1293,7 +1297,7 @@ export function App() {
               practiceLecture?.id ?? (parts[3] ? safeDecodeParam(parts[3]) : undefined);
             return (
               <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
-                <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+                <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} scheduleBalance={scheduleBalance} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
               </Suspense>
             );
           })()
@@ -1324,6 +1328,7 @@ export function App() {
               previewAt={previewAt}
               now={now}
               retention={settings.retention}
+              scheduleBalance={scheduleBalance}
               media={media}
               effectiveMotion={effectiveMotion}
               gameReward={gameReward}
@@ -1412,6 +1417,7 @@ export function App() {
               catalog={catalog}
               log={studyLog}
               retention={settings.retention}
+              scheduleBalance={scheduleBalance}
               media={media}
               motion={effectiveMotion}
               gameReward={gameReward}

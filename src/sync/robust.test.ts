@@ -7,9 +7,10 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import type { ImportedCard, ImportedData } from '../anki/types';
-import { DEFAULT_SETTINGS, type AppearanceSettings } from '../settings';
+import { DEFAULT_EASY_DAYS, DEFAULT_SETTINGS, type AppearanceSettings } from '../settings';
+import { replay } from '../scheduler';
 import { MemoryCloud } from './memoryCloud';
-import { decompose, hashValue, planPush, SETTINGS_KEY } from './merge';
+import { BASELINE_U, decompose, emptyMeta, hashValue, planPush, SETTINGS_KEY, stampSettings } from './merge';
 import { requestPersistentStorage } from './persist';
 import { prng } from './prng';
 import { card, cardIds, deck, frontOf, makeDevice, review } from './testkit';
@@ -166,6 +167,66 @@ describe('audit regressions', () => {
     expect(asked).toBe(2);
     await requestPersistentStorage({ persisted: async () => true, persist: async () => { asked++; return true; } }, 9e12, store);
     expect(asked).toBe(2);
+  });
+
+  it('Load balance & Easy days merge per field, survive older clients, never overwrite on upgrade, and sync scheduledDays', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('lb-mac', 10_000), phone = await makeDevice('lb-phone', 10_000);
+    const m = await mac.signIn(A, cloud.as(A)), p = await phone.signIn(A, cloud.as(A));
+    await settle(m.engine, p.engine);
+
+    // Concurrent edits: Mac enables loadBalance, Phone sets Sunday Minimum & Saturday Reduced.
+    mac.clock.now = 20_000;
+    phone.clock.now = 21_000;
+    await mac.setSettings({ loadBalance: true });
+    await phone.setSettings({ easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' } });
+    await settle(m.engine, p.engine);
+
+    const expectedEasyDays = { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' };
+    for (const dev of [mac, phone]) {
+      expect(dev.settings.loadBalance).toBe(true);
+      expect(dev.settings.easyDays).toEqual(expectedEasyDays);
+    }
+
+    // An older client (lacking loadBalance & easyDays) writes a newer settings doc: new fields must NOT be dropped!
+    const { loadBalance: _lb, easyDays: _ed, ...oldShape } = DEFAULT_SETTINGS;
+    const oldDoc = { ...oldShape, accent: 'orange' };
+    await cloud.as(A).commit(A, [{
+      collection: 'records',
+      id: SETTINGS_KEY,
+      merge: false,
+      data: { c: 'settings', id: 'appearance', u: 50_000, dev: 'old-client', h: hashValue(oldDoc), d: oldDoc },
+    }]);
+    await settle(m.engine, p.engine);
+    for (const dev of [mac, phone]) {
+      expect(dev.settings.accent).toBe('orange');
+      expect(dev.settings.loadBalance).toBe(true);
+      expect(dev.settings.easyDays).toEqual(expectedEasyDays);
+    }
+    // Cloud doc was repaired with loadBalance + easyDays intact.
+    const repaired = cloud.list(A, 'records').find((x) => x.id === SETTINGS_KEY)!;
+    expect(repaired.data.d).toMatchObject({ loadBalance: true, easyDays: expectedEasyDays, accent: 'orange' });
+
+    // Upgrade migration: a pre-feature meta (with `f` lacking loadBalance & easyDays) baselines untouched
+    // defaults at BASELINE_U instead of marking dirty or overwriting cloud edits.
+    const oldMeta = emptyMeta('upgraded-dev', true);
+    const oldF = Object.fromEntries(
+      Object.entries(oldShape).map(([k, v]) => [k, { u: 10_000, dev: 'upgraded-dev', h: hashValue(v) }]),
+    );
+    oldMeta.records[SETTINGS_KEY] = { u: 10_000, dev: 'upgraded-dev', h: hashValue(oldShape), f: oldF };
+    const migrated = stampSettings(oldMeta, { ...DEFAULT_SETTINGS }, 99_000);
+    expect(migrated.records[SETTINGS_KEY].dirty).toBeUndefined();
+    expect(migrated.records[SETTINGS_KEY].u).toBe(10_000);
+    expect(migrated.records[SETTINGS_KEY].f?.loadBalance.u).toBe(BASELINE_U);
+    expect(migrated.records[SETTINGS_KEY].f?.easyDays.u).toBe(BASELINE_U);
+
+    // Balanced review with scheduledDays syncs losslessly and replays identically on both devices.
+    await mac.storage.append(review('bal-1', 1, '2026-11-20T12:00:00.000Z', 'easy', { scheduledDays: 11 }));
+    await settle(m.engine, p.engine);
+    const macState = await mac.state(), phoneState = await phone.state();
+    expect(phoneState.events.find((e) => e.id === 'bal-1')?.scheduledDays).toBe(11);
+    expect(replay(macState.events).get('anki:g1:0')?.scheduled_days).toBe(11);
+    expect(replay(phoneState.events).get('anki:g1:0')).toEqual(replay(macState.events).get('anki:g1:0'));
   });
 });
 

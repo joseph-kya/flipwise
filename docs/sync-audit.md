@@ -45,8 +45,8 @@ mutation-checked (turning it off makes at least one test fail).
 
 ## Compatibility and migrations
 
-- **Cloud doc shape.** The settings record gains an optional `f: { [field]: { u, dev } }`. `d`, `u`, `dev` and `h` keep their meaning, and `u` still moves past every field, so old clients read and order new docs correctly. New clients read old docs without `f` (every field counts at the doc's `u`). No other doc changes, so no Firestore rule change is needed.
-- **Local meta.** The settings record meta gains `f`. On open, a pre-existing meta whose settings hash still matches gets `f` filled in at its current version (no restamp, no upload). Otherwise the first change stamps all fields, as before.
+- **Cloud doc shape.** The settings record gains an optional `f: { [field]: { u, dev } }`. `d`, `u`, `dev` and `h` keep their meaning, and `u` still moves past every field, so old clients read and order new docs correctly. New clients read old docs without `f` (every field counts at the doc's `u`). Encoded review entries carry an optional integer `sd` (`scheduledDays`, only set when load balancing or Easy Days picked a review interval); older clients ignore unknown JSON keys. No Firestore rule change is needed.
+- **Local meta.** The settings record meta gains `f`. On open, a pre-existing meta whose settings hash still matches gets `f` filled in at its current version (no restamp, no upload). When a newer app version adds settings fields (such as `loadBalance` and `easyDays`), untouched default values absent from `f` are baselined at `BASELINE_U` (`0`) without marking the record dirty, so an upgraded device never overwrites edits synced from another device. Otherwise the first change stamps all fields, as before.
 - **Behaviour change.** On a device that has never signed in, imports and deletions no longer beat the account's history on first sign-in. Local-only cards still upload.
 - **API.** `LogStorage.importDecks` takes an optional `base`. New: `appendMany` and `subscribeExternal`.
 

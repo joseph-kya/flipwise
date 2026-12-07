@@ -1290,6 +1290,7 @@ textarea:focus-visible,
   .row-stacked { flex-direction: row; align-items: center; justify-content: space-between; min-height: 56px; }
   .row-stacked .row-trailing { width: auto; justify-content: flex-end; }
   .segmented { max-width: 340px; }
+  .easy-day-row .segmented { width: 248px; }
 }
 
 @media (min-width: 768px) {

@@ -20,8 +20,81 @@ export type GradientIntensity = 'subtle' | 'bold';
 
 export type PacePreset = 'slow' | 'medium' | 'aggressive' | 'exam' | 'custom';
 
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+export type EasyDayLevel = 'normal' | 'reduced' | 'minimum';
+export type EasyDays = Record<Weekday, EasyDayLevel>;
+
+export const WEEKDAYS: ReadonlyArray<{ id: Weekday; short: string; label: string }> = [
+  { id: 'mon', short: 'Mon', label: 'Monday' },
+  { id: 'tue', short: 'Tue', label: 'Tuesday' },
+  { id: 'wed', short: 'Wed', label: 'Wednesday' },
+  { id: 'thu', short: 'Thu', label: 'Thursday' },
+  { id: 'fri', short: 'Fri', label: 'Friday' },
+  { id: 'sat', short: 'Sat', label: 'Saturday' },
+  { id: 'sun', short: 'Sun', label: 'Sunday' },
+];
+
+/** Anki 24.11 Easy Days target load multipliers per level. */
+export const EASY_DAY_WEIGHT: Record<EasyDayLevel, number> = {
+  normal: 1,
+  reduced: 0.5,
+  minimum: 0,
+};
+
+export const DEFAULT_EASY_DAYS: EasyDays = {
+  mon: 'normal',
+  tue: 'normal',
+  wed: 'normal',
+  thu: 'normal',
+  fri: 'normal',
+  sat: 'normal',
+  sun: 'normal',
+};
+
+const VALID_EASY_DAY_LEVELS = new Set<string>(['normal', 'reduced', 'minimum']);
+
+export function sanitizeEasyDays(input: unknown): EasyDays {
+  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const pick = (day: Weekday): EasyDayLevel =>
+    typeof raw[day] === 'string' && VALID_EASY_DAY_LEVELS.has(raw[day])
+      ? (raw[day] as EasyDayLevel)
+      : 'normal';
+  return {
+    mon: pick('mon'),
+    tue: pick('tue'),
+    wed: pick('wed'),
+    thu: pick('thu'),
+    fri: pick('fri'),
+    sat: pick('sat'),
+    sun: pick('sun'),
+  };
+}
+
+/** True when Easy Days expresses a relative preference between weekdays (not all 7 identical). */
+export function hasEasyDays(easyDays: EasyDays | undefined): boolean {
+  if (!easyDays) return false;
+  const first = easyDays.mon;
+  for (const { id } of WEEKDAYS) {
+    if (easyDays[id] !== first) return true;
+  }
+  return false;
+}
+
+/** True when at least one weekday is set to Reduced or Minimum (even if all 7 match). */
+export function anyEasyDayConfigured(easyDays: EasyDays | undefined): boolean {
+  if (!easyDays) return false;
+  for (const { id } of WEEKDAYS) {
+    if (easyDays[id] !== 'normal') return true;
+  }
+  return false;
+}
+
 export interface AppearanceSettings {
   retention: number;
+  /** Spread future review due dates evenly within each card's fuzz window (Anki 23.10+/24.11). */
+  loadBalance: boolean;
+  /** Per-weekday target review load (Normal / Reduced / Minimum, Anki 24.11 Easy Days). */
+  easyDays: EasyDays;
   /** New cards per day across all courses (was STUDY_CONFIG.globalNew). */
   newPerDay: number;
   /** Reviews per day across all courses; null = no limit. */
@@ -54,6 +127,8 @@ export const SETTINGS_STORAGE_KEY = 'flipwise.appearance.v1';
 
 export const DEFAULT_SETTINGS: AppearanceSettings = {
   retention: .9,
+  loadBalance: false,
+  easyDays: DEFAULT_EASY_DAYS,
   newPerDay: 40,
   reviewsPerDay: null,
   pace: 'custom',
@@ -117,10 +192,12 @@ function getStorage(storage?: Pick<Storage, 'getItem' | 'setItem'> | null) {
 }
 
 export function sanitizeSettings(input: unknown): AppearanceSettings {
-  if (!input || typeof input !== 'object') return { ...DEFAULT_SETTINGS };
+  if (!input || typeof input !== 'object') return { ...DEFAULT_SETTINGS, easyDays: { ...DEFAULT_EASY_DAYS } };
   const raw = input as Record<string, unknown>;
   return {
     retention: typeof raw.retention === 'number' && raw.retention >= .7 && raw.retention <= .99 ? raw.retention : .9,
+    loadBalance: typeof raw.loadBalance === 'boolean' ? raw.loadBalance : DEFAULT_SETTINGS.loadBalance,
+    easyDays: sanitizeEasyDays(raw.easyDays),
     newPerDay: typeof raw.newPerDay === 'number' && Number.isFinite(raw.newPerDay) && raw.newPerDay >= 0 && raw.newPerDay <= 500 ? Math.round(raw.newPerDay) : DEFAULT_SETTINGS.newPerDay,
     reviewsPerDay: typeof raw.reviewsPerDay === 'number' && Number.isFinite(raw.reviewsPerDay) && raw.reviewsPerDay >= 1 && raw.reviewsPerDay <= 5000 ? Math.round(raw.reviewsPerDay) : null,
     pace: typeof raw.pace === 'string' && ['slow', 'medium', 'aggressive', 'exam', 'custom'].includes(raw.pace) ? (raw.pace as PacePreset) : DEFAULT_SETTINGS.pace,
@@ -153,13 +230,13 @@ export function sanitizeSettings(input: unknown): AppearanceSettings {
 
 export function loadSettings(storage?: Pick<Storage, 'getItem' | 'setItem'> | null): AppearanceSettings {
   const store = getStorage(storage);
-  if (!store) return { ...DEFAULT_SETTINGS };
+  if (!store) return { ...DEFAULT_SETTINGS, easyDays: { ...DEFAULT_EASY_DAYS } };
   try {
     const raw = store.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS, easyDays: { ...DEFAULT_EASY_DAYS } };
     return sanitizeSettings(JSON.parse(raw));
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, easyDays: { ...DEFAULT_EASY_DAYS } };
   }
 }
 
