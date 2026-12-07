@@ -226,6 +226,7 @@ export async function handleListSubjects(
     subjectId: s.id,
     name: s.name,
     ...(s.collectionLabel ? { collectionLabel: s.collectionLabel } : {}),
+    ...(s.requireLectureRead ? { requireLectureRead: true } : {}),
     cardCount: s.total,
     deckCount: s.decks.length,
     ...(parsed.data.includeDecks
@@ -235,6 +236,7 @@ export async function handleListSubjects(
             lessonId: d.id,
             title: d.title,
             cardCount: d.cards.length,
+            ...(s.requireLectureRead ? { read: Boolean(d.read) } : d.read ? { read: true } : {}),
           })),
         }
       : {}),

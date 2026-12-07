@@ -146,9 +146,20 @@ export const DEMO_STUDY_STORAGE_KEY = 'flipwise.demoStudy.v1';
 export interface DemoStudyStore {
   courses: Record<string, StudyLimits>;
   lectures: Record<string, StudyLimits>;
+  requireLectureRead?: Record<string, boolean>;
+  readLectures?: Record<string, boolean>;
 }
 
 const EMPTY_DEMO_STUDY: DemoStudyStore = { courses: {}, lectures: {} };
+
+function sanitizeBoolMap(raw: unknown): Record<string, boolean> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === true) out[k] = true;
+  }
+  return out;
+}
 
 function sanitizeLimits(raw: unknown): StudyLimits | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -183,7 +194,14 @@ export function loadDemoStudy(storage?: Pick<Storage, 'getItem'> | null): DemoSt
         if (clean) lectures[k] = clean;
       }
     }
-    return { courses, lectures };
+    const requireLectureRead = sanitizeBoolMap(parsed.requireLectureRead);
+    const readLectures = sanitizeBoolMap(parsed.readLectures);
+    return {
+      courses,
+      lectures,
+      ...(Object.keys(requireLectureRead).length > 0 ? { requireLectureRead } : {}),
+      ...(Object.keys(readLectures).length > 0 ? { readLectures } : {}),
+    };
   } catch {
     return { ...EMPTY_DEMO_STUDY, courses: {}, lectures: {} };
   }
@@ -203,11 +221,24 @@ export function saveDemoStudy(value: DemoStudyStore, storage?: Pick<Storage, 'se
 export function applyDemoStudy(subjects: readonly Subject[], store: DemoStudyStore): Subject[] {
   return subjects.map((s) => {
     const courseStudy = store.courses[s.id];
+    const requireLectureRead = store.requireLectureRead?.[s.id] === true;
     const lectures = s.lectures.map((l) => {
-      const lectureStudy = store.lectures[`${s.id}/${l.id}`];
-      return lectureStudy ? { ...l, study: lectureStudy } : l;
+      const key = `${s.id}/${l.id}`;
+      const lectureStudy = store.lectures[key];
+      const read = store.readLectures?.[key] === true;
+      if (!lectureStudy && !read) return l;
+      return {
+        ...l,
+        ...(lectureStudy ? { study: lectureStudy } : {}),
+        ...(read ? { read: true } : {}),
+      };
     });
-    return courseStudy ? { ...s, study: courseStudy, lectures } : { ...s, lectures };
+    return {
+      ...s,
+      ...(courseStudy ? { study: courseStudy } : {}),
+      ...(requireLectureRead ? { requireLectureRead: true } : {}),
+      lectures,
+    };
   });
 }
 
@@ -251,6 +282,14 @@ export function resolveLecture(lecture: Lecture, course: CourseResolved): Lectur
   };
 }
 
+/** True when the subject's read-gate is enabled and this lecture has not been marked as read yet. */
+export function isLectureNewGated(
+  subject: Pick<Subject, 'requireLectureRead'>,
+  lecture: Pick<Lecture, 'read'>,
+): boolean {
+  return Boolean(subject.requireLectureRead && !lecture.read);
+}
+
 /** Limits for the scheduler: course and lecture caps compose with the global ones in queue(). */
 export function queueLimits(subjects: readonly Subject[], global: GlobalStudy, unseenBySubject: ReadonlyMap<string, number>, today: Date): QueueLimits {
   const courses = new Map<string, CourseResolved>();
@@ -258,8 +297,15 @@ export function queueLimits(subjects: readonly Subject[], global: GlobalStudy, u
   for (const s of subjects) {
     const c = resolveCourse(s, global, unseenBySubject.get(s.id) ?? 0, today);
     courses.set(s.id, c);
-    for (const l of s.lectures)
-      if (l.study) lectures.set(`${s.id}/${l.id}`, { newPerDay: l.study.newPerDay ?? null, reviewsPerDay: l.study.reviewsPerDay ?? null });
+    for (const l of s.lectures) {
+      const gated = isLectureNewGated(s, l);
+      if (l.study || gated) {
+        lectures.set(`${s.id}/${l.id}`, {
+          newPerDay: gated ? 0 : (l.study?.newPerDay ?? null),
+          reviewsPerDay: l.study?.reviewsPerDay ?? null,
+        });
+      }
+    }
   }
   return {
     globalNew: global.newPerDay,

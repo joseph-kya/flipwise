@@ -53,6 +53,7 @@ export interface AppLecture {
   cards: AppCard[];
   syncPlaceholder?: boolean;
   study?: AppStudyLimits;
+  read?: boolean;
   [key: string]: unknown;
 }
 
@@ -62,6 +63,7 @@ export interface AppSubject {
   total: number;
   lectures: AppLecture[];
   study?: AppStudyLimits;
+  requireLectureRead?: boolean;
   syncPlaceholder?: boolean;
   collectionLabel?: string;
   dailyNew?: number;

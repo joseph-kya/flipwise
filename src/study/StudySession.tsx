@@ -30,6 +30,7 @@ import {
 } from '../scheduler';
 import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
+import { isLectureNewGated } from '../studyOptions';
 import { MIN_STREAK } from '../calendar/dailyStats';
 import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
@@ -156,6 +157,7 @@ export interface StudySessionProps {
   onRemoveEvents: (ids: string[]) => Promise<ReviewEvent[]>;
   onStorageError: (message: string) => void;
   onOpenStudySheet: (target: { subjectId: string; lectureId?: string }) => void;
+  onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
   onCompleteChange: (complete: boolean) => void;
 }
 
@@ -183,6 +185,7 @@ export function StudySession({
   onRemoveEvents,
   onStorageError,
   onOpenStudySheet,
+  onToggleLectureRead,
   onCompleteChange,
 }: StudySessionProps) {
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
@@ -245,13 +248,35 @@ export function StudySession({
   const catchupHref = globalStudy ? '#/catchup/global/all' : `#/catchup/${subjectId}/${lectureId || 'all'}`;
   const showCatchupOffer = !offerDismissed && (behindRef.current ?? 0) > CATCHUP_BACKLOG;
   // When the queue is empty: the next card in scope, if any. A learning card due later today means
-  // waiting (calm countdown), never "Session complete".
+  // waiting (calm countdown), never "Session complete". Unseen cards held back by the lecture
+  // reading gate wait on the user marking the lecture read, not on the 4 AM rollover.
+  const { nextAvailableScope, gatedNewCount } = useMemo(() => {
+    if (!studying || card) return { nextAvailableScope: scopeCards, gatedNewCount: 0 };
+    const bySubject = new Map(subjects.map((s) => [s.id, s]));
+    let gated = 0;
+    const eligible: StudyCard[] = [];
+    for (const c of scopeCards) {
+      if (!states.has(c.cardId)) {
+        const s = bySubject.get(c.subjectId);
+        const l = s?.lectures.find((x) => x.id === c.lessonId);
+        if (s && l && isLectureNewGated(s, l)) {
+          gated++;
+          continue;
+        }
+      }
+      eligible.push(c);
+    }
+    return { nextAvailableScope: eligible, gatedNewCount: gated };
+  }, [studying, card, scopeCards, subjects, states]);
   const nextAvailable = useMemo(
     () =>
       studying && !card
-        ? nextAvailableAt(scopeCards, studyLog, new Date(now))
+        ? nextAvailableAt(nextAvailableScope, studyLog, new Date(now))
         : null,
-    [studying, card, scopeCards, studyLog, now],
+    [studying, card, nextAvailableScope, studyLog, now],
+  );
+  const singleLectureGated = Boolean(
+    !globalStudy && subject && lecture && isLectureNewGated(subject, lecture) && gatedNewCount > 0,
   );
   const learningPendingToday = nextAvailable !== null && studyDay(nextAvailable) === studyDay(new Date(now));
   const outcome = sessionOutcome(studying, cards.length, session.length, learningPendingToday);
@@ -810,22 +835,37 @@ export function StudySession({
     return (
       <Group divider={false} ariaLabel={waiting ? 'Waiting for the next card' : 'Study queue empty'} className="caught-up">
         <Ambient variant="band" />
-        <h1 className="page-title">{waiting ? `Next card in ${waitMinutes} min` : 'All caught up'}</h1>
+        <h1 className="page-title">
+          {waiting ? `Next card in ${waitMinutes} min` : singleLectureGated ? 'Mark lecture as read' : 'All caught up'}
+        </h1>
         <p className="caught-up-sub">
           {waiting && nextAvailable
             ? `A card you’re learning comes back at ${nextAvailable.toLocaleTimeString([], { timeStyle: 'short' })}. It will appear here.`
-            : nextAvailable
-              ? `Next available ${nextAvailable.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
-              : 'There are no cards waiting in this lesson.'}
+            : singleLectureGated
+              ? 'New cards in this lecture stay paused until you mark it as read.'
+              : nextAvailable
+                ? `Next available ${nextAvailable.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
+                : gatedNewCount > 0
+                  ? 'Unread lectures stay paused until you mark them as read.'
+                  : 'There are no cards waiting in this lesson.'}
         </p>
         <div className="caught-up-actions">
-          {subject && (
+          {singleLectureGated && subject && lecture && onToggleLectureRead ? (
             <Button
               variant="primary"
-              onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
+              onClick={() => onToggleLectureRead(subject.id, lecture.id, true)}
             >
-              Study options
+              Mark as read
             </Button>
+          ) : (
+            subject && (
+              <Button
+                variant="primary"
+                onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
+              >
+                Study options
+              </Button>
+            )
           )}
           <Button variant="secondary" href={exitHref}>
             Back to {exitLabel}

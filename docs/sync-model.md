@@ -18,8 +18,8 @@ what the adversarial review found (see the last section).
 | Local data | Synced as | Merge rule |
 | --- | --- | --- |
 | Review log entries (`ReviewEvent`) | entries inside per-day review bucket docs | union by `id`; undo = permanent tombstone |
-| Imported subjects (`Subject` minus lectures) | `subject` records | LWW per record |
-| Lectures / Anki decks (`Lecture` minus cards) | `deck` records | LWW per record |
+| Imported subjects (`Subject` minus lectures, including `study` and `requireLectureRead`) | `subject` records | LWW per record |
+| Lectures / Anki decks (`Lecture` minus cards, including `study` and `read`) | `deck` records | LWW per record |
 | Cards (`ImportedCard`, which carry their note's fields, tags and guid) | `card` records | LWW per record |
 | Appearance + study settings (`AppearanceSettings`) | one `settings` record | LWW per field (`f`), see docs/sync-audit.md |
 

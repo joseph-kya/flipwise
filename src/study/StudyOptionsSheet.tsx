@@ -48,6 +48,8 @@ export function StudyOptionsSheet({
   today,
   onSaveCourse,
   onSaveLecture,
+  onSaveCourseReadGate,
+  onToggleLectureRead,
 }: {
   open: boolean;
   onClose: () => void;
@@ -62,6 +64,8 @@ export function StudyOptionsSheet({
   today: Date;
   onSaveCourse: (subjectId: string, next: StudyLimits | undefined) => void;
   onSaveLecture: (subjectId: string, lectureId: string, next: StudyLimits | undefined) => void;
+  onSaveCourseReadGate?: (subjectId: string, enabled: boolean) => void;
+  onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
 }) {
   const isLecture = Boolean(lecture);
   const initialStudy = lecture ? lecture.study : subject.study;
@@ -355,6 +359,50 @@ export function StudyOptionsSheet({
                     />
                   </div>
                 )}
+              </div>
+            </Group>
+          )}
+
+          {!isLecture && onSaveCourseReadGate && (
+            <Group ariaLabel="Lecture reading gate">
+              <div className="pace-block">
+                <div className="pace-switch-row">
+                  <div className="pace-head-text">
+                    <span className="row-title">Hold new cards until lecture is read</span>
+                    <div className="row-sub">
+                      New cards only enter your queue once their lecture deck is marked as read.
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(subject.requireLectureRead)}
+                    ariaLabel="Hold new cards until lecture is read"
+                    onChange={(on) => onSaveCourseReadGate(subject.id, on)}
+                  />
+                </div>
+              </div>
+            </Group>
+          )}
+
+          {isLecture && onToggleLectureRead && (
+            <Group ariaLabel="Lecture reading status">
+              <div className="pace-block">
+                <div className="pace-switch-row">
+                  <div className="pace-head-text">
+                    <span className="row-title">Marked as read</span>
+                    <div className="row-sub">
+                      {subject.requireLectureRead
+                        ? lecture!.read
+                          ? 'New cards from this lecture can enter your queue.'
+                          : 'New cards from this lecture stay paused until marked read.'
+                        : `Reading gate is off for ${subject.name}. Enable it in course options to pause unread lectures.`}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(lecture!.read)}
+                    ariaLabel={`Mark ${lecture!.title} as read`}
+                    onChange={(on) => onToggleLectureRead(subject.id, lecture!.id, on)}
+                  />
+                </div>
               </div>
             </Group>
           )}

@@ -136,7 +136,8 @@ Writes are off unless you opt in, per client:
 | `move_cards` | Move cards (and their reverse card) to any deck; ids and review history are kept | write, idempotent |
 | `delete_cards` / `restore_cards` | Soft-delete (sync tombstones) / restore up to 500 cards | **destructive** / write |
 | `import_cards` | Import a `FLIPWISE CARDS v1` block (or a whole AI export `.md`) with the app's own AI-import parser, up to 500 cards; upsert by note id, dedupe, `allow_partial` for cut-off text; **`dry_run` defaults to true**; `idempotency_key` | write, idempotent |
-| `update_study_settings` | `scope: global` → desired retention, new/day, reviews/day (per-field settings merge); `scope: subject\|deck` → new/day, reviews/day, exam date (`null` clears) | write, idempotent |
+| `update_study_settings` | `scope: global` → desired retention, new/day, reviews/day (per-field settings merge); `scope: subject\|deck` → new/day, reviews/day, exam date (`null` clears); `scope: subject` → `requireLectureRead` gate | write, idempotent |
+| `set_lecture_read` | Mark a lecture deck read/unread (`subject`, `deck`, `read`, `dry_run`, `idempotency_key`); matches subject id or name and deck id, lesson id, or title | write, idempotent |
 
 Card text uses the app's card syntax (as in AI import): LaTeX `\( \)` / `\[ \]`, `**bold**`, `` `code` ``, `- ` lists.
 

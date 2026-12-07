@@ -80,16 +80,33 @@ export function mergeImport(
   for (const subject of [...incoming.subjects, ...(previous?.subjects ?? [])]) {
     let target = subjects.find((s) => s.id === subject.id);
     if (!target) {
-      // Study limits are the user's, not the package's: a re-import keeps them.
-      const study = previous?.subjects.find((s) => s.id === subject.id)?.study;
-      target = { ...subject, lectures: [], total: 0, ...(study ? { study } : {}) };
+      // Study limits and lecture read-gate state are the user's, not the package's: a re-import keeps them.
+      const prevSubject = previous?.subjects.find((s) => s.id === subject.id);
+      const study = prevSubject?.study ?? subject.study;
+      const requireLectureRead = prevSubject?.requireLectureRead ?? subject.requireLectureRead;
+      target = {
+        ...subject,
+        lectures: [],
+        total: 0,
+        ...(study ? { study } : {}),
+        ...(requireLectureRead ? { requireLectureRead: true } : {}),
+      };
+      if (!requireLectureRead) delete target.requireLectureRead;
       subjects.push(target);
     }
     for (const lesson of subject.lectures) {
       let dest = target.lectures.find((l) => l.id === lesson.id);
       if (!dest) {
-        const study = previous?.subjects.find((s) => s.id === subject.id)?.lectures.find((l) => l.id === lesson.id)?.study;
-        dest = { ...lesson, cards: [], ...(study ? { study } : {}) };
+        const prevLecture = previous?.subjects.find((s) => s.id === subject.id)?.lectures.find((l) => l.id === lesson.id);
+        const study = prevLecture?.study ?? lesson.study;
+        const read = prevLecture?.read ?? lesson.read;
+        dest = {
+          ...lesson,
+          cards: [],
+          ...(study ? { study } : {}),
+          ...(read ? { read: true } : {}),
+        };
+        if (!read) delete dest.read;
         target.lectures.push(dest);
       }
       for (const card of lesson.cards as ImportedCard[]) {

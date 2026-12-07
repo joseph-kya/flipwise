@@ -66,6 +66,7 @@ export interface MaterializedDeck {
   pos: number;
   syncPlaceholder?: boolean;
   study?: StudyLimits;
+  read?: boolean;
   cards: MaterializedCard[];
 }
 
@@ -75,6 +76,7 @@ export interface MaterializedSubject {
   collectionLabel?: string;
   dailyNew?: number;
   study?: StudyLimits;
+  requireLectureRead?: boolean;
   syncPlaceholder?: boolean;
   pos: number;
   total: number;

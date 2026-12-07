@@ -178,6 +178,7 @@ export interface DeckDueBreakdown {
   learningDue: number;
   unseenTotal: number;
   reviewedToday: number;
+  read?: boolean;
 }
 
 export interface DueStatsResult {
@@ -279,12 +280,14 @@ export function computeDueStats(
     let sOverdue = 0;
     let sLearningDue = 0;
     let sUnseen = 0;
+    let sAvailableUnseen = 0;
 
     for (const deck of decks) {
       let dDueToday = 0;
       let dOverdue = 0;
       let dLearningDue = 0;
       let dUnseen = 0;
+      const deckNewGated = Boolean(subject.requireLectureRead && !deck.read);
 
       for (const card of deck.cards) {
         sTotal++;
@@ -294,6 +297,7 @@ export function computeDueStats(
           sUnseen++;
           dUnseen++;
           totalUnseen++;
+          if (!deckNewGated) sAvailableUnseen++;
         } else {
           studiedCards++;
           if (isDueState(st, asOf)) {
@@ -333,6 +337,7 @@ export function computeDueStats(
           learningDue: dLearningDue,
           unseenTotal: dUnseen,
           reviewedToday: dReviewedToday,
+          ...(subject.requireLectureRead ? { read: Boolean(deck.read) } : deck.read ? { read: true } : {}),
         });
       }
     }
@@ -344,7 +349,7 @@ export function computeDueStats(
       STUDY_CONFIG.defaultNew;
     const usedToday = newUsedBySubject.get(subject.id) ?? 0;
     const subjectCapRemaining = Math.max(0, courseCap - usedToday);
-    const subjectNewAvailable = Math.min(sUnseen, subjectCapRemaining, globalNewRemaining);
+    const subjectNewAvailable = Math.min(sAvailableUnseen, subjectCapRemaining, globalNewRemaining);
     globalNewRemaining = Math.max(0, globalNewRemaining - subjectNewAvailable);
     totalNewAvailable += subjectNewAvailable;
 

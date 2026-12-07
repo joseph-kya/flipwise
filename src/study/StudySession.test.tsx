@@ -555,4 +555,30 @@ describe('StudySession Anki parity', () => {
     expect(saved[1].durationMs).toBe(4_000);
     expect(saved[1].at).toBe(new Date(undoneAt).toISOString());
   });
+
+  it('shows a "Mark lecture as read" prompt for an unread gated lecture and lets the user unlock it', () => {
+    const onToggleLectureRead = vi.fn();
+    const gatedSubjects = [{ ...SUBJECTS[0], requireLectureRead: true }];
+    const host = mount(
+      <StudySession
+        {...baseProps({
+          subjects: gatedSubjects,
+          catalog: ONE,
+          cards: [],
+          log: [],
+          studyLog: [],
+          states: new Map(),
+          now: +T,
+          onToggleLectureRead,
+        })}
+      />,
+    );
+    expect(host.textContent).toContain('Mark lecture as read');
+    expect(host.textContent).toContain('stay paused until you mark it as read');
+    expect(host.textContent).not.toContain('Next available');
+    const btn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Mark as read')!;
+    expect(btn).toBeTruthy();
+    act(() => btn.click());
+    expect(onToggleLectureRead).toHaveBeenCalledWith('analysis-1', 'lec-1', true);
+  });
 });
