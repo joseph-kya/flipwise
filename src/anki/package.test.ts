@@ -279,3 +279,25 @@ it("exports locally answered cards as real revlog and FSRS rows", () => {
     rating: "again", durationMs: 2345, at: sample.at, anki: { ivl: -60, type: 0 },
   });
 });
+
+it.each([-2, -3])('round-trips suspend and flags and imports Anki bury queue %s', queue => {
+  const files = unzipSync(fixture());
+  const db = new SQL.Database(files['collection.anki2']);
+  db.run(`
+    ALTER TABLE cards ADD type integer DEFAULT 0;
+    ALTER TABLE cards ADD queue integer DEFAULT 0;
+    ALTER TABLE cards ADD flags integer DEFAULT 0;
+    UPDATE cards SET type=2, queue=-1, flags=15, due=20 WHERE id=1;
+    UPDATE cards SET queue=${queue}, flags=4 WHERE id=2;
+  `);
+  const original = parsePackage(zipSync({ ...files, 'collection.anki2': db.export() }), SQL, 'source');
+  db.close();
+  const [suspended, buried] = allCards(original);
+  expect(suspended).toMatchObject({ suspended: true, flag: 7 });
+  expect(buried).toMatchObject({ suspended: false, flag: 4, buriedUntil: expect.any(String) });
+  const round = allCards(parsePackage(exportPackage(original, SQL), SQL, 'round'));
+  expect(round[0]).toMatchObject({ suspended: true, flag: 7, ankiSchedule: { due: suspended.ankiSchedule!.due, queue: -1 } });
+  expect(round[1]).toMatchObject({ flag: 4, buriedUntil: buried.buriedUntil, ankiSchedule: { queue: -3 } });
+  suspended.suspended = false;
+  expect(allCards(parsePackage(exportPackage(original, SQL), SQL, 'unsuspended'))[0].ankiSchedule?.queue).toBe(2);
+});

@@ -47,3 +47,9 @@ Answer timing and button previews also drift: durations are uncapped, unpaused w
 - **Anki desktop answer-timer pause on window blur**: Verified that Anki caps recorded time at `Maximum answer seconds` (default 60 s) when distracted/away; did not directly verify in Anki Qt source whether desktop also pauses the timer on OS window-blur events.
 - **Exact out-of-the-box boolean defaults in current Anki 25.x `rslib/src/deckconfig` schema** for `Bury new/review siblings` (on vs off by default on a fresh profile), `New/review order` default (`Mix with reviews` vs `Show after reviews`), and `New cards ignore review limit` default.
 - **Bare `z` (without `Ctrl`/`Cmd`) undo binding in stock Anki Desktop**: Verified `Ctrl+Z` / `Cmd+Z` in Anki manual; did not verify whether unmodified `z` is bound by default on current Anki Desktop.
+
+### Card status
+
+In the reviewer, press `-` to bury the current card or `@` to suspend it. Ctrl+1–7 (or Command+1–7 on Mac) toggles the corresponding Anki flag. The Bury, Suspend and Flag controls work before or after revealing the answer. Burying expires at the next local 04:00 study-day cutoff. Suspending lasts until you unsuspend the card. Search for cards and select their checkboxes to suspend, unsuspend or set a flag in bulk.
+
+Suspended and currently buried cards are excluded from scheduling, learn-ahead, catch-up, remaining counts and forecasts. Flags have no scheduling effect.

@@ -364,3 +364,7 @@ and `:` as a map key. A second sync writes nothing. Another user, and a signed-o
   and Lite cut the lazy Firebase chunk from 713 kB to 312 kB.
 
 Confirmed backup restore replaces the local library and stamps deck changes, review additions and deletions, and syncable settings through the same metadata functions as ordinary edits. Backups exclude account binding, sync cursors and credentials. Imported Anki schedule metadata travels with the card record. Optional revlog interval metadata travels in the existing review payload, so old payloads still decode without migration.
+
+### Card status
+
+Card payloads may contain `suspended`, `flag` (0–7) and `buriedUntil` (a local study-day key or null). Existing records use read-time defaults and recover suspension from Anki schedule metadata where present. Status edits use the card record's normal last-write-wins version. Ordinary older-client sync round-trips unknown card fields. If a legacy client reconstructs a card and omits the fields, an updated client with the previous values repairs the omission on pull. A fresh client cannot recover a value already discarded by an older client if no other device has a copy. Explicit false, zero and null clear the corresponding status.

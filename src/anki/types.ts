@@ -74,6 +74,7 @@ export function mergeImport(
   const merged = new Map(old.map((c) => [c.stableId, c]));
   for (const c of next)
     merged.set(c.stableId, {
+      ...byId.get(c.stableId),
       ...c,
       ankiSchedule: learned.has(c.stableId) || !includeProgress
         ? byId.get(c.stableId)?.ankiSchedule : c.ankiSchedule,

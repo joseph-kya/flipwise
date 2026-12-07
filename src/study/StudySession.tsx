@@ -1,3 +1,4 @@
+import { flagNames, type CardFlag, type CardStatus } from '../cardStatus';
 import { RatingButtons } from './RatingButtons';
 import { Ambient } from '../gradient/Ambient';
 import { CATCHUP_BACKLOG, dueCount } from '../catchup';
@@ -22,6 +23,7 @@ import {
   schedule,
   sessionCounts,
   sessionOutcome,
+  nextRollover,
   studyDay,
   type CountBucket,
   type QueueCard,
@@ -142,6 +144,7 @@ export interface StudySessionProps {
   cards: readonly StudyCard[];
   log: readonly ReviewEvent[];
   studyLog: readonly ReviewEvent[];
+  onCardStatus?: (cardId: string) => ((ids: readonly string[], patch: CardStatus) => Promise<void>) | undefined;
   states: ReadonlyMap<string, Card>;
   previewAt: Date;
   now: number;
@@ -181,6 +184,7 @@ export function StudySession({
   hasStorage,
   onAppendEvent,
   onRemoveEvents,
+  onCardStatus,
   onStorageError,
   onOpenStudySheet,
   onCompleteChange,
@@ -423,6 +427,25 @@ export function StudySession({
     }
   };
 
+  const saveStatus = card && onCardStatus?.(card.cardId);
+  const changeStatus = async (patch: CardStatus) => {
+    if (!card || !saveStatus || pendingWrite.current) return;
+    pendingWrite.current = true;
+    setSaving(true);
+    try {
+      await saveStatus([card.cardId], patch);
+      if (patch.suspended || patch.buriedUntil) {
+        setRevealedCardId(null);
+        setPresentation(n => n + 1);
+      }
+    } catch {
+      onStorageError('Could not update the card. Please try again.');
+    } finally {
+      pendingWrite.current = false;
+      setSaving(false);
+    }
+  };
+  const bury = () => changeStatus({ buriedUntil: studyDay(nextRollover(new Date())) });
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -437,6 +460,19 @@ export function StudySession({
         e.preventDefault();
         void undo();
         return;
+      }
+      if (studying && card && saveStatus && !e.altKey) {
+        const flag = /^[1-7]$/.test(e.key) ? Number(e.key) as CardFlag : 0;
+        if ((e.ctrlKey || e.metaKey) && flag) {
+          e.preventDefault();
+          void changeStatus({ flag: card.flag === flag ? 0 : flag });
+          return;
+        }
+        if (!e.ctrlKey && !e.metaKey && (e.key === '-' || e.key === '@')) {
+          e.preventDefault();
+          void (e.key === '-' ? bury() : changeStatus({ suspended: true }));
+          return;
+        }
       }
       if (!studying || !card || e.ctrlKey || e.metaKey || e.altKey) {
         return;
@@ -773,6 +809,15 @@ export function StudySession({
               )}
             </div>
 
+            {saveStatus && (
+              <div className="card-status-actions">
+                <Button variant="plain" disabled={saving} onClick={() => void bury()}>Bury</Button>
+                <Button variant="plain" disabled={saving} onClick={() => void changeStatus({ suspended: true })}>Suspend</Button>
+                <label>Flag <select value={card.flag ?? 0} disabled={saving} onChange={e => void changeStatus({ flag: Number(e.target.value) as CardFlag })}>
+                  {flagNames.map((name, value) => <option key={name} value={value}>{name}</option>)}
+                </select></label>
+              </div>
+            )}
             <p className="study-hint">
               {states.get(card.cardId) && isLeech(states.get(card.cardId)!) ? 'leech · ' : ''}
               {revealed ? 'Press Space for Good, or 1–4 to rate' : 'Press Space to show answer'}

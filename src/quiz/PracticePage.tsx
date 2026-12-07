@@ -1,3 +1,5 @@
+import { flagNames, type CardFlag, type CardStatus } from '../cardStatus';
+import { isStudyEligible, studyDay } from '../scheduler';
 import { embeddingsReady, semanticSearch } from '../ai/embeddings';
 import { ChatIcon, LockIcon } from '../ai/AskEntry';
 import { AiFeedback, feedbackError, gradeAnswer, type FeedbackState } from './AiTestRound';
@@ -30,6 +32,9 @@ export interface PracticeProps {
   retention: number;
   onAppend: (event: ReviewEvent) => Promise<unknown>;
   media?: Record<string, string>;
+  today?: string;
+  updateCardStatus?: (ids: readonly string[], patch: CardStatus) => Promise<void>;
+  editableCardIds?: ReadonlySet<string>;
 }
 
 const CrossIcon = ({ size = 14 }: { size?: number }) => (
@@ -56,7 +61,7 @@ function PowerUpHint({ children }: { children: string }) {
 }
 
 export function PracticePage(props: PracticeProps) {
-  return props.mode === 'search' ? <SearchView subjects={props.subjects} /> : <PracticeRound {...props} />;
+  return props.mode === 'search' ? <SearchView {...props} /> : <PracticeRound {...props} />;
 }
 
 function PracticeRound({
@@ -68,6 +73,7 @@ function PracticeRound({
   retention,
   onAppend,
   media = {},
+  today,
 }: PracticeProps) {
   const [index, setIndex] = useState(0),
     [selected, setSelected] = useState<number | null>(null),
@@ -98,10 +104,10 @@ function PracticeRound({
       cards.filter((c) =>
         mode === 'card'
           ? c.cardId === subjectId
-          : (!subjectId || c.subjectId === subjectId) &&
+          : isStudyEligible(c, today ?? studyDay(new Date())) && (!subjectId || c.subjectId === subjectId) &&
             (!lectureId || lectureId === 'all' || c.lessonId === lectureId),
       ),
-    [cards, mode, subjectId, lectureId],
+    [cards, mode, subjectId, lectureId, today],
   );
   // The subject's imported notes: the slide matching a card grounds Test me feedback and quiz distractors.
   const sources = useSources(subjectId);
@@ -451,7 +457,23 @@ function PracticeRound({
 }
 
 type SearchMode = 'words' | 'meaning';
-function SearchView({ subjects }: { subjects: readonly Subject[] }) {
+function SearchView({ subjects, updateCardStatus, editableCardIds }: PracticeProps) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const applyStatus = async (patch: CardStatus) => {
+    const ids = [...selected].filter(id => editableCardIds?.has(id));
+    if (!ids.length || !updateCardStatus) return;
+    setSavingStatus(true);
+    setStatusError('');
+    try {
+      await updateCardStatus(ids, patch);
+    } catch {
+      setStatusError('Could not update the selected cards.');
+    } finally {
+      setSavingStatus(false);
+    }
+  };
   const [query, setQuery] = useState('');
   const [notes, setNotes] = useState<SearchDocument[]>([]);
   const [semanticAvailable, setSemanticAvailable] = useState(false);
@@ -545,21 +567,46 @@ function SearchView({ subjects }: { subjects: readonly Subject[] }) {
           {notice}
         </p>
       )}
+      {selected.size > 0 && (
+        <div className="card-status-actions">
+          <span>{selected.size} selected</span>
+          <Button variant="plain" disabled={savingStatus} onClick={() => void applyStatus({ suspended: true })}>Suspend</Button>
+          <Button variant="plain" disabled={savingStatus} onClick={() => void applyStatus({ suspended: false })}>Unsuspend</Button>
+          <select aria-label="Flag selected cards" value="" disabled={savingStatus} onChange={e => void applyStatus({ flag: Number(e.target.value) as CardFlag })}>
+            <option value="" disabled>Set flag</option>
+            {flagNames.map((name, value) => <option key={name} value={value}>{name}</option>)}
+          </select>
+          <Button variant="plain" disabled={savingStatus} onClick={() => setSelected(new Set())}>Clear selection</Button>
+        </div>
+      )}
+      {statusError && <p role="alert">{statusError}</p>}
       {results.length > 0 && (
         <div className="search-results" aria-label="Results">
           {semantic.length > 0 && <p className="search-caption">Closest in meaning</p>}
           <div className="group">
             {results.map(({ document: d }) => (
-              <a className="group-row practice-result" href={d.href} key={d.id}>
-                <span className={`result-kind result-${d.kind}`} aria-hidden="true">
-                  {d.kind === 'card' ? 'Card' : 'Note'}
-                </span>
-                <span className="result-text">
-                  <strong>{d.title}</strong>
-                  <span className="row-sub">{d.text.slice(0, 140)}</span>
-                </span>
-                <ChevronRight size={14} className="row-chevron" />
-              </a>
+              <div className="card-selection-row" key={d.id}>
+                {d.kind === 'card' && editableCardIds?.has(d.id) && (
+                  <input type="checkbox" aria-label={`Select ${d.title}`} checked={selected.has(d.id)} onChange={e => {
+                    const checked = e.target.checked;
+                    setSelected(previous => {
+                      const next = new Set(previous);
+                      if (checked) next.add(d.id); else next.delete(d.id);
+                      return next;
+                    });
+                  }} />
+                )}
+                <a className="group-row practice-result" href={d.href}>
+                  <span className={`result-kind result-${d.kind}`} aria-hidden="true">
+                    {d.kind === 'card' ? 'Card' : 'Note'}
+                  </span>
+                  <span className="result-text">
+                    <strong>{d.title}</strong>
+                    <span className="row-sub">{d.text.slice(0, 140)}</span>
+                  </span>
+                  <ChevronRight size={14} className="row-chevron" />
+                </a>
+              </div>
             ))}
           </div>
         </div>
