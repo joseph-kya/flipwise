@@ -11,6 +11,7 @@ import {
   type SelectOption,
 } from '../ui';
 import { SettingsSection } from '../settingsPages/settingsUi';
+import { decodeBackup, downloadFile, encodeBackup, type LibraryBackup } from './backup';
 import type { ImportedData } from './types';
 
 export function DataSettings({
@@ -19,8 +20,10 @@ export function DataSettings({
   onShowDemo,
   demoReviewCount = 0,
   onClearDemoHistory,
+  backup,
 }: {
   data: ImportedData;
+  backup?: { read: () => Promise<LibraryBackup>; restore: (backup: LibraryBackup) => Promise<void> };
   showDemo: boolean;
   onShowDemo: (show: boolean) => void;
   demoReviewCount?: number;
@@ -63,16 +66,19 @@ export function DataSettings({
               subjects: data.subjects.filter((s) => s.id === activeSubject),
             };
       const bytes = exportPackage(scopedData, await (await import('./sql')).loadSQL());
-      const filename = 'Flipwise.apkg';
+      downloadFile(new Blob([new Uint8Array(bytes)]), 'Flipwise.apkg');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
-      const url = URL.createObjectURL(
-        new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }),
-      );
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const backupAction = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -117,6 +123,32 @@ export function DataSettings({
             />
           </Group>
         </SettingsSection>
+
+        {backup && (
+          <SettingsSection title="Backup">
+            <Group ariaLabel="Backup">
+              <Row title="Download full backup" disabled={busy} onClick={() => void backupAction(async () => {
+                const text = encodeBackup(await backup.read());
+                downloadFile(new Blob([text], { type: 'application/json' }), 'Flipwise.backup.json');
+              })} />
+              <Row title="Restore from backup" trailing={
+                <input aria-label="Restore from backup" type="file" accept=".json,application/json" disabled={busy}
+                  onChange={event => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = '';
+                    if (!file) return;
+                    void backupAction(async () => {
+                      const parsed = decodeBackup(await file.text());
+                      if (window.confirm('Replace this library, review history, and study settings with the backup? Deletions can sync to your other devices.')) {
+                        await backup.restore(parsed);
+                      }
+                    });
+                  }}
+                />
+              } />
+            </Group>
+          </SettingsSection>
+        )}
 
         <details className="disclosure">
           <summary className="disclosure-summary">
@@ -187,7 +219,7 @@ export function DataSettings({
 
       {busy && (
         <SectionFooter>
-          <span role="status">Preparing export…</span>
+          <span role="status">Working with your file…</span>
         </SectionFooter>
       )}
       {error && (

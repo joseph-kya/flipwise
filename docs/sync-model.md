@@ -362,3 +362,5 @@ and `:` as a map key. A second sync writes nothing. Another user, and a signed-o
   rare.
 - Firestore **Lite** (REST, no local cache) is used. Our IndexedDB outbox already covers offline,
   and Lite cut the lazy Firebase chunk from 713 kB to 312 kB.
+
+Confirmed backup restore replaces the local library and stamps deck changes, review additions and deletions, and syncable settings through the same metadata functions as ordinary edits. Backups exclude account binding, sync cursors and credentials. Imported Anki schedule metadata travels with the card record. Optional revlog interval metadata travels in the existing review payload, so old payloads still decode without migration.

@@ -1,7 +1,9 @@
 import { STUDY_CONFIG } from '../scheduler';
 import type { Subject, DemoCard } from "../demoSubjects";
 import type { ReviewEvent } from "../reviewLog";
+import type { AnkiSchedule } from "./progress";
 export interface ImportedCard extends DemoCard {
+  ankiSchedule?: AnkiSchedule;
   stableId: string;
   guid: string;
   ord: number;
@@ -44,6 +46,7 @@ export function mergeImport(
   previous: ImportedData | null,
   incoming: ImportedData,
   events: readonly ReviewEvent[],
+  includeProgress = true,
 ) {
   const old = allCards(previous ?? { subjects: [] }),
     next = allCards(incoming);
@@ -72,6 +75,8 @@ export function mergeImport(
   for (const c of next)
     merged.set(c.stableId, {
       ...c,
+      ankiSchedule: learned.has(c.stableId) || !includeProgress
+        ? byId.get(c.stableId)?.ankiSchedule : c.ankiSchedule,
       queuePosition: learned.has(c.stableId)
         ? (byId.get(c.stableId)?.queuePosition ?? c.queuePosition)
         : c.queuePosition,

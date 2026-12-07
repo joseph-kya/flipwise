@@ -232,3 +232,50 @@ it('renders bundled KaTeX and a quiet source link on imported answers',()=>{
  expect(front).toContain('class="katex"');expect(back).toContain('katex-display');
  expect(front).not.toContain('Open source');expect(back).toContain('Open source');
 });
+
+it("round-trips Anki review days, intraday seconds, FSRS memory, and revlog intervals", () => {
+  const files = unzipSync(fixture());
+  const db = new SQL.Database(files["collection.anki2"]);
+  db.run(`
+    ALTER TABLE col ADD crt integer DEFAULT 1700000000;
+    ALTER TABLE col ADD conf text DEFAULT '{"creationOffset":-60}';
+    ALTER TABLE cards ADD type integer DEFAULT 0;
+    ALTER TABLE cards ADD queue integer DEFAULT 0;
+    ALTER TABLE cards ADD ivl integer DEFAULT 0;
+    ALTER TABLE cards ADD reps integer DEFAULT 0;
+    ALTER TABLE cards ADD lapses integer DEFAULT 0;
+    ALTER TABLE cards ADD left integer DEFAULT 0;
+    ALTER TABLE cards ADD factor integer DEFAULT 0;
+    ALTER TABLE cards ADD data text DEFAULT '';
+    UPDATE cards SET type=2, queue=2, due=20, ivl=18, reps=6, lapses=1, data='{"s":20.5,"d":5.3}' WHERE id=1;
+    UPDATE cards SET type=1, queue=1, due=1700100001, left=2 WHERE id=2;
+    ALTER TABLE revlog ADD ivl integer DEFAULT 18;
+    ALTER TABLE revlog ADD lastIvl integer DEFAULT -600;
+    ALTER TABLE revlog ADD factor integer DEFAULT 0;
+    ALTER TABLE revlog ADD type integer DEFAULT 0;
+  `);
+  const original = parsePackage(zipSync({ ...files, "collection.anki2": db.export() }), SQL, "source");
+  db.close();
+  const output = exportPackage(original, SQL);
+  const round = parsePackage(output, SQL, "round");
+  const content = (data: typeof original) => allCards(data).map(
+    ({ stableId, deckPath, front, back, extra, ankiSchedule }) =>
+      ({ stableId, deckPath, front, back, extra, ankiSchedule }),
+  );
+  expect(content(round)).toEqual(content(original));
+  expect(round.revlog).toEqual(original.revlog);
+});
+
+it("exports locally answered cards as real revlog and FSRS rows", () => {
+  const data = parsePackage(fixture(), SQL, "source");
+  const sample = data.revlog[0];
+  data.revlog = [{ ...sample, source: undefined, rating: "again", durationMs: 2345 }];
+  const output = exportPackage(data, SQL);
+  const round = parsePackage(output, SQL, "round");
+  const first = allCards(round)[0].ankiSchedule!;
+  expect(first).toMatchObject({ type: 1, queue: 1, reps: 1, left: 2, due: 1700000060 });
+  expect(JSON.parse(first.data)).toEqual({ s: expect.any(Number), d: expect.any(Number) });
+  expect(round.revlog[0]).toMatchObject({
+    rating: "again", durationMs: 2345, at: sample.at, anki: { ivl: -60, type: 0 },
+  });
+});

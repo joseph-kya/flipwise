@@ -1461,16 +1461,36 @@ export function App() {
               effectiveMotion={effectiveMotion}
               osReducedMotion={osReducedMotion}
               onChange={updateSettings}
-              data={
-                imported ?? {
-                  subjects,
-                  media: {},
-                  packageName: 'Flipwise',
-                  notes: 0,
-                  revlog: [],
-                  warnings: [],
-                }
-              }
+              data={{ ...(imported ?? { subjects, media: {}, packageName: 'Flipwise', notes: 0, warnings: [] }), revlog: log }}
+              backup={dataReady ? {
+                read: async () => {
+                  const storage = storageRef.current!;
+                  const snapshot = await storage.sync?.load();
+                  return {
+                    data: snapshot ? snapshot.data : await storage.readDecks(),
+                    events: snapshot ? snapshot.events : await storage.read(),
+                    settings: snapshot?.settings ?? loadSettings(),
+                    showDemo: showDemoPref,
+                    demoStudy,
+                    sources: await (await import('./sources/store')).loadSources(),
+                  };
+                },
+                restore: async (backup) => {
+                  const storage = storageRef.current!;
+                  await storage.restoreBackup(backup);
+                  setSettings(backup.settings);
+                  setDemoStudy(backup.demoStudy);
+                  saveDemoStudy(backup.demoStudy);
+                  if (backup.showDemo !== null) setShowDemo(backup.showDemo);
+                  else {
+                    setShowDemoPref(null);
+                    try { localStorage.removeItem('flipwise.showDemo'); } catch { /* preference stays in memory */ }
+                  }
+                  setImported(await storage.readDecks());
+                  setLog(await storage.read());
+                  await (await import('./sources/store')).replaceSources(backup.sources);
+                },
+              } : undefined}
               showDemo={showDemo}
               onShowDemo={setShowDemo}
               demoReviewCount={demoReviewCount}
