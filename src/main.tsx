@@ -1,3 +1,4 @@
+import { bulkEdit, type BulkAction } from './search/bulkCards';
 import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
 import { openRouterReturnHash } from './ai/connect';
@@ -14,7 +15,8 @@ import { plural } from './plural';
 import { mediaType } from './anki/mediaType';
 import { ContentContext } from './contentCatalog';
 import { stableCardId, mergeImport, type ImportedData } from './anki/types';
-import { queue, queueCounts, replay } from './scheduler';
+import type { CardStatus } from './cardStatus';
+import { isStudyEligible, studyDay, queue, queueCounts, replay } from './scheduler';
 import { secondsPerAnswer } from './answerTime';
 import {
   applyDemoStudy,
@@ -386,6 +388,34 @@ export function App() {
       void dailyBackups.runIfDue(readLibraryBackup).catch(() => undefined);
     }
   };
+  const updateCardStatus = async (ids: readonly string[], patch: CardStatus) => {
+    const base = importedRef.current;
+    if (!base) return;
+    const selected = new Set(ids);
+    const subjects = base.subjects.map(s => ({
+      ...s,
+      lectures: s.lectures.map(l => ({
+        ...l,
+        cards: l.cards.map(c => selected.has(stableCardId(s.id, l.id, c)) ? { ...c, ...patch } : c),
+      })),
+    }));
+    await commitImport({ ...base, subjects }, [], base);
+  };
+  const applyBulkAction = async (ids: readonly string[], action: BulkAction) => {
+    const storage = storageRef.current;
+    if (!storage) throw new Error('Storage is not ready.');
+    const edit = async (mutate: (current: ImportedData) => ImportedData) => {
+      await storage.importDecks(mutate, []);
+      setImported(await storage.readDecks());
+    };
+    let undo: ((current: ImportedData) => ImportedData) | undefined;
+    await edit(current => {
+      const result = bulkEdit(current, ids, action);
+      undo = result.undo;
+      return result.data;
+    });
+    return () => edit(undo!);
+  };
   const reloadFromStorage = async () => {
     const storage = storageRef.current;
     if (!storage) return;
@@ -742,17 +772,22 @@ export function App() {
     () => (inOnboardingFlow ? new Map() : replay(log)),
     [inOnboardingFlow, log],
   );
+  const editableCardIds = useMemo(() => new Set((imported?.subjects ?? []).flatMap(s =>
+    s.lectures.flatMap(l => l.cards.map(c => stableCardId(s.id, l.id, c))),
+  )), [imported]);
+  const activeStudyDay = studyDay(previewAt);
   const unseenBySubject = useMemo(() => {
     const map = new Map<string, number>();
     if (inOnboardingFlow) return map;
     for (const s of subjects) map.set(s.id, 0);
     for (let i = 0; i < catalog.length; i++) {
       const c = catalog[i];
+      if (!isStudyEligible(c, activeStudyDay)) continue;
       const st = states.get(c.cardId);
       if (!st || st.state === State.New) map.set(c.subjectId, (map.get(c.subjectId) ?? 0) + 1);
     }
     return map;
-  }, [inOnboardingFlow, subjects, catalog, states]);
+  }, [inOnboardingFlow, subjects, catalog, states, activeStudyDay]);
   const limits = useMemo(
     () => queueLimits(subjects, settings, unseenBySubject, previewAt),
     [subjects, settings, unseenBySubject, previewAt],
@@ -1359,7 +1394,7 @@ export function App() {
               practiceLecture?.id ?? (parts[3] ? safeDecodeParam(parts[3]) : undefined);
             return (
               <Suspense fallback={<div className="section-stack" aria-busy="true" />}>
-                <PracticePage key={hash} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
+                <PracticePage applyBulkAction={applyBulkAction} editableCardIds={editableCardIds} today={activeStudyDay} key={JSON.stringify([hash, accountSnapshot?.user?.uid])} subjects={subjects} mode={mode} subjectId={practiceSubjectId} lectureId={practiceLectureId} log={log} retention={settings.retention} media={media} onAppend={async event => { if (!storageRef.current) throw new Error('Storage unavailable'); const next = await storageRef.current.append(event); setLog(next); }} />
               </Suspense>
             );
           })()
@@ -1406,6 +1441,7 @@ export function App() {
                 setLog(next);
                 return next;
               }}
+              onCardStatus={cardId => editableCardIds.has(cardId) ? updateCardStatus : undefined}
               onStorageError={setStorageNotice}
               onOpenStudySheet={openStudySheet}
               onCompleteChange={(complete) => setCompletedStudyKey(complete ? studySessionKey : null)}

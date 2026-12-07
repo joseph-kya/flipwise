@@ -39,8 +39,9 @@ export interface LogStorage {
    * Store decks; `events` are unioned with the stored log (never replace it). Pass `base`, the
    * blob `data` was derived from: if storage moved on since (another tab, a sync), only the
    * caller's own change is applied on top instead of overwriting what arrived meanwhile.
+   * A callback receives the current library inside the write transaction.
    */
-  importDecks(data: ImportedData, events: readonly ReviewEvent[], base?: ImportedData | null): Promise<ReviewEvent[]>;
+  importDecks(data: ImportedData | ((current: ImportedData) => ImportedData), events: readonly ReviewEvent[], base?: ImportedData | null): Promise<ReviewEvent[]>;
   /** Union events into the log (seeding); never removes anything. */
   appendMany(events: readonly ReviewEvent[]): Promise<ReviewEvent[]>;
   /** Record a settings change for sync (settings themselves live in localStorage). */
@@ -298,7 +299,9 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
       importDecks: async (input, incoming, base) => {
         const result = await run(db, ALL, "readwrite", async (t) => {
           const events = await getEvents(t), prev = await getDecks(t), meta = await getMeta(t);
-          const data = base === undefined ? input : (rebaseDecks(prev, base, input) ?? input);
+          if (typeof input === 'function' && !prev) throw new Error('No editable library is available.');
+          const data = typeof input === 'function' ? input(prev!) :
+            base === undefined ? input : (rebaseDecks(prev, base, input) ?? input);
           const have = new Set(events.map((e) => e.id));
           const added = incoming.filter((e) => !have.has(e.id) && !meta.tombs[e.id]);
           const nextEvents = added.length ? canonicalLog([...events, ...added]) : events;

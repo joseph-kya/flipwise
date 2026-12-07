@@ -199,3 +199,22 @@ describe('hidden appearance prefs survive sync', () => {
     expect(stampSettings(meta, loaded, 3_000_000)).toBe(meta);
   });
 });
+
+it('repairs a legacy replacement while letting explicit card status changes win', () => {
+  const sample = card(1);
+  const key = recordKey('card', sample.stableId);
+  const input = deck([{ ...sample, suspended: true, flag: 7, buriedUntil: '2026-12-08' }]);
+  const original = state({ data: input });
+  const local = { ...original, meta: stampDecks(original.meta, null, input, 10) };
+  const oldPayload = decompose(deck([sample])).get(key)!.d;
+  const merge = (from: SyncState, payload: Record<string, unknown>, u: number) =>
+    mergePulled(from, { records: [recordDoc('card', sample.stableId, u, 'dev-b', payload)], reviews: [] },
+      { full: false, isSyncable: isSyncableReview }).state;
+  const repaired = merge(local, { ...oldPayload, front: 'Legacy edit' }, 20);
+  expect(decompose(repaired.data).get(key)?.d).toMatchObject({
+    front: 'Legacy edit', suspended: true, flag: 7, buriedUntil: '2026-12-08',
+  });
+  expect(planPush(repaired, isSyncableReview).items.find(item => item.write.id === key)?.write.data.u).toBe(21);
+  const cleared = merge(repaired, { ...oldPayload, suspended: false, flag: 0, buriedUntil: null }, 30);
+  expect(decompose(cleared.data).get(key)?.d).toMatchObject({ suspended: false, flag: 0, buriedUntil: null });
+});

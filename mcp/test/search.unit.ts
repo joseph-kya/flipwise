@@ -112,3 +112,14 @@ describe('keyword search', () => {
     expect(res.hits[0].snippet.toLowerCase()).toContain('lambda');
   });
 });
+
+it('matches both requested structured queries after decoding synced cards', () => {
+  const lib = makeFixtureLibrary();
+  const active = lib.cardsById.get('c-eigen')!;
+  const suspended = lib.cardsById.get('c-det')!;
+  Object.assign(active, { deckPath: 'Semester 1::Analysis 1::Week 1', tags: ['coverage', 'Superseded-26W'] });
+  Object.assign(suspended, { deckPath: active.deckPath, tags: ['coverage'], suspended: true });
+  for (const query of ['deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended', 'tag:superseded-26W']) {
+    expect(searchLibrary(lib, { query }).hits.map(hit => hit.cardId)).toEqual(['c-eigen']);
+  }
+});

@@ -539,7 +539,21 @@ export function mergePulled(
         if (live.delete(r.key)) dataChanged = true;
       } else {
         const prev = live.get(r.key);
-        if (!prev || hashValue(prev.d) !== hashValue(r.d)) { live.set(r.key, { c: r.c, id: r.id, d: r.d! }); dataChanged = true; won.add(r.key); }
+        let payload = r.d!;
+        if (r.c === 'card' && prev) {
+          // A legacy replacement can omit status. Explicit false, zero and null still win.
+          for (const field of ['suspended', 'flag', 'buriedUntil']) {
+            if (!(field in payload) && field in prev.d) payload = { ...payload, [field]: prev.d[field] };
+          }
+          if (payload !== r.d) {
+            meta.records[r.key] = { u: nextU(r.u, r), dev: meta.deviceId, h: hashValue(payload), dirty: true };
+          }
+        }
+        if (!prev || hashValue(prev.d) !== hashValue(payload)) {
+          live.set(r.key, { c: r.c, id: r.id, d: payload });
+          dataChanged = true;
+          won.add(r.key);
+        }
       }
     } else if (cmp < 0) {
       if (local.u > BASELINE_U) meta.records[r.key] = { ...local, dirty: true }; // repair a stale cloud doc

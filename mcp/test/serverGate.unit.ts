@@ -23,7 +23,7 @@ describe('write gate', () => {
     expect((await toolNames()).names).toHaveLength(6); // 5 read + onboarding_guide
     expect((await toolNames([SCOPE_READ])).names).not.toContain('add_cards');
     const w = await toolNames([SCOPE_READ, SCOPE_WRITE]);
-    expect(w.names).toHaveLength(21);
+    expect(w.names).toHaveLength(24);
     expect(w.res?.isError).toBeFalsy();
     expect(w.store.commits).toHaveLength(1);
   });

@@ -4495,3 +4495,20 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
   align-items: center;
   gap: var(--spacing-2);
 }
+
+.card-status-actions,
+.card-selection-row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.card-status-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.card-selection-row > .practice-result {
+  flex: 1;
+  min-width: 0;
+}

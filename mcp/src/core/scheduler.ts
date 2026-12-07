@@ -285,8 +285,11 @@ export function computeDueStats(
       let dOverdue = 0;
       let dLearningDue = 0;
       let dUnseen = 0;
+      let dTotal = 0;
 
       for (const card of deck.cards) {
+        if (card.suspended || (card.buriedUntil && card.buriedUntil > todayKey)) continue;
+        dTotal++;
         sTotal++;
         totalCards++;
         const st = cardMatchesEvent(card, states);
@@ -327,7 +330,7 @@ export function computeDueStats(
           deckId: deck.deckId,
           lessonId: deck.id,
           deckTitle: deck.title,
-          totalCards: deck.cards.length,
+          totalCards: dTotal,
           dueToday: dDueToday,
           overdue: dOverdue,
           learningDue: dLearningDue,

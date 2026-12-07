@@ -169,7 +169,7 @@ npm run e2e:worker       # Remote Worker end to end: wrangler dev (local KV) + e
 ## Architecture note
 
 - `src/core/` is transport-agnostic and uses only standard ES2022 + `fetch` (no Node-only APIs), ready to be reused directly by the Phase 1 Cloudflare Worker.
-  - `syncContract.ts`: pure port of the app's record contract (`decompose`, `materialize`, settings sanitizer); `vendor/`: the app's AI-import parser copied verbatim. `test/vendor.unit.ts` fails if either drifts from the app source.
+  - `syncContract.ts`: pure port of the app's record contract (`decompose`, `materialize`, settings sanitizer); `vendor/`: the shared card query parser plus a verbatim copy of the app's AI-import parser. `test/vendor.unit.ts` fails if either drifts from the app source.
   - `writeEngine.ts`: snapshot → mutate → diff (the app's `stampDecks` rules) → chunked precondition commits; `writeTools.ts`: the write tools and the `flipwise:read` / `flipwise:write` scopes.
 - `src/auth/` handles local CLI login, `0600` credential storage, and ID token refresh.
 - `src/core/mcpServer.ts` builds the MCP server (read tools; write tools only with `flipwise:write`); `src/server.ts` / `src/cli.ts` wrap it in `stdio`.

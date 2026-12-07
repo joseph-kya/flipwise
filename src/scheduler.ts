@@ -1,3 +1,4 @@
+import { isSuspended, type CardStatus } from './cardStatus';
 import { createEmptyCard, fsrs, Rating as Grade, State, type Card } from 'ts-fsrs';
 import type { ReviewEvent, Rating } from './reviewLog';
 import { STUDY_DAY_START_HOUR } from './calendar/dailyStats';
@@ -171,7 +172,10 @@ export function isDueState(s: Card | undefined, at: Date, today = studyDay(at)):
   return !!s && (s.state === State.Review ? studyDay(s.due) <= today : s.due <= at);
 }
 /** `guid` is the note id: cards sharing it are siblings (e.g. an Anki note's forward and reverse cards). */
-export interface QueueCard { cardId: string; subjectId: string; lessonId: string; queuePosition: number; dailyNew?: number; guid?: string }
+export function isStudyEligible(card: CardStatus, day: string): boolean {
+  return !isSuspended(card) && (!card.buriedUntil || card.buriedUntil <= day);
+}
+export interface QueueCard extends CardStatus { cardId: string; subjectId: string; lessonId: string; queuePosition: number; dailyNew?: number; guid?: string }
 /** Anki's learn-ahead limit: when nothing else is left, learning cards due this soon are shown now. */
 export const LEARN_AHEAD_MS = 20 * 60_000;
 const isLearning = (s: Card) => s.state === State.Learning || s.state === State.Relearning;
@@ -383,6 +387,7 @@ export function queue<T extends QueueCard>(cards: readonly T[], events: readonly
 
   // Due cards: learning/relearning are never capped; review-state cards respect review caps,
   // admitting the lowest-retrievability (most at risk) first.
+  cards = cards.filter(c => isStudyEligible(c, today));
   const dueCards = cards.filter(c => isDueState(states.get(c.cardId), at, today));
   const learning = dueCards.filter(c => states.get(c.cardId)!.state !== State.Review);
   const reviewsUsed = { total: usage.reviewTotal, by: new Map(usage.reviewBy) };
@@ -465,7 +470,9 @@ export function sessionOutcome(studying: boolean, available: number, ratings: nu
 }
 export function nextAvailableAt(cards: readonly QueueCard[], events: readonly ReviewEvent[], at: Date): Date | null {
   const states = replay(events);
-  const candidates = cards.map(c => {
+  const today = studyDay(at);
+  const candidates = cards.filter(c => !isSuspended(c)).map(c => {
+    if (!isStudyEligible(c, today)) return nextRollover(at);
     const state = states.get(c.cardId);
     // New cards (and reviews already due but held back by caps or burying) come at the next rollover.
     if (!state) return nextRollover(at);
@@ -490,7 +497,8 @@ export function sessionCounts(available: readonly QueueCard[], scope: readonly Q
   const learning = new Set<string>();
   for (const c of available) { const b = bucketOf(states.get(c.cardId)); if (b === 'learning') learning.add(c.cardId); else counts[b]++; }
   const limit = +at + LEARN_AHEAD_MS;
-  for (const c of scope) { const s = states.get(c.cardId); if (s && isLearning(s) && +s.due <= limit) learning.add(c.cardId); }
+  const today = studyDay(at);
+  for (const c of scope) { if (!isStudyEligible(c, today)) continue; const s = states.get(c.cardId); if (s && isLearning(s) && +s.due <= limit) learning.add(c.cardId); }
   counts.learning = learning.size;
   return counts;
 }
