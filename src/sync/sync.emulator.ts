@@ -74,6 +74,22 @@ describe('Firebase emulator sync', () => {
     const again = await m.engine.sync();
     expect(again.pushedWrites).toBe(0);
 
+    macDev.clock.now = 40_000;
+    await macDev.storage.importDecks(deck([{ ...card(1, 'phone edit'), suspended: true, flag: 5 }, card(2)]), []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({ suspended: true, flag: 5 });
+
+    // Simulate an older client rebuilding the card without its unknown fields.
+    phoneDev.clock.now = 50_000;
+    await phoneDev.storage.importDecks(deck([card(1, 'legacy reimport'), card(2)]), []);
+    await p.engine.sync();
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({
+      front: 'legacy reimport', suspended: true, flag: 5,
+    });
+
     // Rules: a different signed-in user can neither read nor write this user's tree.
     await createUserWithEmailAndPassword(stranger.auth, `stranger-${run}@example.test`, password);
     const strangerCloud = firestoreAdapter(stranger.db);

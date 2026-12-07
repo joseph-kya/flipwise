@@ -107,6 +107,15 @@ export const UpdateCardSchema = z.object({
   expected_hash: z.string().trim().min(1).optional().describe('hash from get_card; refuses if the card changed since.'),
 }).strict();
 
+const CardStatusSchema = z.object({
+  cardIds: idList('cardIds'),
+  dry_run: dryRun(false),
+  idempotency_key: idemKey,
+}).strict();
+const FlagCardsSchema = CardStatusSchema.extend({
+  flag: z.number().int().min(0).max(7).describe('Anki flag colour (1–7), or 0 to clear.'),
+});
+
 export const MoveCardsSchema = z.object({
   cardIds: idList('cardIds'),
   targetDeckId: z.string().trim().min(1),
@@ -161,6 +170,7 @@ export const UpdateStudySettingsSchema = z.object({
 export type WriteToolName =
   | 'create_subject' | 'rename_subject' | 'delete_subject' | 'restore_subject'
   | 'create_deck' | 'rename_deck' | 'delete_deck' | 'restore_deck'
+  | 'suspend_cards' | 'unsuspend_cards' | 'flag_cards'
   | 'add_cards' | 'update_card' | 'move_cards' | 'delete_cards' | 'restore_cards'
   | 'import_cards' | 'update_study_settings';
 
@@ -186,6 +196,9 @@ export const WRITE_TOOLS: readonly WriteToolSpec[] = [
   spec('restore_deck', 'Restore Deck', 'Restore a deck deleted through MCP, with the cards that the same delete removed.', RestoreDeckSchema),
   spec('add_cards', 'Add Cards', `Add up to ${MAX_ADD_CARDS} cards (basic or basic_reverse) to a deck, creating the subject/deck if needed. Text uses the app's card syntax (LaTeX \\( \\), **bold**, \`code\`, "- " lists). Skips duplicates by normalized front. dry_run defaults to true.`, AddCardsSchema),
   spec('update_card', 'Update Card', 'Edit a card\'s front, back, tags, source or type (basic/basic_reverse). The reverse card of the same note is kept in sync.', UpdateCardSchema),
+  spec('suspend_cards', 'Suspend Cards', 'Exclude the selected cards from study.', CardStatusSchema),
+  spec('unsuspend_cards', 'Unsuspend Cards', 'Return the selected cards to study.', CardStatusSchema),
+  spec('flag_cards', 'Flag Cards', 'Set or clear the Anki flag on selected cards.', FlagCardsSchema),
   spec('move_cards', 'Move Cards', 'Move cards to another deck (any subject). Cards keep their ids and review history.', MoveCardsSchema),
   spec('delete_cards', 'Delete Cards', 'Soft-delete cards (tombstones that sync to every device). Undo with restore_cards.', DeleteCardsSchema, true),
   spec('restore_cards', 'Restore Cards', 'Restore cards deleted through MCP (their deck must exist).', RestoreCardsSchema),
@@ -451,6 +464,23 @@ const run = (ctx: WriteToolContext, tool: string, args: Record<string, unknown>,
   runWrite<R>(ctx, { tool, dryRun: args.dry_run === true, idempotencyKey: args.idempotency_key as string | undefined, args: stripControl(args) }, mutate)
     .then(({ summary, result }) => ({ ...result, ...summary }));
 
+function setCardStatus(tool: WriteToolName, ctx: WriteToolContext, args: R, patch: Partial<AppCard>) {
+  return run(ctx, tool, args, snap => {
+    const lib = cloneLibrary(snap.lib);
+    const index = indexCards(lib);
+    const cardIds: string[] = [], notFound: string[] = [];
+    for (const id of new Set(args.cardIds as string[])) {
+      const loc = index.get(id);
+      if (!loc) { notFound.push(id); continue; }
+      assertNotDemo(id);
+      Object.assign(loc.card, patch);
+      cardIds.push(id);
+    }
+    if (!cardIds.length) throw new WriteToolError('None of the selected cards were found.');
+    return { lib, result: { cardIds, notFound } };
+  });
+}
+
 const HANDLERS: Record<WriteToolName, Handler> = {
   async create_subject(a, ctx) {
     return run(ctx, 'create_subject', a, (snap) => {
@@ -621,6 +651,10 @@ const HANDLERS: Record<WriteToolName, Handler> = {
     });
   },
 
+  suspend_cards: (a, ctx) => setCardStatus('suspend_cards', ctx, a, { suspended: true }),
+  unsuspend_cards: (a, ctx) => setCardStatus('unsuspend_cards', ctx, a, { suspended: false }),
+  flag_cards: (a, ctx) => setCardStatus('flag_cards', ctx, a, { flag: a.flag }),
+
   async move_cards(a, ctx) {
     return run(ctx, 'move_cards', a, (snap) => {
       const lib = cloneLibrary(snap.lib);
@@ -725,7 +759,7 @@ const HANDLERS: Record<WriteToolName, Handler> = {
             const prev = index.get(id);
             if (prev) {
               // Upsert by note id, like mergeImport: same id = same note.
-              const merged = { ...card, queuePosition: prev.card.queuePosition ?? card.queuePosition };
+              const merged = { ...prev.card, ...card, queuePosition: prev.card.queuePosition ?? card.queuePosition };
               if (hashValue(merged) === hashValue(prev.card)) { unchanged++; continue; }
               Object.keys(prev.card).forEach((k) => delete (prev.card as Record<string, unknown>)[k]);
               Object.assign(prev.card, merged);

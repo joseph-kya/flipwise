@@ -31,3 +31,7 @@ Open **Settings → Data → Download full backup** for a versioned `.backup.jso
 **Restore from backup** validates the file before asking for confirmation. Confirming replaces the local library and review history, including in an empty profile. Decks, reviews and syncable settings use the existing record and review merge rules. A previously deleted review gets a new identity because its old tombstone is permanent. On a signed-in device, removals of known records can propagate to other devices. Source notes are restored in their separate device-local database.
 
 For a move back to Anki, export an `.apkg` and enable **Import any learning progress**. The exporter writes review history, the current card schedule, and FSRS stability and difficulty in Anki's card data. Imported cards retain their original Anki schedule for export until they are reviewed in Flipwise. Anki review dates use calendar days relative to collection creation, while intraday steps use Unix seconds and revlog timestamps use milliseconds. Anki uses its own deck options and day rollover after import. Use the Flipwise backup for a complete copy of Flipwise settings.
+
+### Card status
+
+Package import reads Anki card queues −1 (suspended), −2 and −3 (buried), and the low three bits of `cards.flags`. An imported bury expires at the next Flipwise study-day rollover. Export writes suspended cards as queue −1, active buries as queue −3, and flags as 0–7. Expired buries export with the underlying scheduling queue.

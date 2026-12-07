@@ -30,8 +30,8 @@ export interface AnkiReview {
   type: number;
 }
 
-export function dayBased(type: number, queue: number) {
-  return queue === 2 || queue === 3 || (queue < 0 && type === 2);
+export function dayBased(type: number, queue: number, due = 0) {
+  return queue === 2 || queue === 3 || (queue < 0 && (type === 2 || (type !== 0 && due < 1_000_000_000)));
 }
 
 function interval(state: Card) {
@@ -64,7 +64,10 @@ export function exportProgress(events: readonly ReviewEvent[]) {
     reviews,
     schedule(card: ImportedCard, id: string, position: number): AnkiSchedule {
       const raw = card.ankiSchedule;
-      if (raw && !reviewedLocally.has(id)) return raw;
+      if (raw && !reviewedLocally.has(id)) {
+        const queue = raw.queue >= 0 ? raw.queue : raw.type === 0 ? 0 : raw.type === 2 ? 2 : raw.due >= 1_000_000_000 ? 1 : 3;
+        return { ...raw, queue };
+      }
       const state = states.get(id);
       const type = state?.state ?? State.New;
       return {

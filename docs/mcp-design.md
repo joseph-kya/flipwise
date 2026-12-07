@@ -397,3 +397,5 @@ No external service, billing change, or deploy will happen without explicit sign
 - Firebase Auth — Verify ID Tokens with Third-Party JWT Library: https://firebase.google.com/docs/auth/admin/verify-id-tokens#verify_id_tokens_using_a_third-party_jwt_library
 - Firebase Auth REST API (`securetoken.googleapis.com` Refresh Token Exchange): https://firebase.google.com/docs/reference/rest/auth#section-refresh-token
 - Firestore REST API Authentication (Firebase Auth ID Token & Security Rules): https://firebase.google.com/docs/firestore/use-rest-api#authentication_and_authorization
+
+`suspend_cards`, `unsuspend_cards` and `flag_cards` operate on the supplied `cardIds`. `flag_cards` takes an integer `flag` from 0 to 7, with 0 clearing the flag. All three require `flipwise:write` and support `dry_run` and `idempotency_key`.
