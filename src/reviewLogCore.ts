@@ -1,6 +1,9 @@
+import type { AnkiReview } from "./anki/progress";
+
 export type Rating = 'again' | 'hard' | 'good' | 'easy';
 
 export interface ReviewEvent {
+  anki?: AnkiReview;
   source?: 'anki';
   retention?: number;
   fuzz?: boolean;
@@ -26,7 +29,7 @@ const VALID_RATINGS: ReadonlySet<string> = new Set<Rating>([
   'easy',
 ]);
 
-function isReviewEvent(value: unknown): value is ReviewEvent {
+export function isReviewEvent(value: unknown): value is ReviewEvent {
   if (!value || typeof value !== 'object') return false;
   const e = value as Record<string, unknown>;
   return (

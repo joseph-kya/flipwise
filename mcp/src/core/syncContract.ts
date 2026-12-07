@@ -30,6 +30,9 @@ export interface AppStudyLimits {
 }
 
 export interface AppCard {
+  suspended?: boolean;
+  flag?: number;
+  buriedUntil?: string | null;
   id: string;
   front: string;
   back: string;

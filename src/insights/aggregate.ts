@@ -3,7 +3,8 @@ import { subjects as demoSubjects, type Subject } from '../demoSubjects';
 import { stableCardId } from '../anki/types';
 import { mastery } from '../mastery';
 import type { Rating, ReviewEvent } from '../reviewLog';
-import { isLeech, scheduleEvent, studyDay } from '../scheduler';
+import type { CardStatus } from "../cardStatus";
+import { isStudyEligible, isLeech, scheduleEvent, studyDay } from '../scheduler';
 import { formatSubjectDisplay } from '../ui';
 import {
   aggregateByDay,
@@ -30,7 +31,7 @@ export type ChartId =
   | 'leeches'
   | 'answer-time';
 
-export interface CatalogItem {
+export interface CatalogItem extends CardStatus {
   cardId: string;
   subjectId: string;
   lessonId: string;
@@ -659,6 +660,7 @@ export function computeInsights(
   // 5. Forecast of due cards for next 30 days
   const forecastCounts = new Array<number>(30).fill(0);
   for (const item of subjectCatalog) {
+    if (!isStudyEligible(item, todayKey)) continue;
     const card = states.get(item.cardId);
     if (!card) continue;
     const dueKey = studyDay(card.due);

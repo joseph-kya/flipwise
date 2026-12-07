@@ -602,3 +602,18 @@ describe('StudySession Anki parity', () => {
     }
   });
 });
+
+it('uses Anki card shortcuts without logging a review', async () => {
+  const update = vi.fn(async () => {});
+  const props = baseProps({ onCardStatus: () => update });
+  mount(<StudySession {...props} />);
+  for (const event of [ { key: '7', ctrlKey: true }, { key: '-' }, { key: '@', shiftKey: true } ]) {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', event)); });
+  }
+  expect(update.mock.calls).toEqual([
+    [[props.cards[0].cardId], { flag: 7 }],
+    [[props.cards[0].cardId], { buriedUntil: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }],
+    [[props.cards[0].cardId], { suspended: true }],
+  ]);
+  expect(props.onAppendEvent).not.toHaveBeenCalled();
+});

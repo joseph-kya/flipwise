@@ -20,7 +20,7 @@ import {
 } from '../ui';
 import { parseCardText } from './cardText';
 import { parseInWorker } from './parseInWorker';
-import { mergeImport, mergeReviews, type ImportedData } from './types';
+import { allCards, mergeImport, mergeReviews, type ImportedData } from './types';
 
 export function ImportPage({
   existing,
@@ -90,8 +90,8 @@ export function ImportPage({
   };
 
   const merged = useMemo(
-    () => (preview ? mergeImport(existing, preview, events) : null),
-    [existing, preview, events],
+    () => (preview ? mergeImport(existing, preview, events, history) : null),
+    [existing, preview, events, history],
   );
 
   const confirm = async () => {
@@ -256,7 +256,7 @@ export function ImportPage({
               }}
               backLabel="Choose another"
               extra={
-                preview.revlog.length > 0 ? (
+                (preview.revlog.length > 0 || allCards(preview).some(c => c.ankiSchedule && c.ankiSchedule.type !== 0)) ? (
                   <Group ariaLabel="Review history option">
                     <Row
                       title="Keep my Anki progress"

@@ -1,3 +1,7 @@
+import { collectionDay, dayBased, exportProgress, type AnkiReview } from "./progress";
+import { stableCardId } from "./types";
+import { isSuspended, type CardFlag } from "../cardStatus";
+import { grades, nextRollover, studyDay } from "../scheduler";
 import { mediaManifest } from "./media";
 import type { SqlJsStatic, Database } from "sql.js";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
@@ -51,6 +55,9 @@ export function parsePackage(
       ),
     );
     const col = rows(db, "SELECT * FROM col LIMIT 1")[0] ?? {};
+    let creationOffset: number | undefined;
+    try { creationOffset = JSON.parse(col.conf || "{}").creationOffset; } catch { /* legacy */ }
+    const epoch = collectionDay(col.crt ?? 0, creationOffset);
     let decks: Record<string, any> = {},
       models: Record<string, any> = {};
     try {
@@ -104,6 +111,10 @@ export function parsePackage(
       string,
       { card: ImportedCard; subjectId: string; lessonId: string }
     >();
+    const roots = new Set(Object.values(decks)
+      .map(d => String(d.name).split("::"))
+      .filter(parts => parts.length >= 3)
+      .map(parts => parts[0]));
     for (const r of cardRows) {
       const note = noteMap.get(String(r.nid));
       if (!note) continue;
@@ -119,11 +130,6 @@ export function parsePackage(
         );
       const parts = String(decks[String(r.did)]?.name ?? "Imported").split(
         "::",
-      );
-      const roots = new Set(
-        Object.values(decks)
-          .filter((d: any) => String(d.name).split("::").length >= 3)
-          .map((d: any) => String(d.name).split("::")[0]),
       );
       const inRoot =
         parts.length >= 3 || (parts.length === 2 && roots.has(parts[0]));
@@ -196,7 +202,18 @@ export function parsePackage(
         back: ord === 1 ? front : back,
         source,
         format: "anki",
-        queuePosition: Number(r.due),
+        suspended: r.queue === -1,
+        flag: (Number(r.flags) & 7) as CardFlag,
+        buriedUntil: r.queue === -2 || r.queue === -3 ? studyDay(nextRollover(new Date())) : null,
+        queuePosition: Number(r.due) + (dayBased(r.type, r.queue, Number(r.odue || r.due)) ? epoch : 0),
+        ...(Number.isInteger(r.type) && Number.isInteger(r.queue) ? {
+          ankiSchedule: {
+            type: r.type, queue: r.queue,
+            due: Number(r.odue || r.due) + (dayBased(r.type, r.queue, Number(r.odue || r.due)) ? epoch : 0),
+            ivl: r.ivl ?? 0, factor: r.factor ?? 0, reps: r.reps ?? 0,
+            lapses: r.lapses ?? 0, left: r.left ?? 0, data: r.data ?? "",
+          },
+        } : {}),
         tags: String(note.tags ?? "")
           .trim()
           .split(/\s+/)
@@ -218,7 +235,14 @@ export function parsePackage(
     if (tables.has("revlog"))
       for (const r of rows(db, "SELECT * FROM revlog ORDER BY id")) {
         const c = cardMap.get(String(r.cid));
-        if (!c || r.ease < 1 || r.ease > 4) continue;
+        if (!c) continue;
+        if (r.ease < 1 || r.ease > 4) {
+          if (c.card.ankiSchedule) (c.card.ankiSchedule.administrativeReviews ??= []).push({
+            id: r.id, ease: r.ease, time: r.time, ivl: r.ivl,
+            lastIvl: r.lastIvl, factor: r.factor, type: r.type,
+          });
+          continue;
+        }
         revlog.push({
           id: `anki-review:${r.id}:${c.card.stableId}`,
           cardId: c.card.stableId,
@@ -229,6 +253,9 @@ export function parsePackage(
           )[Number(r.ease)]!,
           at: new Date(Number(r.id)).toISOString(),
           durationMs: Number(r.time) || 0,
+          ...(Number.isInteger(r.ivl) ? { anki: {
+            ivl: r.ivl, lastIvl: r.lastIvl, factor: r.factor, type: r.type,
+          } } : {}),
           isNew: !seen.has(c.card.stableId),
           source: "anki",
           retention: 0.9,
@@ -268,10 +295,24 @@ export function exportPackage(
 ): Uint8Array {
   const db = new SQL.Database();
   const now = Math.floor(Date.now() / 1000);
+  const created = new Date(now * 1000);
+  if (created.getHours() < 4) created.setDate(created.getDate() - 1);
+  created.setHours(4, 0, 0, 0);
+  const crt = +created / 1000;
+  const offset = created.getTimezoneOffset();
+  const epoch = collectionDay(crt, offset);
+  const progress = exportProgress(data.revlog);
+  const reviewIds = new Set<number>();
+  const nextCollision = new Map<number, number>();
   try {
     db.run(
       "CREATE TABLE col (id integer primary key, crt integer, mod integer, scm integer, ver integer, dty integer, usn integer, ls integer, conf text, models text, decks text, dconf text, tags text); CREATE TABLE notes (id integer primary key, guid text, mid integer, mod integer, usn integer, tags text, flds text, sfld integer, csum integer, flags integer, data text); CREATE TABLE cards (id integer primary key, nid integer, did integer, ord integer, mod integer, usn integer, type integer, queue integer, due integer, ivl integer, factor integer, reps integer, lapses integer, left integer, odue integer, odid integer, flags integer, data text); CREATE TABLE revlog (id integer primary key, cid integer, usn integer, ease integer, ivl integer, lastIvl integer, factor integer, time integer, type integer); CREATE TABLE graves (usn integer, oid integer, type integer);",
     );
+    const cards = allCards(data);
+    const fieldNames = [...new Set(["Front", "Back", "Source", ...cards.flatMap(c =>
+      Object.keys(c.extra ?? {}).filter(key => !["front", "back", "source"].includes(key.toLowerCase())),
+    )])];
+    const templateNames = new Map(cards.map(c => [c.ord, c.template]));
     const model = {
       id: 1,
       name: "Flipwise Basic",
@@ -281,7 +322,7 @@ export function exportPackage(
       sortf: 0,
       did: 1,
       css: ".card { font-family: Arial; font-size: 20px; text-align: left; }",
-      flds: ["Front", "Back", "Source", "Extra"].map((name, ord) => ({
+      flds: fieldNames.map((name, ord) => ({
         name,
         ord,
         sticky: false,
@@ -289,68 +330,65 @@ export function exportPackage(
         font: "Arial",
         size: 20,
       })),
-      tmpls: [
-        {
-          name: "Card 1",
-          ord: 0,
-          qfmt: "{{Front}}",
-          afmt: "{{FrontSide}}<hr id=answer>{{Back}}<br>{{Source}}",
-          bqfmt: "",
-          bafmt: "",
-        },
-        {
-          name: "Card 2",
-          ord: 1,
-          qfmt: "{{Back}}",
-          afmt: "{{FrontSide}}<hr id=answer>{{Front}}<br>{{Source}}",
-          bqfmt: "",
-          bafmt: "",
-        },
-      ],
-      req: [
-        [0, "all", [0]],
-        [1, "all", [1]],
-      ],
-    };
-    const maxOrd = Math.max(0, ...allCards(data).map((c) => c.ord ?? 0));
-    model.tmpls = Array.from({ length: maxOrd + 1 }, (_, ord) => ({
-      name: `Card ${ord + 1}`,
-      ord,
-      qfmt: ord === 1 ? "{{Back}}" : "{{Front}}",
-      afmt:
-        ord === 1
+      tmpls: Array.from({
+        length: cards.reduce((max, c) => Math.max(max, c.ord ?? 0), 0) + 1,
+      }, (_, ord) => ({
+        name: templateNames.get(ord) ?? `Card ${ord + 1}`,
+        ord,
+        qfmt: ord === 1 ? "{{Back}}" : "{{Front}}",
+        afmt: ord === 1
           ? "{{FrontSide}}<hr id=answer>{{Front}}<br>{{Source}}"
           : "{{FrontSide}}<hr id=answer>{{Back}}<br>{{Source}}",
-      bqfmt: "",
-      bafmt: "",
-    }));
+        bqfmt: "",
+        bafmt: "",
+      })),
+      req: [] as (number | string | number[])[][],
+    };
     model.req = model.tmpls.map((t) => [t.ord, "all", [t.ord === 1 ? 1 : 0]]);
     const decks: Record<string, any> = {};
-    let deckId = 1,
+    let deckId = 2,
       noteId = Date.now(),
+      position = 1,
       cardId = Date.now();
     const noteIds = new Map<string, number>();
+    const escapeText = (input: string) => input.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>");
+    const field = (value: string) => value.replace(/\x1f/g, "&#31;");
+    const deckIds = new Map<string, number>();
+    const addDeck = (name: string) => {
+      const existing = deckIds.get(name);
+      if (existing !== undefined) return existing;
+      const did = name === "Default" ? 1 : deckId++;
+      deckIds.set(name, did);
+      decks[did] = {
+        id: did,
+        name,
+        mod: now,
+        usn: -1,
+        desc: "",
+        dyn: 0,
+        collapsed: false,
+        conf: 1,
+        extendNew: 0,
+        extendRev: 0,
+        newToday: [0, 0],
+        revToday: [0, 0],
+        lrnToday: [0, 0],
+        timeToday: [0, 0],
+      };
+      return did;
+    };
+    addDeck("Default");
     for (const s of data.subjects)
       for (const l of s.lectures) {
-        const did = deckId++;
-        decks[did] = {
-          id: did,
-          name: `${s.name}::${l.title}`,
-          mod: now,
-          usn: -1,
-          desc: "",
-          dyn: 0,
-          collapsed: false,
-          conf: 1,
-          extendNew: 0,
-          extendRev: 0,
-          newToday: [0, 0],
-          revToday: [0, 0],
-          lrnToday: [0, 0],
-          timeToday: [0, 0],
-        };
+        const fallbackPath = [s.collectionLabel ?? "Flipwise", s.name, l.title].join("::");
+        if (!l.cards.length) addDeck(fallbackPath);
         for (const c of l.cards) {
           const imported = c as ImportedCard;
+          const path = imported.deckPath || fallbackPath;
+          const parts = path.split("::");
+          for (let i = 1; i < parts.length; i++) addDeck(parts.slice(0, i).join("::"));
+          const did = addDeck(path);
           const guid = imported.guid ?? `${s.id}/${l.id}/${c.id}`;
           let nid = noteIds.get(guid);
           if (nid === undefined) {
@@ -373,40 +411,60 @@ export function exportPackage(
               -1,
               ` ${(imported.tags ?? []).join(" ")} `,
               [
-                front,
-                back,
+                imported.format === "anki" ? front : escapeText(front),
+                imported.format === "anki" ? back : escapeText(back),
                 imported.source ?? "",
-                JSON.stringify(imported.extra ?? {}),
-              ].join("\x1f"),
+                ...fieldNames.slice(3).map(name => imported.extra?.[name] ?? ""),
+              ].map(field).join("\x1f"),
               front,
               0,
               0,
               "",
             ]);
           }
+          const id = stableCardId(s.id, l.id, c);
+          const state = progress.schedule(imported, id, position++);
+          const cid = cardId++;
           db.run(
             "INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             [
-              cardId++,
+              cid,
               nid,
               did,
               imported.ord ?? 0,
               now,
               -1,
+              state.type,
+              isSuspended(imported) ? -1 : c.buriedUntil && c.buriedUntil > studyDay(created) ? -3 : state.queue,
+              state.due - (dayBased(state.type, state.queue) ? epoch : 0),
+              state.ivl,
+              state.factor,
+              state.reps,
+              state.lapses,
+              state.left,
               0,
               0,
-              imported.queuePosition ?? cardId,
-              0,
-              2500,
-              0,
-              0,
-              0,
-              0,
-              0,
-              0,
-              "",
+              c.flag ?? 0,
+              state.data,
             ],
           );
+          const insertReview = (timestamp: number, ease: number, time: number, row: AnkiReview) => {
+            const requested = timestamp;
+            timestamp = nextCollision.get(requested) ?? requested;
+            while (reviewIds.has(timestamp)) timestamp++;
+            reviewIds.add(timestamp);
+            nextCollision.set(requested, timestamp + 1);
+            db.run("INSERT INTO revlog VALUES (?,?,?,?,?,?,?,?,?)", [
+              timestamp, cid, -1, ease, row.ivl, row.lastIvl,
+              row.factor, time, row.type,
+            ]);
+          };
+          for (const row of imported.ankiSchedule?.administrativeReviews ?? []) {
+            insertReview(row.id, row.ease, row.time, row);
+          }
+          for (const { event, row } of progress.reviews.get(id) ?? []) {
+            insertReview(Date.parse(event.at), grades[event.rating], event.durationMs, row);
+          }
         }
       }
     const dconf = {
@@ -448,7 +506,7 @@ export function exportPackage(
     };
     db.run("INSERT INTO col VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", [
       1,
-      now,
+      crt,
       Date.now(),
       Date.now(),
       11,
@@ -456,7 +514,9 @@ export function exportPackage(
       0,
       0,
       JSON.stringify({
-        nextPos: cardId,
+        nextPos: position,
+        creationOffset: offset,
+        schedVer: 2,
         curDeck: 1,
         activeDecks: [1],
         curModel: 1,
