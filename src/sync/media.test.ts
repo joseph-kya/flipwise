@@ -1,0 +1,450 @@
+import 'fake-indexeddb/auto';
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { decodeBackup, encodeBackup } from '../anki/backup';
+import { mediaType } from '../anki/mediaType';
+import { openReviewStorage } from '../reviewStorage';
+import { DEFAULT_SETTINGS } from '../settings';
+import { MemoryCloud } from './memoryCloud';
+import {
+  buildMediaManifest,
+  collectMediaRefs,
+  extractMediaNames,
+  sha256Hex,
+} from './media';
+import {
+  LEGACY_U,
+  mergePulled,
+  parseRecordKey,
+  pendingCount,
+  recordKey,
+  type CloudDoc,
+} from './merge';
+import { card, cardIds, deck, frontOf, makeDevice, review } from './testkit';
+
+const A = 'uid-alice';
+const B = 'uid-bob';
+
+async function settle(...engines: { sync(): Promise<unknown> }[]) {
+  for (let i = 0; i < 3; i++) for (const e of engines) await e.sync();
+}
+
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const MP3_BYTES = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 9, 8, 7, 6]);
+const WAV_BYTES = new Uint8Array([0x52, 0x49, 0x46, 0x46, 10, 20, 30, 40]);
+
+describe('media domain: SHA-256, MIME types, and references', () => {
+  it('computes FIPS 180-4 SHA-256 matching Node crypto across empty, short, and multi-block inputs', () => {
+    const big = new Uint8Array(131_077);
+    for (let i = 0; i < big.length; i++) big[i] = (i * 31 + 7) & 0xff;
+    for (const input of [new Uint8Array(0), new TextEncoder().encode('abc'), PNG_BYTES, big]) {
+      const expected = createHash('sha256').update(input).digest('hex');
+      expect(sha256Hex(input)).toBe(expected);
+      // Cached second call returns identical digest.
+      expect(sha256Hex(input)).toBe(expected);
+    }
+  });
+
+  it('maps image and audio extensions to MIME types', () => {
+    expect(mediaType('diagram.PNG')).toBe('image/png');
+    expect(mediaType('photo.webp')).toBe('image/webp');
+    expect(mediaType('clip.mp3')).toBe('audio/mpeg');
+    expect(mediaType('voice.wav')).toBe('audio/wav');
+    expect(mediaType('sample.ogg')).toBe('audio/ogg');
+    expect(mediaType('speech.m4a')).toBe('audio/mp4');
+    expect(mediaType('track.opus')).toBe('audio/opus');
+    expect(mediaType('unknown.bin')).toBe('application/octet-stream');
+  });
+
+  it('extracts image and audio references from cards and ignores external URLs', () => {
+    expect(
+      extractMediaNames(
+        '<img src="diagram.png"><img src=\'my%20pic.jpg\'><img src="https://example.com/a.png">[sound:word.mp3][sound:clip%201.ogg]',
+      ).sort(),
+    ).toEqual(['clip 1.ogg', 'diagram.png', 'my pic.jpg', 'word.mp3']);
+
+    const c1 = card(1, 'Look <img src="diagram.png"> [sound:word.mp3]');
+    const c2 = card(2, 'Reuse <img src="diagram.png">');
+    const refs = collectMediaRefs(deck([c1, c2]).subjects);
+    expect(refs.get('diagram.png')).toEqual(['anki:g1:0', 'anki:g2:0']);
+    expect(refs.get('word.mp3')).toEqual(['anki:g1:0']);
+  });
+});
+
+describe('media sync cycles (IndexedDB + in-memory Firestore & Storage)', () => {
+  it('syncs images and audio across two devices, deduplicates blobs by content hash, and is idempotent', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('media-mac', 10_000);
+    const phone = await makeDevice('media-phone', 10_000);
+
+    const c1 = card(1, 'Diagram <img src="diagram.png"> [sound:clip.mp3]');
+    const c2 = card(2, 'Duplicate <img src="diagram-copy.png">');
+    await mac.storage.importDecks(
+      deck([c1, c2], {
+        'diagram.png': PNG_BYTES,
+        'diagram-copy.png': new Uint8Array(PNG_BYTES), // identical content!
+        'clip.mp3': MP3_BYTES,
+      }),
+      [],
+    );
+
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const p = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+
+    await m.engine.sync();
+    // Dedupe: 3 filenames share 2 unique SHA-256 hashes -> only 2 blob uploads!
+    expect(cloud.mediaUploads).toBe(2);
+    expect(cloud.listBlobs(A)).toHaveLength(2);
+
+    // Firestore stores lightweight manifests only (never raw blobs).
+    const mediaDocs = cloud.list(A, 'records').filter((d) => d.id.startsWith('media~'));
+    expect(mediaDocs).toHaveLength(3);
+    for (const d of mediaDocs) {
+      expect(JSON.stringify(d.data).length).toBeLessThan(1024);
+      expect(d.data.d).toMatchObject({
+        hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        filename: expect.any(String),
+        size: expect.any(Number),
+        mime: expect.any(String),
+        refs: expect.any(Array),
+      });
+    }
+    const diagramDoc = mediaDocs.find((d) => d.id === recordKey('media', 'diagram.png'))!;
+    expect(diagramDoc.data.d).toEqual(buildMediaManifest('diagram.png', PNG_BYTES, ['anki:g1:0']));
+    const clipDoc = mediaDocs.find((d) => d.id === recordKey('media', 'clip.mp3'))!;
+    expect(clipDoc.data.d).toEqual(buildMediaManifest('clip.mp3', MP3_BYTES, ['anki:g1:0']));
+
+    // Phone syncs: downloads only 2 unique blobs and writes all 3 filenames!
+    await p.engine.sync();
+    expect(cloud.mediaDownloads).toBe(2);
+    const phoneData = (await phone.state()).data!;
+    expect(phoneData.media['diagram.png']).toEqual(PNG_BYTES);
+    expect(phoneData.media['diagram-copy.png']).toEqual(PNG_BYTES);
+    expect(phoneData.media['clip.mp3']).toEqual(MP3_BYTES);
+
+    // Re-sync is completely idempotent: 0 writes, 0 uploads, 0 downloads.
+    const uploadsBefore = cloud.mediaUploads;
+    const downloadsBefore = cloud.mediaDownloads;
+    const r1 = await m.engine.sync();
+    const r2 = await p.engine.sync();
+    expect(r1.pushedWrites + r2.pushedWrites).toBe(0);
+    expect(cloud.mediaUploads).toBe(uploadsBefore);
+    expect(cloud.mediaDownloads).toBe(downloadsBefore);
+
+    // Importing another filename with already-uploaded bytes on phone requires 0 blob uploads,
+    // and mac fulfills it via local hash copy with 0 blob downloads!
+    phone.clock.now = 20_000;
+    const prevPhone = (await phone.storage.readDecks())!;
+    await phone.storage.importDecks(
+      { ...prevPhone, media: { ...prevPhone.media, 'diagram-alias.png': new Uint8Array(PNG_BYTES) } },
+      [],
+      prevPhone,
+    );
+    await p.engine.sync();
+    expect(cloud.mediaUploads).toBe(uploadsBefore); // exists() hit -> 0 uploads!
+    const macReport = await m.engine.sync();
+    expect(cloud.mediaDownloads).toBe(downloadsBefore); // local copy -> 0 downloads!
+    expect(macReport.media?.copiedLocally).toBe(1);
+    expect((await mac.state()).data!.media['diagram-alias.png']).toEqual(PNG_BYTES);
+  });
+
+  it('never deletes or tombstones remote media on a device that has not downloaded it', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('nodel-mac', 10_000);
+    const phone = await makeDevice('nodel-phone', 10_000);
+
+    await mac.storage.importDecks(
+      deck([card(1, '<img src="diagram.png">'), card(2)], { 'diagram.png': PNG_BYTES, 'clip.mp3': MP3_BYTES }),
+      [],
+    );
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const p = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await m.engine.sync();
+
+    // Phone pulls manifests, but every blob download fails (offline/flaky Storage).
+    cloud.failOnMediaDownload = 1;
+    await p.engine.sync();
+    // Simulate second blob also failing by having phone sync with failing media adapter.
+    const phoneStateMid = await phone.state();
+    expect(phoneStateMid.meta.media?.['diagram.png']?.hash).toBe(sha256Hex(PNG_BYTES));
+    expect(phoneStateMid.meta.media?.['clip.mp3']?.hash).toBe(sha256Hex(MP3_BYTES));
+
+    // Even if phone has NO local bytes yet (e.g. a third device whose downloads all failed)
+    // and edits a card + imports a new deck with its own media, remote media MUST NOT be deleted!
+    const tablet = await makeDevice('nodel-tablet', 15_000);
+    const failingMedia = {
+      ...cloud.mediaAs(A),
+      download: async () => { throw Object.assign(new Error('storage offline'), { code: 'unavailable' }); },
+    };
+    const t = await tablet.signIn(A, cloud.as(A), failingMedia);
+    const tFirst = await t.engine.sync();
+    expect(tFirst.media?.failed).toBe(2);
+    expect((await tablet.state()).data?.media).toEqual({});
+    expect(Object.keys((await tablet.state()).meta.media ?? {}).sort()).toEqual(['clip.mp3', 'diagram.png']);
+
+    // Tablet edits card 1 and adds a new file WITHOUT having downloaded diagram.png or clip.mp3!
+    tablet.clock.now = 25_000;
+    const tabletBase = (await tablet.storage.readDecks())!;
+    await tablet.storage.importDecks(
+      deck([card(1, 'Edited on tablet <img src="diagram.png">'), card(2)], { 'voice.wav': WAV_BYTES }),
+      [],
+      tabletBase,
+    );
+    await t.engine.sync();
+
+    // Neither diagram.png nor clip.mp3 was tombstoned in Firestore!
+    for (const name of ['diagram.png', 'clip.mp3']) {
+      const doc = cloud.list(A, 'records').find((d) => d.id === recordKey('media', name))!;
+      expect(doc.data.del).toBeUndefined();
+      expect(doc.data.d).toBeTruthy();
+    }
+
+    // When tablet regains healthy Storage access and retries, it downloads both missing files,
+    // and mac receives tablet's new voice.wav + card edit!
+    const tHealthy = await tablet.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await settle(tHealthy.engine, m.engine);
+    const finalTablet = (await tablet.state()).data!;
+    const finalMac = (await mac.state()).data!;
+    expect(finalTablet.media['diagram.png']).toEqual(PNG_BYTES);
+    expect(finalTablet.media['clip.mp3']).toEqual(MP3_BYTES);
+    expect(finalTablet.media['voice.wav']).toEqual(WAV_BYTES);
+    expect(finalMac.media['voice.wav']).toEqual(WAV_BYTES);
+    expect(frontOf(finalMac, 1)).toBe('Edited on tablet <img src="diagram.png">');
+  });
+
+  it('preserves background-downloaded media when a stale tab writes a deck update', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('rebase-mac', 10_000);
+    const phone = await makeDevice('rebase-phone', 10_000);
+    await mac.storage.importDecks(deck([card(1)], { 'diagram.png': PNG_BYTES }), []);
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await m.engine.sync();
+
+    // Phone syncs metadata first with downloads blocked, then opens a stale tab snapshot.
+    const blockedMedia = {
+      ...cloud.mediaAs(A),
+      download: async () => { throw new Error('offline'); },
+    };
+    const pBlocked = await phone.signIn(A, cloud.as(A), blockedMedia);
+    await pBlocked.engine.sync();
+    const staleTab = await phone.openTab();
+    const staleCopy = (await staleTab.readDecks())!;
+    expect(staleCopy.media).toEqual({});
+
+    // Background media sync succeeds and writes diagram.png into IndexedDB.
+    const pHealthy = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await pHealthy.engine.syncMedia();
+    expect((await phone.storage.readDecks())!.media['diagram.png']).toEqual(PNG_BYTES);
+
+    // Stale tab now saves a study-option / deck change derived from staleCopy (which had media: {}).
+    const updated = {
+      ...staleCopy,
+      subjects: staleCopy.subjects.map((s) => ({ ...s, dailyNew: 9 })),
+    };
+    await staleTab.importDecks(updated, [], staleCopy);
+    expect((await phone.storage.readDecks())!.media['diagram.png']).toEqual(PNG_BYTES);
+  });
+
+  it('propagates explicit user media deletions via tombstones and resolves delete vs re-import by LWW', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('del-mac', 10_000);
+    const phone = await makeDevice('del-phone', 10_000);
+
+    await mac.storage.importDecks(deck([card(1)], { 'diagram.png': PNG_BYTES, 'clip.mp3': MP3_BYTES }), []);
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const p = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await settle(m.engine, p.engine);
+    expect((await phone.state()).data!.media['diagram.png']).toEqual(PNG_BYTES);
+
+    // Explicit delete on mac removes diagram.png on both devices, keeping clip.mp3 intact.
+    mac.clock.now = 20_000;
+    await mac.storage.deleteMedia(['diagram.png']);
+    await settle(m.engine, p.engine);
+    expect((await mac.state()).data!.media['diagram.png']).toBeUndefined();
+    expect((await phone.state()).data!.media['diagram.png']).toBeUndefined();
+    expect((await phone.state()).data!.media['clip.mp3']).toEqual(MP3_BYTES);
+
+    // Newer re-import on phone resurrects diagram.png on both devices.
+    phone.clock.now = 30_000;
+    const base = (await phone.storage.readDecks())!;
+    await phone.storage.importDecks({ ...base, media: { ...base.media, 'diagram.png': PNG_BYTES } }, [], base);
+    await settle(p.engine, m.engine);
+    expect((await mac.state()).data!.media['diagram.png']).toEqual(PNG_BYTES);
+    expect((await phone.state()).data!.media['diagram.png']).toEqual(PNG_BYTES);
+  });
+
+  it('recovers from upload failure, download failure, and corrupted bytes without losing media', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('retry-mac', 10_000);
+    const phone = await makeDevice('retry-phone', 10_000);
+
+    await mac.storage.importDecks(
+      deck([card(1)], { 'diagram.png': PNG_BYTES, 'clip.mp3': MP3_BYTES }),
+      [review('r1', 1, '2026-11-01T08:00:00.000Z')],
+    );
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const p = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+
+    // Upload #2 fails transiently: cards, review, and blob #1 STILL sync; blob #2 stays dirty!
+    cloud.failOnMediaUpload = 2;
+    const first = await m.engine.sync();
+    expect(first.media?.uploaded).toBe(1);
+    expect(first.media?.failed).toBe(1);
+    expect(cloud.list(A, 'records').filter((d) => d.id.startsWith('media~'))).toHaveLength(1);
+    expect(cloud.list(A, 'reviews')).toHaveLength(1);
+    expect(pendingCount((await mac.state()).meta)).toBe(1); // the failed manifest stays queued
+
+    // Retry uploads ONLY the remaining blob (2 total successful uploads, never re-uploading #1).
+    cloud.failOnMediaUpload = null;
+    const retry = await m.engine.sync();
+    expect(retry.media?.uploaded).toBe(1);
+    expect(retry.media?.failed).toBe(0);
+    expect(pendingCount((await mac.state()).meta)).toBe(0);
+    expect(cloud.list(A, 'records').filter((d) => d.id.startsWith('media~'))).toHaveLength(2);
+
+    // On phone, first download is corrupted (SHA-256 mismatch): rejected, never stored corrupt!
+    cloud.corruptNextMediaDownload = true;
+    const pFirst = await p.engine.sync();
+    expect(pFirst.media?.failed).toBe(1);
+    expect(pFirst.media?.downloaded).toBe(1);
+    const storedAfterCorrupt = (await phone.state()).data!.media;
+    expect(Object.keys(storedAfterCorrupt)).toHaveLength(1);
+    for (const [name, bytes] of Object.entries(storedAfterCorrupt)) {
+      expect(sha256Hex(bytes)).toBe((await phone.state()).meta.media![name].hash);
+    }
+
+    // Next retry downloads the remaining valid blob; both files match byte-for-byte.
+    const pRetry = await p.engine.syncMedia();
+    expect(pRetry.downloaded).toBe(1);
+    expect(pRetry.failed).toBe(0);
+    const finalPhone = (await phone.state()).data!.media;
+    expect(finalPhone['diagram.png']).toEqual(PNG_BYTES);
+    expect(finalPhone['clip.mp3']).toEqual(MP3_BYTES);
+  });
+
+  it('stays compatible with older clients that ignore media~ records', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('compat-mac', 10_000);
+    await mac.storage.importDecks(
+      deck([card(1, 'v1 <img src="diagram.png">'), card(2)], { 'diagram.png': PNG_BYTES }),
+      [],
+    );
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await m.engine.sync();
+
+    // Simulate an older client whose parseRecordKey rejects 'media': it pulls the exact same
+    // Firestore records collection, skips unknown collections, edits card 1, and pushes back.
+    const allPulled: CloudDoc[] = await cloud.as(A).pull(A, 'records', 0);
+    expect(allPulled.some((d) => d.id.startsWith('media~'))).toBe(true);
+    const legacyParse = (key: string) => {
+      const p = parseRecordKey(key);
+      return p && p.c !== 'media' ? p : null;
+    };
+    const oldClientPulled = allPulled.filter((d) => legacyParse(d.id) !== null);
+    const oldDevice = await makeDevice('compat-old', 20_000);
+    const oldSnap = await oldDevice.local.load();
+    const merged = mergePulled(oldSnap, { records: oldClientPulled, reviews: [] }, { full: true, isSyncable: () => true });
+    expect(cardIds(merged.state.data)).toEqual(['anki:g1:0', 'anki:g2:0']);
+
+    // Older client edits card 1 and pushes ONLY card~ (never touches media~ docs).
+    const cardDoc = allPulled.find((d) => d.id === recordKey('card', 'anki:g1:0'))!;
+    await cloud.as(A).commit(A, [{
+      collection: 'records',
+      id: cardDoc.id,
+      merge: false,
+      data: {
+        ...cardDoc.data,
+        u: 25_000,
+        dev: 'old-client',
+        h: 'old-edit-hash',
+        d: { ...(cardDoc.data.d as object), front: 'v2 from old client <img src="diagram.png">' },
+      },
+    }]);
+
+    // New clients sync and get the older client's card edit WITH media completely intact.
+    const phone = await makeDevice('compat-new', 10_000);
+    const p = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await m.engine.sync();
+    await p.engine.sync();
+    expect(frontOf((await mac.state()).data, 1)).toBe('v2 from old client <img src="diagram.png">');
+    expect(frontOf((await phone.state()).data, 1)).toBe('v2 from old client <img src="diagram.png">');
+    expect((await phone.state()).data!.media['diagram.png']).toEqual(PNG_BYTES);
+  });
+
+  it('isolates media blobs and manifests across account switches and storage rules', async () => {
+    const cloud = new MemoryCloud();
+    const dev = await makeDevice('switch-media', 10_000);
+    await dev.storage.importDecks(deck([card(1)], { 'alice.png': PNG_BYTES }), []);
+    const alice = await dev.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await alice.engine.sync();
+    expect(cloud.listBlobs(A)).toHaveLength(1);
+
+    // Bob signs in on the same device: sees empty library, uploads none of Alice's media,
+    // and cannot access Alice's storage tree.
+    const bob = await dev.signIn(B, cloud.as(B), cloud.mediaAs(B));
+    expect(bob.prep).toBe('switched');
+    expect((await dev.state()).data).toBeNull();
+    await bob.engine.sync();
+    expect(cloud.listBlobs(B)).toHaveLength(0);
+    await expect(cloud.mediaAs(B).download(A, sha256Hex(PNG_BYTES))).rejects.toMatchObject({ code: 'storage/unauthorized' });
+
+    // Alice signs back in: her media and manifests return intact.
+    const aliceBack = await dev.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    expect(aliceBack.prep).toBe('switched');
+    expect((await dev.state()).data!.media['alice.png']).toEqual(PNG_BYTES);
+  });
+
+  it('includes synced images and audio in PR #1 full backup and restore', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('bak-mac', 10_000);
+    const phone = await makeDevice('bak-phone', 10_000);
+    const fresh = await makeDevice('bak-restore', 10_000);
+
+    await mac.storage.importDecks(
+      deck([card(1, '<img src="diagram.png"> [sound:clip.mp3]')], { 'diagram.png': PNG_BYTES, 'clip.mp3': MP3_BYTES }),
+      [review('rev-1', 1, '2026-11-01T08:00:00.000Z')],
+    );
+    const m = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const p = await phone.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await m.engine.sync();
+    await p.engine.sync();
+
+    const phoneSnap = await phone.state();
+    const json = encodeBackup({
+      data: phoneSnap.data,
+      events: phoneSnap.events,
+      settings: DEFAULT_SETTINGS,
+      showDemo: false,
+      demoStudy: { courses: {}, lectures: {} },
+      sources: [],
+    });
+    const decoded = decodeBackup(json);
+    await fresh.storage.restoreBackup(decoded);
+
+    const restored = await fresh.state();
+    expect(restored.data!.media['diagram.png']).toEqual(PNG_BYTES);
+    expect(restored.data!.media['clip.mp3']).toEqual(MP3_BYTES);
+    expect(restored.meta.media?.['diagram.png']?.hash).toBe(sha256Hex(PNG_BYTES));
+    expect(restored.meta.media?.['clip.mp3']?.hash).toBe(sha256Hex(MP3_BYTES));
+  });
+
+  it('migrates pre-existing local media on a previously signed-in device on startup', async () => {
+    const dbName = `flipwise-media-migrate-${Date.now()}`;
+    const first = await openReviewStorage({ name: dbName });
+    await first.storage.importDecks(deck([card(1)], { 'legacy.png': PNG_BYTES }), []);
+    await first.storage.sync!.prepareAccount(A);
+    // Strip media records from meta to simulate a database created before Feature 9 existed.
+    const snap = await first.storage.sync!.load();
+    const preFeatureMeta = { ...snap.meta, records: { ...snap.meta.records } };
+    delete preFeatureMeta.media;
+    delete preFeatureMeta.records[recordKey('media', 'legacy.png')];
+    await first.storage.sync!.commit(A, snap.meta.rev, { ...snap, meta: preFeatureMeta }, { data: false, events: false, settings: false });
+
+    // Reopen storage: startup migration registers legacy.png at LEGACY_U with dirty: true.
+    const reopened = await openReviewStorage({ name: dbName });
+    const after = await reopened.storage.sync!.load();
+    const rec = after.meta.records[recordKey('media', 'legacy.png')];
+    expect(rec).toMatchObject({ u: LEGACY_U, dirty: true });
+    expect(after.meta.media?.['legacy.png']?.hash).toBe(sha256Hex(PNG_BYTES));
+  });
+});

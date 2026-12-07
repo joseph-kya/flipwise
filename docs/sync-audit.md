@@ -41,7 +41,13 @@ mutation-checked (turning it off makes at least one test fail).
 
 - **Notes Sources (`src/sources/*`)**. These live in a separate IndexedDB database (`flipwise-sources`) that the account stash/restore doesn't cover. Syncing them as they are would upload account A's sources into account B after an account switch. It would also need cross-database writes that can't be atomic with the sync meta. The clean path is to move them into the main `flipwise` database (v4 store `sources`), let every write go through `LogStorage` (stamped in the same transaction, included in stashes), and sync them as `source~<id>` records. Each source is a few to a few hundred KB, under the 900 KB record cap, and old clients ignore the unknown collection. That's a self-contained follow-up, not a patch.
 - **AI chats.** They're stored in `localStorage` per scope and rewritten whole on every turn. Syncing them per thread would cost a write per answer, and they aren't study data. Same path as Sources if wanted later.
-- **Imported media.** Images can be many MB, and Firestore docs cap at 1 MiB, so this would need Cloud Storage plus rules. Media stays device-only. Re-importing the `.apkg` restores it.
+
+### Added after the audit: imported media sync
+
+- **Imported media (images and audio)** now syncs via lightweight Firestore manifest records (`users/{uid}/records/media~<encodedFilename>`, carrying `{ hash, filename, size, mime, refs }` — never raw blobs) paired with content-addressed blobs in Firebase Cloud Storage (`users/{uid}/media/<sha256>`, owner-only `storage.rules`, 20 MiB per-file cap).
+- Blobs deduplicate by SHA-256 hash on both upload and download, transfer lazily in the background with bounded concurrency and exponential-backoff retry, and are verified by SHA-256 before writing locally.
+- Missing local bytes never auto-tombstone a media manifest (a device that hasn't downloaded remote media cannot delete it); tombstones are created only on explicit user deletes (`deleteMedia`) or confirmed backup restores removing locally present media.
+- Older clients ignore `media~*` records via `parseRecordKey`. Tested against the Auth + Firestore + Storage emulators (`npm run test:emulator`); going live in production requires enabling Cloud Storage (Blaze plan).
 
 ## Compatibility and migrations
 

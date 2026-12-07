@@ -10,8 +10,8 @@ what the adversarial review found (see the last section).
   Firebase is never downloaded. Configured clients preload auth at startup so the onboarding gate can restore an existing session before showing Welcome.
 - **Sync never loses data.** Every merge is per record (or per review), never per collection, and
   every step is idempotent, so retrying after any crash is safe.
-- **Cheap.** Stay far inside Spark (50k reads / 20k writes per day).
-- Not a goal (yet): media blobs, real-time listeners, sharing between users.
+- **Cheap.** Stay far inside Spark (50k reads / 20k writes per day) for Firestore; media blobs use Cloud Storage (deduplicated by SHA-256) and require Blaze if enabled in production.
+- Not a goal (yet): real-time listeners, sharing between users.
 
 ## What syncs
 
@@ -21,6 +21,7 @@ what the adversarial review found (see the last section).
 | Imported subjects (`Subject` minus lectures) | `subject` records | LWW per record |
 | Lectures / Anki decks (`Lecture` minus cards) | `deck` records | LWW per record |
 | Cards (`ImportedCard`, which carry their note's fields, tags and guid) | `card` records | LWW per record |
+| Imported media (images + audio) | `media` manifest records in Firestore + content-addressed blobs (`users/{uid}/media/{sha256}`) in Cloud Storage | LWW per filename manifest; explicit-delete tombstones only; blobs deduped by SHA-256 |
 | Appearance + study settings (`AppearanceSettings`) | one `settings` record | LWW per field (`f`), see docs/sync-audit.md |
 
 There is no separate note entity in Flipwise. A note's fields are carried by each of its cards,
@@ -32,15 +33,11 @@ and a re-import updates all sibling cards in the same local write.
 - Demo review history (`demo: true`).
 - Any review of a built-in demo card (card id in the demo catalog).
 - `showDemo`, the "demo cleared" flag, and package metadata (`packageName`, `warnings`).
-- **Media blobs.** Anki images are kept in the local blob only. Firestore documents must stay under
-  1 MiB and media can be many MB, so syncing them would need Cloud Storage. Until then a card
-  that references an image shows its text on other devices, but not the image. Re-importing the
-  `.apkg` on that device restores the images.
 
 ## Types
 
 ```ts
-type RecordCollection = 'subject' | 'deck' | 'card' | 'settings';
+type RecordCollection = 'subject' | 'deck' | 'card' | 'settings' | 'media';
 type RecordKey = `${RecordCollection}~${string}`;      // also the Firestore doc id (id is URI-encoded)
 
 interface RecMeta {          // per record, stored locally in sync meta
@@ -82,7 +79,20 @@ users/{uid}/reviews/{yyyy-mm-dd}            // UTC day of the review's `at`
   { e: { [reviewId]: "<compact JSON string>" },
     d: { [reviewId]: true },                // tombstones (undo), never removed
     srv: serverTimestamp() }
+
+Cloud Storage (`storage.rules`, owner-only, <= 20 MiB per blob):
+users/{uid}/media/{sha256}                  // immutable content-addressed media blob
 ```
+
+- Media manifests live in `users/{uid}/records/media~{encodedFilename}` with
+  `d = { hash, filename, size, mime, refs }`. Raw bytes never enter Firestore. Older clients ignore
+  unknown `media` collections via `parseRecordKey`.
+- Blobs upload before their `media~*` manifest pushes, deduplicated by SHA-256 across filenames
+  and devices. Downloads run lazily in the background (concurrency 3, exponential-backoff retry),
+  reuse matching local hashes with zero network calls, and verify SHA-256 before writing locally.
+- Missing local bytes never auto-tombstone a media manifest; tombstones are created only on
+  explicit user deletes (`deleteMedia`) or confirmed backup restores removing locally present media.
+  If Cloud Storage is unavailable or not configured, cards, reviews and settings still sync normally.
 
 - Review buckets are written with `set(…, { merge: true })`. Firestore merges nested map fields,
   so two devices that append to the same day at the same time both survive. The bucket is a
@@ -269,7 +279,9 @@ detection.
 
 ## Known limitations
 
-- Media isn't synced (see above).
+- Production media sync requires Cloud Storage (Firebase Blaze plan) plus deploying `storage.rules`;
+  when Storage is unavailable or unconfigured, cards/reviews/settings continue syncing and media
+  stays local until Storage is enabled.
 - LWW is per card, not per field. Concurrent re-imports of different versions of the same note on
   two devices keep one whole version.
 - Another uid's stash stays on the device until that account signs in again. Nothing is deleted
@@ -347,10 +359,7 @@ first-sync upload, conditional `markPushed`, skew window and the storage binding
 | Missing config | Account section renders nothing and Firebase is never imported (jsdom test). |
 | Duplicate auth callbacks | A `preparing` guard stops a second engine or poller from starting for the same uid. (Code review; not unit-tested.) |
 
-Emulator proof (`npm run test:emulator`): two real Firebase clients signed in as one emulator user
-exchange offline reviews and edits through Firestore, including a review id containing `.`
-and `:` as a map key. A second sync writes nothing. Another user, and a signed-out client, get
-`permission-denied` from `firestore.rules` for reads, queries and writes.
+Emulator proof (`npm run test:emulator`): runs Auth, Firestore, and Storage emulators (`demo-flipwise`). Two real Firebase clients signed in as one emulator user exchange offline reviews and edits through Firestore (including a review id containing `.` and `:` as a map key) and complete a full `.apkg` image + audio media sync round trip (import on A → content-deduped upload/download → `.apkg` export and full backup/restore on B). A second sync writes nothing. Another user, and a signed-out client, get `permission-denied` from `firestore.rules` and `storage/unauthorized` from `storage.rules`.
 
 ### Costs found in review
 

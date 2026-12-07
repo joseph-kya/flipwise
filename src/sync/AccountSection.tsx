@@ -56,7 +56,7 @@ export function AccountSection({ account, snapshot }: { account: AccountControll
   return phase === 'signedIn' && user ? (
     <SettingsSection
       ariaLabel="Account"
-      footer="Cards, review history and settings sync across your devices. Images stay on the device that imported them."
+      footer="Cards, media, review history and settings sync across your devices."
     >
       <Group ariaLabel="Account">
         <Row leading={<Avatar name={user.name} photoURL={user.photoURL} />} title={user.name} subtitle={user.email || undefined} />

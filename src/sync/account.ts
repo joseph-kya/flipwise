@@ -33,6 +33,7 @@ const DEBOUNCE_MS = 15_000;
 const MAX_WAIT_MS = 60_000;
 const POLL_MS = 5 * 60_000;
 const RESUME_SYNC_MS = 30_000;
+const MEDIA_RETRY_BASE_MS = 5_000;
 
 const hint = {
   set: (on: boolean) => { try { if (on) localStorage.setItem(HINT_KEY, '1'); else localStorage.removeItem(HINT_KEY); } catch { /* ignore */ } },
@@ -57,6 +58,8 @@ export class AccountController {
   private firstPendingAt = 0;
   private lastSuccessfulSyncAt = -Infinity;
   private poll: ReturnType<typeof setInterval> | null = null;
+  private mediaRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private mediaRetryDelay = 0;
   private cleanup: (() => void)[] = [];
   private disposed = false;
   private authSeq = 0;
@@ -212,6 +215,8 @@ export class AccountController {
     const engine: SyncEngine = new SyncEngine({
       local,
       cloud: this.client!.cloud,
+      media: this.client!.media,
+      backgroundMedia: true,
       uid: user.uid,
       isSyncable: isSyncableReview,
       syncGame: async () => {
@@ -220,6 +225,15 @@ export class AccountController {
       },
       isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
       onApplied: (state) => { if (this.engine === engine) this.callbacks.onApplied(state); },
+      onMediaStatus: (report) => {
+        if (this.engine !== engine) return;
+        void this.refreshPending();
+        if (report.failed > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          this.scheduleMediaRetry(engine);
+        } else {
+          this.clearMediaRetry();
+        }
+      },
       // A stopped engine (signed out / switched) may still finish a cycle: ignore it.
       onStatus: (status) => {
         if (this.engine !== engine) return;
@@ -236,9 +250,28 @@ export class AccountController {
     void this.syncNow();
   }
 
+  private clearMediaRetry() {
+    if (this.mediaRetryTimer) clearTimeout(this.mediaRetryTimer);
+    this.mediaRetryTimer = null;
+    this.mediaRetryDelay = 0;
+  }
+
+  private scheduleMediaRetry(engine: SyncEngine) {
+    if (this.mediaRetryTimer) clearTimeout(this.mediaRetryTimer);
+    this.mediaRetryDelay = this.mediaRetryDelay
+      ? Math.min(this.mediaRetryDelay * 2, POLL_MS)
+      : MEDIA_RETRY_BASE_MS;
+    this.mediaRetryTimer = setTimeout(() => {
+      this.mediaRetryTimer = null;
+      if (this.engine !== engine) return;
+      void engine.syncMedia().catch(() => undefined);
+    }, this.mediaRetryDelay);
+  }
+
   private stopEngine() {
     if (this.timer) clearTimeout(this.timer);
     if (this.poll) clearInterval(this.poll);
+    this.clearMediaRetry();
     this.timer = null;
     this.poll = null;
     this.firstPendingAt = 0;
@@ -269,7 +302,7 @@ export class AccountController {
   }
 
   private async countPending(uid: string): Promise<number> {
-    return (await this.storage.sync!.pending()) + gameRepository.pending(uid).length;
+    return (await this.storage.sync!.pending(Boolean(this.client?.media))) + gameRepository.pending(uid).length;
   }
 
   syncNow() { return this.sync(false); }
@@ -326,7 +359,7 @@ export class AccountController {
     if (!client) return;
     if (!force) {
       await Promise.race([this.syncNow(), new Promise((r) => setTimeout(r, 8_000))]);
-      const pending = (this.storage.sync ? await this.storage.sync.pending() : 0) +
+      const pending = (this.storage.sync ? await this.storage.sync.pending(Boolean(this.client?.media)) : 0) +
         (this.uid ? gameRepository.pending(this.uid).length : 0);
       if (pending > 0) { this.set({ confirmSignOut: pending }); return; }
     }

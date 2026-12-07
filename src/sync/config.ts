@@ -10,7 +10,7 @@ export interface FirebaseWebConfig {
 
 export interface FirebaseSetup {
   config: FirebaseWebConfig;
-  /** Talk to local emulators (auth :9099, firestore :8080). Only via VITE_FIREBASE_EMULATOR=1. */
+  /** Talk to local emulators (auth :9099, firestore :8080, storage :9199). Only via VITE_FIREBASE_EMULATOR=1. */
   emulator: boolean;
 }
 
@@ -31,7 +31,14 @@ export function firebaseSetup(env: Env = import.meta.env as Env): FirebaseSetup 
     // Emulators accept any key; a demo- project id guarantees the real project is never touched.
     return {
       emulator,
-      config: { ...config, apiKey: config.apiKey || 'demo-key', authDomain: '127.0.0.1', projectId: 'demo-flipwise', appId: config.appId || 'demo-app' },
+      config: {
+        ...config,
+        apiKey: config.apiKey || 'demo-key',
+        authDomain: '127.0.0.1',
+        projectId: 'demo-flipwise',
+        storageBucket: config.storageBucket || 'demo-flipwise.appspot.com',
+        appId: config.appId || 'demo-app',
+      },
     };
   }
   if (!config.apiKey || !config.authDomain || !config.projectId || !config.appId) return null;

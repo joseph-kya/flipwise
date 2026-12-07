@@ -18,10 +18,13 @@ import {
   type Auth,
 } from 'firebase/auth';
 import { connectFirestoreEmulator, initializeFirestore, type Firestore } from 'firebase/firestore/lite';
+import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
 import type { CloudAdapter } from './engine';
+import type { MediaCloudAdapter } from './media';
 import type { FirebaseSetup } from './config';
 import { markRedirect, redirectPending, redirectReturnMessage } from './authRecovery';
 import { firestoreAdapter } from './firestoreAdapter';
+import { firebaseStorageAdapter } from './storageAdapter';
 
 export interface AccountUser {
   uid: string;
@@ -37,9 +40,10 @@ export interface FirebaseClient {
   /** Error from a sign-in redirect that just returned, if any. */
   redirectError: Promise<string | null>;
   cloud: CloudAdapter;
+  media?: MediaCloudAdapter;
 }
 
-let instance: { app: FirebaseApp; auth: Auth; db: Firestore } | null = null;
+let instance: { app: FirebaseApp; auth: Auth; db: Firestore; storage: FirebaseStorage | null } | null = null;
 
 /** Detect installed display mode for callers that need installation-specific UI. */
 export function isStandalonePwa(): boolean {
@@ -72,13 +76,18 @@ export function createFirebaseClient(setup: FirebaseSetup): FirebaseClient {
     });
     // Firestore Lite (REST, no cache): our IndexedDB outbox is the offline story, so no second local copy.
     const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
+    let storage: FirebaseStorage | null = null;
+    if (setup.config.storageBucket) {
+      storage = getStorage(app);
+    }
     if (setup.emulator) {
       connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
       connectFirestoreEmulator(db, '127.0.0.1', 8080);
+      if (storage) connectStorageEmulator(storage, '127.0.0.1', 9199);
     }
-    instance = { app, auth, db };
+    instance = { app, auth, db, storage };
   }
-  const { auth, db } = instance;
+  const { auth, db, storage } = instance;
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
 
@@ -114,5 +123,6 @@ export function createFirebaseClient(setup: FirebaseSetup): FirebaseClient {
     },
     signOut: () => fbSignOut(auth),
     cloud: firestoreAdapter(db),
+    ...(storage ? { media: firebaseStorageAdapter(storage) } : {}),
   };
 }
