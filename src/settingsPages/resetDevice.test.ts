@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { clearFlipwiseKeys } from './resetDevice';
+import { BACKUPS_DATABASE_NAME } from '../safety/dailyBackup';
+import { clearFlipwiseKeys, FLIPWISE_DATABASES } from './resetDevice';
 
 it('clears adjacent Flipwise keys without touching keys for other apps', () => {
   const entries = new Map([
@@ -18,4 +19,8 @@ it('clears adjacent Flipwise keys without touching keys for other apps', () => {
   clearFlipwiseKeys(storage);
 
   expect([...entries]).toEqual([['another-app.flipwise', 'keep']]);
+});
+
+it('includes the device-local daily backups database when resetting device data', () => {
+  expect(FLIPWISE_DATABASES).toContain(BACKUPS_DATABASE_NAME);
 });

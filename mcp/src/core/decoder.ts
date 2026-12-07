@@ -313,6 +313,10 @@ export function materializeLibrary(docs: readonly CloudDoc[]): MaterializedLibra
       ...(typeof d.ord === 'number' ? { ord: d.ord } : {}),
       ...(typeof d.template === 'string' ? { template: d.template } : {}),
       ...(typeof d.format === 'string' ? { format: d.format } : {}),
+      suspended: d.suspended === true || (d.suspended === undefined &&
+        (d.ankiSchedule as { queue?: number } | undefined)?.queue === -1),
+      ...(typeof d.buriedUntil === 'string' ? { buriedUntil: d.buriedUntil } : {}),
+      ...(typeof d.flag === 'number' ? { flag: d.flag } : {}),
       ...(typeof d.queuePosition === 'number' ? { queuePosition: d.queuePosition } : {}),
       subjectId,
       lessonId,

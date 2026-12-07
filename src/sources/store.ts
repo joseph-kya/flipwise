@@ -33,9 +33,12 @@ function openDb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+async function withStore<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>, required = false): Promise<T | undefined> {
   const db = await openDb();
-  if (!db) return undefined;
+  if (!db) {
+    if (required) throw new Error('Source notes storage is unavailable.');
+    return undefined;
+  }
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
@@ -56,6 +59,18 @@ export function loadSources(): Promise<Source[]> {
     .catch(() => undefined)
     .then((rows) => (cache = new Map((rows ?? []).map((row) => [row.id, row]))));
   return loading.then((map) => [...map.values()]);
+}
+
+/** Replace device-local sources in one transaction after a confirmed library restore. */
+export async function replaceSources(sources: readonly Source[]): Promise<void> {
+  await withStore('readwrite', store => {
+    const cleared = store.clear();
+    for (const source of sources) store.put(source);
+    return cleared;
+  }, true);
+  cache = new Map(sources.map(source => [source.id, source]));
+  loading = null;
+  listeners.forEach(listener => listener());
 }
 
 export const peekSources = (): Source[] | null => (cache ? [...cache.values()] : null);

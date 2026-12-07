@@ -9,8 +9,10 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firestore } from 'firebase/firestore/lite';
 import { afterAll, describe, expect, it } from 'vitest';
-import { allCards } from '../anki/types';
+import { bulkEdit } from '../search/bulkCards';
+import { allCards, type ImportedData } from '../anki/types';
 import { replay } from '../scheduler';
+import { DEFAULT_EASY_DAYS } from '../settings';
 import { firestoreAdapter } from './firestoreAdapter';
 import { card, cardIds, deck, frontOf, makeDevice, review } from './testkit';
 
@@ -57,9 +59,10 @@ describe('Firebase emulator sync', () => {
 
     // Both study offline (no sync), and both edit card 1; the phone's edit is later.
     await macDev.storage.append(review('mac-offline', 1, '2026-11-20T09:00:00.000Z', 'again'));
-    await phoneDev.storage.append(review('phone-offline', 2, '2026-11-20T10:00:00.000Z', 'easy'));
+    await phoneDev.storage.append(review('phone-offline', 2, '2026-11-20T10:00:00.000Z', 'easy', { scheduledDays: 9 }));
     macDev.clock.now = 20_000;
     await macDev.storage.importDecks(deck([card(1, 'mac edit'), card(2)]), []);
+    await macDev.setSettings({ loadBalance: true });
     phoneDev.clock.now = 30_000;
     const before = await phoneDev.state();
     const raw = '<pre><code>  a &lt; b\n    c</code></pre>  ';
@@ -69,6 +72,7 @@ describe('Firebase emulator sync', () => {
     const previous = replay(before.events).get('anki:g1:0')!;
     expect(previous.due).toBeInstanceOf(Date);
     expect(replay(after.events).get('anki:g1:0')).toEqual(previous);
+    await phoneDev.setSettings({ easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' } });
 
     for (let i = 0; i < 2; i++) { await m.engine.sync(); await p.engine.sync(); }
     const a = await macDev.state(), b = await phoneDev.state();
@@ -77,11 +81,73 @@ describe('Firebase emulator sync', () => {
     expect(frontOf(a.data, 1)).toBe(raw);
     expect(frontOf(b.data, 1)).toBe(raw);
     expect(allCards(b.data!)[0].fields.Front).toBe(raw);
+    expect(a.events.find((e) => e.id === 'phone-offline')?.scheduledDays).toBe(9);
+    expect(macDev.settings.loadBalance).toBe(true);
+    expect(phoneDev.settings.loadBalance).toBe(true);
+    expect(macDev.settings.easyDays).toEqual({ ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' });
+    expect(phoneDev.settings.easyDays).toEqual({ ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' });
     expect([...replay(a.events)]).toEqual([...replay(b.events)]);
+    expect(replay(a.events).get('anki:g2:0')?.scheduled_days).toBe(9);
 
     // Idempotent: another round writes nothing.
     const again = await m.engine.sync();
     expect(again.pushedWrites).toBe(0);
+
+    macDev.clock.now = 40_000;
+    await macDev.storage.importDecks(deck([{ ...card(1, 'phone edit'), suspended: true, flag: 5 }, card(2)]), []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({ suspended: true, flag: 5 });
+
+    // Simulate an older client rebuilding the card without its unknown fields.
+    phoneDev.clock.now = 50_000;
+    await phoneDev.storage.importDecks(deck([card(1, 'legacy reimport'), card(2)]), []);
+    await p.engine.sync();
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({
+      front: 'legacy reimport', suspended: true, flag: 5,
+    });
+
+    let undoStatus!: (current: ImportedData) => ImportedData;
+    await macDev.storage.importDecks(current => {
+      const result = bulkEdit(current, ['anki:g2:0'], { kind: 'status', patch: { suspended: true, flag: 3 } });
+      undoStatus = result.undo;
+      return result.data;
+    }, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[1]).toMatchObject({ suspended: true, flag: 3 });
+    await macDev.storage.importDecks(undoStatus, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[1]).toMatchObject({ suspended: false, flag: 0 });
+
+    const selected = ['anki:g1:0'];
+    await macDev.storage.importDecks(current => bulkEdit(current, selected, { kind: 'tag', tag: 'coverage' }).data, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect((await phoneDev.state()).data?.subjects[0].lectures[0].cards[0]).toMatchObject({ tags: ['coverage'] });
+
+    let undo!: (current: ImportedData) => ImportedData;
+    await macDev.storage.importDecks(current => {
+      const result = bulkEdit(current, selected, { kind: 'delete' });
+      undo = result.undo;
+      return result.data;
+    }, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    expect(cardIds((await phoneDev.state()).data)).toEqual(['anki:g2:0']);
+    const deleted = await getDoc(doc(mac.db, 'users', uid, 'records', 'card~anki%3Ag1%3A0'));
+    expect(deleted.data()).toMatchObject({ del: true, d: null });
+
+    await macDev.storage.importDecks(undo, []);
+    await m.engine.sync();
+    await p.engine.sync();
+    const restored = await phoneDev.state();
+    expect(cardIds(restored.data)).toEqual(['anki:g1:0', 'anki:g2:0']);
+    expect(restored.data?.subjects[0].lectures[0].cards[0]).toMatchObject({ tags: ['coverage'], suspended: true, flag: 5 });
+    expect(restored.events).toEqual(b.events);
 
     // Rules: a different signed-in user can neither read nor write this user's tree.
     await createUserWithEmailAndPassword(stranger.auth, `stranger-${run}@example.test`, password);

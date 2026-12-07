@@ -48,7 +48,7 @@ describe('gating & catalogue', () => {
       expect(t.annotations.destructiveHint).toBe(t.name.startsWith('delete_'));
       expect(t.annotations.openWorldHint).toBe(false);
     }
-    expect(WRITE_TOOLS.map((t) => t.name)).toHaveLength(15);
+    expect(WRITE_TOOLS.map((t) => t.name)).toHaveLength(18);
   });
   it('validates input with actionable messages', async () => {
     const store = new FakeStore();
@@ -298,4 +298,21 @@ describe('engine', () => {
     expect(normalizeFront('Define a <b>basis</b>.')).toBe('define a basis.');
     expect(normalizeFront('<ul><li>a</li><li>b</li></ul>')).toBe('a b');
   });
+});
+
+it('previews, flags, suspends and unsuspends exact card ids using the write engine', async () => {
+  const store = new FakeStore();
+  seed(store, library());
+  const cardIds = [card(1).stableId];
+  const args = { cardIds, flag: 7, idempotency_key: 'flag-retry' };
+  expect((await call(store, 'flag_cards', { ...args, dry_run: true })).error).toBeUndefined();
+  expect(store.commits).toHaveLength(0);
+  expect((await call(store, 'flag_cards', args)).error).toBeUndefined();
+  const commits = store.commits.length;
+  expect((await call(store, 'flag_cards', args)).error).toBeUndefined();
+  expect(store.commits).toHaveLength(commits);
+  expect((await call(store, 'suspend_cards', { cardIds })).error).toBeUndefined();
+  expect(appView(store).data!.subjects[0].lectures[0].cards[0]).toMatchObject({ flag: 7, suspended: true });
+  expect((await call(store, 'unsuspend_cards', { cardIds })).error).toBeUndefined();
+  expect(appView(store).data!.subjects[0].lectures[0].cards[0]).toMatchObject({ flag: 7, suspended: false });
 });

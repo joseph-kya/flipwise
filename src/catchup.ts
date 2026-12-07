@@ -9,7 +9,7 @@
  */
 import type { Card } from 'ts-fsrs';
 import type { Rating, ReviewEvent } from './reviewLog';
-import { isDueState, ratingEvent, replay, studyDay, type QueueCard } from './scheduler';
+import { isStudyEligible, isDueState, ratingEvent, replay, studyDay, type BalanceOptions, type QueueCard } from './scheduler';
 
 export type CatchupKind = 'due' | 'practice';
 export interface CatchupItem<T extends QueueCard> { card: T; kind: CatchupKind }
@@ -22,7 +22,7 @@ export function catchupItems<T extends QueueCard>(cards: readonly T[], events: r
   const states = replay(events);
   const today = studyDay(at);
   const due: T[] = [], rest: T[] = [];
-  for (const c of cards) (isDueState(states.get(c.cardId), at, today) ? due : rest).push(c);
+  for (const c of cards) if (isStudyEligible(c, today)) (isDueState(states.get(c.cardId), at, today) ? due : rest).push(c);
   due.sort((a, b) => +states.get(a.cardId)!.due - +states.get(b.cardId)!.due || a.cardId.localeCompare(b.cardId));
   rest.sort((a, b) => a.subjectId.localeCompare(b.subjectId) || a.queuePosition - b.queuePosition || a.cardId.localeCompare(b.cardId));
   return [...due.map((card) => ({ card, kind: 'due' as const })), ...(everything ? rest.map((card) => ({ card, kind: 'practice' as const })) : [])];
@@ -32,7 +32,7 @@ export function dueCount(cards: readonly QueueCard[], events: readonly ReviewEve
   const states = precomputedStates ?? replay(events);
   const today = studyDay(at);
   let n = 0;
-  for (let i = 0; i < cards.length; i++) if (isDueState(states.get(cards[i].cardId), at, today)) n++;
+  for (let i = 0; i < cards.length; i++) if (isStudyEligible(cards[i], today) && isDueState(states.get(cards[i].cardId), at, today)) n++;
   return n;
 }
 
@@ -42,8 +42,9 @@ export function dueCount(cards: readonly QueueCard[], events: readonly ReviewEve
  */
 export function catchupAnswer(
   card: QueueCard, knew: boolean, events: readonly ReviewEvent[], at: Date,
-  durationMs: number, retention: number, id: string,
+  durationMs: number, retention: number, id: string, balance?: BalanceOptions,
 ): ReviewEvent | null {
-  if (!isDueState(replay(events).get(card.cardId), at)) return null;
-  return ratingEvent(card, CATCHUP_RATING[knew ? 'knew' : 'missed'], events, at, durationMs, retention, id);
+  const states = replay(events);
+  if (!isDueState(states.get(card.cardId), at)) return null;
+  return ratingEvent(card, CATCHUP_RATING[knew ? 'knew' : 'missed'], events, at, durationMs, retention, id, states, balance);
 }

@@ -2,7 +2,7 @@
  * Settings, as one lazy chunk: the root list and every sub-page (#/settings/<area>), so moving
  * between them never shows a Suspense fallback.
  */
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { DataSettings } from '../anki/DataSettings';
 import type { ImportedData } from '../anki/types';
 import { useSubjects } from '../contentCatalog';
@@ -37,6 +37,8 @@ export interface SettingsScreenProps {
   osReducedMotion: boolean;
   onChange: (patch: Partial<Settings>) => void;
   data: ImportedData;
+  backup?: ComponentProps<typeof DataSettings>['backup'];
+  persistenceStatus?: ComponentProps<typeof DataSettings>['persistenceStatus'];
   showDemo: boolean;
   onShowDemo: (show: boolean) => void;
   demoReviewCount: number;
@@ -105,6 +107,8 @@ export function SettingsScreen(props: SettingsScreenProps) {
       content = (
         <DataSettings
           data={props.data}
+          backup={props.backup}
+          persistenceStatus={props.persistenceStatus}
           showDemo={props.showDemo}
           onShowDemo={props.onShowDemo}
           demoReviewCount={props.demoReviewCount}
