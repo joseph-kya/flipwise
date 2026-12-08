@@ -59,7 +59,7 @@ Suspended and currently buried cards are excluded from scheduling, learn-ahead, 
 
 ## Search and bulk editing
 
-Open Search to find cards with `deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended` or `tag:superseded-26W`. Deck names match the full Anki path and all its descendants. Tags match the entire tag. Both ignore case. Quotes group words and support escaped quotes. Adjacent terms are ANDed, `-` negates the following term or group, and `OR` has lower precedence than AND. Parentheses override precedence.
+Open Search to find cards with `deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended` or `tag:superseded-26W`. Deck names match the full Anki path and all its descendants. Tag queries match the full tag and its `::` descendants. For example, `tag:x::y` matches `x::y` and `x::y::z`. Use a trailing `*` for a prefix search such as `tag:x*`, which also matches `xy` and `x_y`. Use `-tag:x` to exclude the whole branch. Deck and tag queries ignore case. Quotes group words and support escaped quotes. Adjacent terms are ANDed, `-` negates the following term or group, and `OR` has lower precedence than AND. Parentheses override precedence.
 
 The supported states are `new`, `due`, `review`, `suspended`, and `flagged`. Due uses the current study day and excludes suspended and buried cards. Review includes cards in relearning. Search shows a message for malformed syntax or an unknown state. Unrecognized prefixes are searched as text. Use plain words to search across cards and notes or use Meaning for semantic search.
 
