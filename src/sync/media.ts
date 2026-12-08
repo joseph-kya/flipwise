@@ -107,8 +107,15 @@ const IMG_SRC_RE = /<img\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
 const SOUND_RE = /\[sound:([^\]]+)\]/gi;
 const EXTERNAL_URL_RE = /^(?:https?:|data:|blob:|mailto:|obsidian:)/i;
 
+function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
 function normalizeMediaRef(raw: string): string | null {
-  const trimmed = raw.trim();
+  const trimmed = decodeHtmlEntities(raw.trim());
   if (!trimmed || EXTERNAL_URL_RE.test(trimmed)) return null;
   try {
     return decodeURIComponent(trimmed);

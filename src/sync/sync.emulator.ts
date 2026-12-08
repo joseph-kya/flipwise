@@ -13,7 +13,7 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { connectFirestoreEmulator, doc, getDoc, initializeFirestore, type Firestore } from 'firebase/firestore/lite';
 import { connectStorageEmulator, getStorage, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import initSqlJs, { type SqlJsStatic } from 'sql.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decodeBackup, encodeBackup } from '../anki/backup';
@@ -246,7 +246,7 @@ describe('Firebase emulator sync', () => {
     expect(pushReport.media?.uploaded).toBe(2);
     expect(pushReport.media?.failed).toBe(0);
 
-    // Firestore holds small manifest docs (never blobs).
+    // Firestore holds small manifest docs (never blobs) with card stableId refs.
     const manifestSnap = await getDoc(doc(devA.db, 'users', uid, 'records', recordKey('media', 'diagram.png')));
     expect(manifestSnap.exists()).toBe(true);
     expect(manifestSnap.data()?.d).toMatchObject({
@@ -254,6 +254,16 @@ describe('Firebase emulator sync', () => {
       filename: 'diagram.png',
       size: png.byteLength,
       mime: 'image/png',
+      refs: ['anki:media-guid-1:0'],
+    });
+    const audioManifestSnap = await getDoc(doc(devA.db, 'users', uid, 'records', recordKey('media', 'pronunciation.mp3')));
+    expect(audioManifestSnap.exists()).toBe(true);
+    expect(audioManifestSnap.data()?.d).toMatchObject({
+      hash: sha256Hex(mp3),
+      filename: 'pronunciation.mp3',
+      size: mp3.byteLength,
+      mime: 'audio/mpeg',
+      refs: ['anki:media-guid-1:0'],
     });
 
     // Device B syncs and receives all 3 files with only 2 real Storage downloads.
@@ -265,12 +275,23 @@ describe('Firebase emulator sync', () => {
     expect(stateB.data!.media['diagram-copy.png']).toEqual(png);
     expect(stateB.data!.media['pronunciation.mp3']).toEqual(mp3);
 
-    // Export .apkg on Device B -> re-parse -> contains both image and audio byte-for-byte!
+    // Export .apkg on Device B -> inspect raw zip manifest & blobs + re-parse -> images, audio, filenames, and card references all survive!
     const exportedApkg = exportPackage({ ...stateB.data!, revlog: stateB.events }, SQL);
+    const exportedZip = unzipSync(exportedApkg);
+    const exportedManifest = JSON.parse(strFromU8(exportedZip.media)) as Record<string, string>;
+    expect(Object.values(exportedManifest)).toEqual(['diagram-copy.png', 'diagram.png', 'pronunciation.mp3']);
+    for (const [idx, name] of Object.entries(exportedManifest)) {
+      expect(exportedZip[idx]).toEqual(stateB.data!.media[name]);
+    }
     const reimported = parsePackage(exportedApkg, SQL, 'exported-from-b.apkg');
     expect(reimported.media['diagram.png']).toEqual(png);
     expect(reimported.media['diagram-copy.png']).toEqual(png);
     expect(reimported.media['pronunciation.mp3']).toEqual(mp3);
+    const [exportedCard] = allCards(reimported);
+    expect(exportedCard.front).toBe('Identify <img src="diagram.png"> [sound:pronunciation.mp3]');
+    expect(exportedCard.back).toBe('Answer with <img src="diagram-copy.png">');
+    expect(exportedCard.fields.Front).toBe('Identify <img src="diagram.png"> [sound:pronunciation.mp3]');
+    expect(exportedCard.fields.Back).toBe('Answer with <img src="diagram-copy.png">');
 
     // Full backup on Device B -> restore into empty Device C -> retains image and audio!
     const backupJson = encodeBackup({

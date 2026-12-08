@@ -1,8 +1,12 @@
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { decodeBackup, encodeBackup } from '../anki/backup';
 import { mediaType } from '../anki/mediaType';
+import { exportPackage, parsePackage } from '../anki/package';
+import { allCards } from '../anki/types';
 import { openReviewStorage } from '../reviewStorage';
 import { DEFAULT_SETTINGS } from '../settings';
 import { MemoryCloud } from './memoryCloud';
@@ -59,9 +63,9 @@ describe('media domain: SHA-256, MIME types, and references', () => {
   it('extracts image and audio references from cards and ignores external URLs', () => {
     expect(
       extractMediaNames(
-        '<img src="diagram.png"><img src=\'my%20pic.jpg\'><img src="https://example.com/a.png">[sound:word.mp3][sound:clip%201.ogg]',
+        '<img src="diagram.png"><img src=\'my%20pic.jpg\'><img src="cats&amp;dogs.png"><img src="https://example.com/a.png">[sound:word.mp3][sound:clip%201.ogg]',
       ).sort(),
-    ).toEqual(['clip 1.ogg', 'diagram.png', 'my pic.jpg', 'word.mp3']);
+    ).toEqual(['cats&dogs.png', 'clip 1.ogg', 'diagram.png', 'my pic.jpg', 'word.mp3']);
 
     const c1 = card(1, 'Look <img src="diagram.png"> [sound:word.mp3]');
     const c2 = card(2, 'Reuse <img src="diagram.png">');
@@ -446,5 +450,83 @@ describe('media sync cycles (IndexedDB + in-memory Firestore & Storage)', () => 
     const rec = after.meta.records[recordKey('media', 'legacy.png')];
     expect(rec).toMatchObject({ u: LEGACY_U, dirty: true });
     expect(after.meta.media?.['legacy.png']?.hash).toBe(sha256Hex(PNG_BYTES));
+  });
+
+  it('round-trips .apkg images and audio across sync and exports intact from a second device', async () => {
+    const SQL = await initSqlJs({
+      useOldExtensionFunctions: false,
+      locateFile: () => `${process.cwd()}/node_modules/sql.js/dist/sql-wasm.wasm`,
+    });
+    const db = new SQL.Database();
+    db.run(
+      'CREATE TABLE col (decks text,models text); CREATE TABLE notes (id integer,guid text,mid integer,flds text,tags text); CREATE TABLE cards (id integer,nid integer,did integer,ord integer,due integer); CREATE TABLE revlog (id integer,cid integer,ease integer,time integer);',
+    );
+    db.run('INSERT INTO col VALUES (?,?)', [
+      JSON.stringify({ 1: { name: 'Semester 1::Physics::Lec1' } }),
+      JSON.stringify({
+        1: {
+          flds: [
+            { name: 'Front', ord: 0 },
+            { name: 'Back', ord: 1 },
+            { name: 'Source', ord: 2 },
+            { name: 'Audio', ord: 3 },
+          ],
+          tmpls: [{ name: 'Forward', ord: 0 }],
+        },
+      }),
+    ]);
+    const frontHtml = 'Wave <img src="diagram.png"> [sound:clip.mp3]';
+    const backHtml = 'Standing wave <img src="cats&amp;dogs.png">';
+    const extraAudio = '[sound:voice clip.wav]';
+    db.run('INSERT INTO notes VALUES (?,?,?,?,?)', [
+      1,
+      'apkg-sync-guid-1',
+      1,
+      [frontHtml, backHtml, '', extraAudio].join('\x1f'),
+      ' physics ',
+    ]);
+    db.run('INSERT INTO cards VALUES (?,?,?,?,?)', [1, 1, 1, 0, 1]);
+    const sourceApkg = zipSync({
+      'collection.anki2': db.export(),
+      media: strToU8(JSON.stringify({ '0': 'diagram.png', '1': 'cats&dogs.png', '2': 'clip.mp3', '3': 'voice clip.wav' })),
+      '0': PNG_BYTES,
+      '1': new Uint8Array(PNG_BYTES),
+      '2': MP3_BYTES,
+      '3': WAV_BYTES,
+    });
+    db.close();
+
+    const cloud = new MemoryCloud();
+    const devA = await makeDevice('apkg-a', 10_000);
+    const devB = await makeDevice('apkg-b', 10_000);
+
+    const imported = parsePackage(sourceApkg, SQL, 'physics.apkg');
+    await devA.storage.importDecks(imported, imported.revlog);
+
+    const a = await devA.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const b = await devB.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    await a.engine.sync();
+    // 4 filenames, 3 unique content hashes (diagram.png + cats&dogs.png share PNG_BYTES)
+    expect(cloud.mediaUploads).toBe(3);
+
+    await b.engine.sync();
+    expect(cloud.mediaDownloads).toBe(3);
+
+    // Export .apkg on Device B (which received everything purely via sync)
+    const stateB = await devB.state();
+    const exportedB = exportPackage({ ...stateB.data!, revlog: stateB.events }, SQL);
+    const zipB = unzipSync(exportedB);
+    const manifestB = JSON.parse(strFromU8(zipB.media)) as Record<string, string>;
+    expect(Object.values(manifestB)).toEqual(['cats&dogs.png', 'clip.mp3', 'diagram.png', 'voice clip.wav']);
+
+    const reimported = parsePackage(exportedB, SQL, 'from-device-b.apkg');
+    expect(reimported.media['diagram.png']).toEqual(PNG_BYTES);
+    expect(reimported.media['cats&dogs.png']).toEqual(PNG_BYTES);
+    expect(reimported.media['clip.mp3']).toEqual(MP3_BYTES);
+    expect(reimported.media['voice clip.wav']).toEqual(WAV_BYTES);
+    const [roundCard] = allCards(reimported);
+    expect(roundCard.front).toBe(frontHtml);
+    expect(roundCard.back).toBe(backHtml);
+    expect(roundCard.extra.Audio).toBe(extraAudio);
   });
 });
