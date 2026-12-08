@@ -47,7 +47,7 @@ mutation-checked (turning it off makes at least one test fail).
 - **Imported media (images and audio)** now syncs via lightweight Firestore manifest records (`users/{uid}/records/media~<encodedFilename>`, carrying `{ hash, filename, size, mime, refs }` — never raw blobs) paired with content-addressed blobs in Firebase Cloud Storage (`users/{uid}/media/<sha256>`, owner-only `storage.rules`, 20 MiB per-file cap).
 - Blobs deduplicate by SHA-256 hash on both upload and download, transfer lazily in the background with bounded concurrency and exponential-backoff retry, and are verified by SHA-256 before writing locally.
 - Missing local bytes never auto-tombstone a media manifest (a device that hasn't downloaded remote media cannot delete it); tombstones are created only on explicit user deletes (`deleteMedia`) or confirmed backup restores removing locally present media.
-- Older clients ignore `media~*` records via `parseRecordKey`. Tested against the Auth + Firestore + Storage emulators (`npm run test:emulator`); going live in production requires enabling Cloud Storage (Blaze plan).
+- Older clients ignore `media~*` records via `parseRecordKey`. Tested against the Auth + Firestore + Storage emulators (`npm run test:emulator`); going live in production requires enabling Cloud Storage (Blaze plan), while shipping without Cloud Storage degrades quietly (no Storage init when `storageBucket` is empty, batch-abort + capped exponential backoff on quota/network errors, session-stop on permanent unauthorized/bucket-not-found errors, never publishing un-uploaded manifests, local media & `.apkg`/backup exports intact, and a single subtle dismissible notice in Settings → Account).
 
 ## Compatibility and migrations
 

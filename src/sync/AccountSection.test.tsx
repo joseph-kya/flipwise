@@ -2,19 +2,19 @@
 import 'fake-indexeddb/auto';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openReviewStorage } from '../reviewStorage';
 import { AccountController, type AccountSnapshot } from './account';
 import { AccountSection, syncStatusLabel } from './AccountSection';
 import { firebaseSetup } from './config';
+import { MEDIA_UNAVAILABLE_MESSAGE } from './media';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function render(snapshot: AccountSnapshot) {
+function render(snapshot: AccountSnapshot, controller: Partial<AccountController> = {}) {
   const el = document.createElement('div');
   const root = createRoot(el);
-  const controller = {} as AccountController;
-  act(() => root.render(<AccountSection account={controller} snapshot={snapshot} />));
+  act(() => root.render(<AccountSection account={controller as AccountController} snapshot={snapshot} />));
   return el;
 }
 
@@ -60,5 +60,40 @@ describe('account section', () => {
     expect(syncStatusLabel({ kind: 'offline' }, 3)).toBe('Offline · 3 changes waiting');
     expect(syncStatusLabel({ kind: 'synced', at: 0 }, 1, 0)).toBe('1 change waiting');
     expect(syncStatusLabel({ kind: 'synced', at: 0 }, 0, 5 * 60_000)).toBe('Synced 5 min ago');
+  });
+
+  it('shows a single subtle dismissible notice when media sync is unavailable and omits it when dismissed or healthy', () => {
+    const signedIn: AccountSnapshot = {
+      ...base,
+      phase: 'signedIn',
+      user: { uid: 'u', name: 'Joseph K', email: 'j@example.com', photoURL: null },
+      status: { kind: 'synced', at: Date.now() },
+    };
+
+    const healthy = render({ ...signedIn, mediaNotice: null });
+    expect(healthy.textContent).not.toContain(MEDIA_UNAVAILABLE_MESSAGE);
+    expect(healthy.textContent).toContain('Cards, media, review history and settings sync');
+
+    const dismissMediaNotice = vi.fn();
+    const degraded = render(
+      {
+        ...signedIn,
+        mediaNotice: { reason: 'bucket-not-found', dismissed: false, message: MEDIA_UNAVAILABLE_MESSAGE },
+      },
+      { dismissMediaNotice },
+    );
+    expect(degraded.textContent).toContain(MEDIA_UNAVAILABLE_MESSAGE);
+    expect(degraded.textContent).toContain('Cards, review history and settings sync');
+    expect(degraded.textContent).not.toContain('Cards, media, review history');
+    const dismissBtn = [...degraded.querySelectorAll('button')].find((b) => b.textContent === 'Dismiss');
+    expect(dismissBtn).toBeTruthy();
+    act(() => dismissBtn!.click());
+    expect(dismissMediaNotice).toHaveBeenCalledTimes(1);
+
+    const dismissed = render({
+      ...signedIn,
+      mediaNotice: { reason: 'bucket-not-found', dismissed: true, message: MEDIA_UNAVAILABLE_MESSAGE },
+    });
+    expect(dismissed.textContent).not.toContain(MEDIA_UNAVAILABLE_MESSAGE);
   });
 });

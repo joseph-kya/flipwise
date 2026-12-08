@@ -35,6 +35,125 @@ export const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 export const MEDIA_CONCURRENCY = 3;
 export const SHA256_RE = /^[a-f0-9]{64}$/;
 
+/** Initial exponential backoff for transient network / Storage errors (5 s). */
+export const MEDIA_RETRY_BASE_MS = 5_000;
+/** Cap for exponential backoff on transient network / Storage errors (30 min). */
+export const MEDIA_RETRY_MAX_MS = 30 * 60_000;
+/** Initial backoff for quota-exceeded errors (5 min), capped at 60 min. */
+export const MEDIA_QUOTA_BASE_MS = 5 * 60_000;
+export const MEDIA_QUOTA_MAX_MS = 60 * 60_000;
+/** Re-probe interval after permanent Storage errors (unauthorized / bucket-not-found): 6 hours. */
+export const MEDIA_PERMANENT_REPROBE_MS = 6 * 60 * 60_000;
+export const MEDIA_UNAVAILABLE_MESSAGE = 'Media isn’t syncing — it stays on this device.';
+
+export type MediaFailureReason =
+  | 'unconfigured'
+  | 'unauthorized'
+  | 'bucket-not-found'
+  | 'quota'
+  | 'network';
+
+export interface MediaErrorClassification {
+  reason: Exclude<MediaFailureReason, 'unconfigured'>;
+  /** Stop retrying for the rest of the session (re-probe only after a long interval or restart). */
+  permanent: boolean;
+  /** Abort remaining blobs in the current batch instead of hammering Storage. */
+  abortBatch: boolean;
+}
+
+export type MediaSyncState =
+  | { kind: 'ok' }
+  | { kind: 'unconfigured' }
+  | {
+      kind: 'backoff';
+      reason: 'quota' | 'network';
+      attempts: number;
+      nextRetryAt: number;
+    }
+  | {
+      kind: 'disabled';
+      reason: 'unauthorized' | 'bucket-not-found';
+      reprobeAt: number;
+    };
+
+const UNAUTHORIZED_CODES = new Set([
+  'storage/unauthorized',
+  'storage/unauthenticated',
+  'storage/unauthorized-app',
+  'permission-denied',
+]);
+
+const BUCKET_NOT_FOUND_CODES = new Set([
+  'storage/bucket-not-found',
+  'storage/project-not-found',
+  'storage/no-default-bucket',
+  'storage/invalid-default-bucket',
+  'storage/invalid-url',
+  'storage/unsupported-environment',
+  'storage/app-deleted',
+]);
+
+const QUOTA_CODES = new Set([
+  'storage/quota-exceeded',
+  'resource-exhausted',
+]);
+
+const MISSING_BUCKET_RE = /no\s+such\s+bucket|bucket[^\n]{0,160}(?:not\s+(?:found|exist)|does\s+not\s+exist)|storage\s+has\s+not\s+been\s+set\s+up/i;
+
+export function isMissingBucketMessage(text: string): boolean {
+  return MISSING_BUCKET_RE.test(text);
+}
+
+/**
+ * Classify a Cloud Storage adapter error so media sync degrades cleanly:
+ * - unauthorized / unauthenticated / bucket-not-found / unprovisioned Spark bucket -> permanent (session stop)
+ * - quota exceeded -> longer exponential backoff
+ * - network / timeout / transient -> exponential backoff with cap
+ */
+export function classifyMediaError(
+  error: unknown,
+  op: 'exists' | 'upload' | 'download' = 'upload',
+): MediaErrorClassification {
+  const err = error as {
+    code?: string;
+    status?: number;
+    status_?: number;
+    serverResponse?: string;
+    customData?: { serverResponse?: string };
+    message?: string;
+  } | null;
+  const code = typeof err?.code === 'string' ? err.code : '';
+  const status = typeof err?.status === 'number'
+    ? err.status
+    : typeof err?.status_ === 'number'
+      ? err.status_
+      : 0;
+  const detail = `${err?.serverResponse ?? ''} ${err?.customData?.serverResponse ?? ''} ${err?.message ?? ''}`;
+
+  if (UNAUTHORIZED_CODES.has(code) || status === 401 || status === 403) {
+    return { reason: 'unauthorized', permanent: true, abortBatch: true };
+  }
+  if (BUCKET_NOT_FOUND_CODES.has(code) || isMissingBucketMessage(detail)) {
+    return { reason: 'bucket-not-found', permanent: true, abortBatch: true };
+  }
+  if (QUOTA_CODES.has(code) || status === 402 || status === 429) {
+    return { reason: 'quota', permanent: false, abortBatch: true };
+  }
+  // On upload, HTTP 404 or object-not-found cannot mean "missing object" — it means the bucket/endpoint does not exist.
+  if (op === 'upload' && (code === 'storage/object-not-found' || status === 404)) {
+    return { reason: 'bucket-not-found', permanent: true, abortBatch: true };
+  }
+  return { reason: 'network', permanent: false, abortBatch: true };
+}
+
+/** Capped exponential backoff delay for retryable media storage errors. */
+export function mediaBackoffDelayMs(reason: 'quota' | 'network', attempts: number): number {
+  const base = reason === 'quota' ? MEDIA_QUOTA_BASE_MS : MEDIA_RETRY_BASE_MS;
+  const max = reason === 'quota' ? MEDIA_QUOTA_MAX_MS : MEDIA_RETRY_MAX_MS;
+  const exp = Math.max(0, Math.min(20, attempts - 1));
+  return Math.min(base * 2 ** exp, max);
+}
+
 // ---------------------------------------------------------------------------
 // Synchronous FIPS 180-4 SHA-256 (works inside IndexedDB transactions and all JS runtimes)
 

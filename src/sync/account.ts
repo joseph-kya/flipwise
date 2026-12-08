@@ -8,12 +8,24 @@ import type { AccountUser, FirebaseClient } from './client';
 import { firebaseSetup, type FirebaseSetup } from './config';
 import { isSyncableReview } from './syncable';
 import type { SyncEngine, SyncStatus } from './engine';
+import {
+  MEDIA_RETRY_BASE_MS,
+  MEDIA_RETRY_MAX_MS,
+  MEDIA_UNAVAILABLE_MESSAGE,
+  type MediaFailureReason,
+} from './media';
 import { AUTH_SETTLE_MS, AUTH_TIMEOUT_MESSAGE, nextFailureCount, readFailures, writeFailures } from './authRecovery';
 import type { SyncState } from './merge';
 import { requestPersistentStorage } from './persist';
 import { gameRepository } from '../game/persistence';
 
 export type AccountPhase = 'unavailable' | 'loading' | 'signedOut' | 'signingIn' | 'signedIn';
+
+export interface MediaSyncNotice {
+  reason: MediaFailureReason;
+  dismissed: boolean;
+  message: string;
+}
 
 export interface AccountSnapshot {
   phase: AccountPhase;
@@ -26,6 +38,8 @@ export interface AccountSnapshot {
   error: string;
   /** Set when sign-out was asked for while changes are still waiting to upload. */
   confirmSignOut: number | null;
+  /** Subtle, dismissible notice when Cloud Storage isn't available; never blocks sync. */
+  mediaNotice?: MediaSyncNotice | null;
 }
 
 const HINT_KEY = 'flipwise.account.v1';
@@ -33,7 +47,6 @@ const DEBOUNCE_MS = 15_000;
 const MAX_WAIT_MS = 60_000;
 const POLL_MS = 5 * 60_000;
 const RESUME_SYNC_MS = 30_000;
-const MEDIA_RETRY_BASE_MS = 5_000;
 
 const hint = {
   set: (on: boolean) => { try { if (on) localStorage.setItem(HINT_KEY, '1'); else localStorage.removeItem(HINT_KEY); } catch { /* ignore */ } },
@@ -60,6 +73,7 @@ export class AccountController {
   private poll: ReturnType<typeof setInterval> | null = null;
   private mediaRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private mediaRetryDelay = 0;
+  private mediaNoticeDismissed = false;
   private cleanup: (() => void)[] = [];
   private disposed = false;
   private authSeq = 0;
@@ -67,7 +81,7 @@ export class AccountController {
 
   constructor(private readonly storage: LogStorage, private readonly callbacks: AccountCallbacks, setup = firebaseSetup()) {
     this.setup = storage.sync ? setup : null;
-    this.snap = { phase: this.setup ? 'loading' : 'unavailable', authSettled: !this.setup, authTimedOut: false, failures: readFailures(), user: null, status: { kind: 'idle' }, pending: 0, error: '', confirmSignOut: null };
+    this.snap = { phase: this.setup ? 'loading' : 'unavailable', authSettled: !this.setup, authTimedOut: false, failures: readFailures(), user: null, status: { kind: 'idle' }, pending: 0, error: '', confirmSignOut: null, mediaNotice: null };
   }
 
   subscribe = (l: () => void) => { this.listeners.add(l); return () => { this.listeners.delete(l); }; };
@@ -184,14 +198,16 @@ export class AccountController {
     if (!user) {
       this.preparing = null;
       this.stopEngine();
+      this.mediaNoticeDismissed = false;
       hint.set(false);
-      this.set({ phase: 'signedOut', user: null, status: { kind: 'idle' }, pending: 0, confirmSignOut: null });
+      this.set({ phase: 'signedOut', user: null, status: { kind: 'idle' }, pending: 0, confirmSignOut: null, mediaNotice: null });
       return;
     }
     hint.set(true);
     writeFailures(0);
     this.set({ failures: 0 });
     this.stopEngine();
+    this.mediaNoticeDismissed = false;
     this.preparing = user.uid;
     const local = this.storage.sync!;
     let prep: Awaited<ReturnType<typeof local.prepareAccount>>;
@@ -227,12 +243,39 @@ export class AccountController {
       onApplied: (state) => { if (this.engine === engine) this.callbacks.onApplied(state); },
       onMediaStatus: (report) => {
         if (this.engine !== engine) return;
-        void this.refreshPending();
-        if (report.failed > 0 && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const state = report.state;
+        if (state.kind === 'unconfigured' || state.kind === 'disabled') {
+          this.clearMediaRetry();
+          const reason = state.kind === 'unconfigured' ? 'unconfigured' : state.reason;
+          this.set({
+            mediaNotice: {
+              reason,
+              dismissed: this.mediaNoticeDismissed,
+              message: MEDIA_UNAVAILABLE_MESSAGE,
+            },
+          });
+        } else if (state.kind === 'backoff') {
+          this.set({
+            mediaNotice: {
+              reason: state.reason,
+              dismissed: this.mediaNoticeDismissed,
+              message: MEDIA_UNAVAILABLE_MESSAGE,
+            },
+          });
+          if (online && !(report.skipped && this.mediaRetryTimer)) {
+            this.scheduleMediaRetry(engine, Math.max(0, state.nextRetryAt - Date.now()));
+          }
+        } else if (report.failed > 0 && online) {
           this.scheduleMediaRetry(engine);
         } else {
           this.clearMediaRetry();
+          if (this.snap.mediaNotice) {
+            this.mediaNoticeDismissed = false;
+            this.set({ mediaNotice: null });
+          }
         }
+        void this.refreshPending();
       },
       // A stopped engine (signed out / switched) may still finish a cycle: ignore it.
       onStatus: (status) => {
@@ -242,9 +285,17 @@ export class AccountController {
       },
     });
     this.engine = engine;
+    const initialMediaNotice: MediaSyncNotice | null = this.client!.media
+      ? null
+      : {
+          reason: 'unconfigured',
+          dismissed: this.mediaNoticeDismissed,
+          message: MEDIA_UNAVAILABLE_MESSAGE,
+        };
     this.set({
       phase: 'signedIn', user, error: '', confirmSignOut: null,
       status: meta?.lastSyncedAt ? { kind: 'synced', at: meta.lastSyncedAt } : { kind: 'idle' },
+      mediaNotice: initialMediaNotice,
     });
     this.poll = setInterval(() => { if (document.visibilityState !== 'hidden') void this.syncNow(); }, POLL_MS);
     void this.syncNow();
@@ -256,16 +307,26 @@ export class AccountController {
     this.mediaRetryDelay = 0;
   }
 
-  private scheduleMediaRetry(engine: SyncEngine) {
+  private scheduleMediaRetry(engine: SyncEngine, explicitDelayMs?: number) {
     if (this.mediaRetryTimer) clearTimeout(this.mediaRetryTimer);
-    this.mediaRetryDelay = this.mediaRetryDelay
-      ? Math.min(this.mediaRetryDelay * 2, POLL_MS)
-      : MEDIA_RETRY_BASE_MS;
+    const delay = explicitDelayMs !== undefined
+      ? Math.max(0, explicitDelayMs)
+      : (this.mediaRetryDelay
+          ? Math.min(this.mediaRetryDelay * 2, MEDIA_RETRY_MAX_MS)
+          : MEDIA_RETRY_BASE_MS);
+    this.mediaRetryDelay = delay;
     this.mediaRetryTimer = setTimeout(() => {
       this.mediaRetryTimer = null;
       if (this.engine !== engine) return;
       void engine.syncMedia().catch(() => undefined);
-    }, this.mediaRetryDelay);
+    }, delay);
+  }
+
+  dismissMediaNotice() {
+    this.mediaNoticeDismissed = true;
+    if (this.snap.mediaNotice && !this.snap.mediaNotice.dismissed) {
+      this.set({ mediaNotice: { ...this.snap.mediaNotice, dismissed: true } });
+    }
   }
 
   private stopEngine() {
@@ -301,8 +362,12 @@ export class AccountController {
     } catch { /* ignore */ }
   }
 
+  private isMediaSyncActive(): boolean {
+    return Boolean(this.client?.media && this.engine && this.engine.mediaState.kind === 'ok');
+  }
+
   private async countPending(uid: string): Promise<number> {
-    return (await this.storage.sync!.pending(Boolean(this.client?.media))) + gameRepository.pending(uid).length;
+    return (await this.storage.sync!.pending(this.isMediaSyncActive())) + gameRepository.pending(uid).length;
   }
 
   syncNow() { return this.sync(false); }
@@ -359,7 +424,7 @@ export class AccountController {
     if (!client) return;
     if (!force) {
       await Promise.race([this.syncNow(), new Promise((r) => setTimeout(r, 8_000))]);
-      const pending = (this.storage.sync ? await this.storage.sync.pending(Boolean(this.client?.media)) : 0) +
+      const pending = (this.storage.sync ? await this.storage.sync.pending(this.isMediaSyncActive()) : 0) +
         (this.uid ? gameRepository.pending(this.uid).length : 0);
       if (pending > 0) { this.set({ confirmSignOut: pending }); return; }
     }

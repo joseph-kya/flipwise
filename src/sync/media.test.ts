@@ -12,10 +12,19 @@ import { DEFAULT_SETTINGS } from '../settings';
 import { MemoryCloud } from './memoryCloud';
 import {
   buildMediaManifest,
+  classifyMediaError,
   collectMediaRefs,
   extractMediaNames,
+  MEDIA_PERMANENT_REPROBE_MS,
+  MEDIA_QUOTA_BASE_MS,
+  MEDIA_QUOTA_MAX_MS,
+  MEDIA_RETRY_BASE_MS,
+  MEDIA_RETRY_MAX_MS,
+  mediaBackoffDelayMs,
   sha256Hex,
+  type MediaCloudAdapter,
 } from './media';
+import { OfflineError, SyncEngine } from './engine';
 import {
   LEGACY_U,
   mergePulled,
@@ -298,11 +307,18 @@ describe('media sync cycles (IndexedDB + in-memory Firestore & Storage)', () => 
     expect(cloud.list(A, 'reviews')).toHaveLength(1);
     expect(pendingCount((await mac.state()).meta)).toBe(1); // the failed manifest stays queued
 
-    // Retry uploads ONLY the remaining blob (2 total successful uploads, never re-uploading #1).
+    // Immediate retry before backoff window elapses is skipped (does not hammer Storage).
     cloud.failOnMediaUpload = null;
+    const skipped = await m.engine.sync();
+    expect(skipped.media?.skipped).toBe(true);
+    expect(skipped.media?.uploaded).toBe(0);
+
+    // Retry after backoff uploads ONLY the remaining blob (2 total successful uploads, never re-uploading #1).
+    mac.clock.now += MEDIA_RETRY_BASE_MS;
     const retry = await m.engine.sync();
     expect(retry.media?.uploaded).toBe(1);
     expect(retry.media?.failed).toBe(0);
+    expect(retry.media?.state).toEqual({ kind: 'ok' });
     expect(pendingCount((await mac.state()).meta)).toBe(0);
     expect(cloud.list(A, 'records').filter((d) => d.id.startsWith('media~'))).toHaveLength(2);
 
@@ -528,5 +544,289 @@ describe('media sync cycles (IndexedDB + in-memory Firestore & Storage)', () => 
     expect(roundCard.front).toBe(frontHtml);
     expect(roundCard.back).toBe(backHtml);
     expect(roundCard.extra.Audio).toBe(extraAudio);
+  });
+});
+
+describe('graceful degradation without Cloud Storage', () => {
+  it('classifies Cloud Storage error classes and computes capped exponential backoff', () => {
+    expect(classifyMediaError(Object.assign(new Error('denied'), { code: 'storage/unauthorized' }))).toEqual({
+      reason: 'unauthorized', permanent: true, abortBatch: true,
+    });
+    expect(classifyMediaError(Object.assign(new Error('unauth'), { code: 'storage/unauthenticated' }))).toEqual({
+      reason: 'unauthorized', permanent: true, abortBatch: true,
+    });
+    expect(classifyMediaError(Object.assign(new Error('no bucket'), { code: 'storage/bucket-not-found' }))).toEqual({
+      reason: 'bucket-not-found', permanent: true, abortBatch: true,
+    });
+    expect(classifyMediaError(Object.assign(new Error('no default'), { code: 'storage/no-default-bucket' }))).toEqual({
+      reason: 'bucket-not-found', permanent: true, abortBatch: true,
+    });
+    // Spark-plan HTTP 404 on upload or missing-bucket serverResponse on exists/download -> permanent bucket-not-found.
+    expect(classifyMediaError(Object.assign(new Error('404'), { code: 'storage/unknown', status: 404 }), 'upload')).toEqual({
+      reason: 'bucket-not-found', permanent: true, abortBatch: true,
+    });
+    expect(
+      classifyMediaError(
+        Object.assign(new Error('not found'), { code: 'storage/object-not-found', serverResponse: 'Bucket flipwise.firebasestorage.app does not exist' }),
+        'exists',
+      ),
+    ).toEqual({
+      reason: 'bucket-not-found', permanent: true, abortBatch: true,
+    });
+    expect(classifyMediaError(Object.assign(new Error('quota'), { code: 'storage/quota-exceeded' }))).toEqual({
+      reason: 'quota', permanent: false, abortBatch: true,
+    });
+    expect(classifyMediaError(Object.assign(new Error('offline'), { code: 'unavailable' }))).toEqual({
+      reason: 'network', permanent: false, abortBatch: true,
+    });
+    expect(classifyMediaError(new OfflineError('Timed out'))).toEqual({
+      reason: 'network', permanent: false, abortBatch: true,
+    });
+
+    // Exponential backoff with cap for network & quota.
+    expect(mediaBackoffDelayMs('network', 1)).toBe(MEDIA_RETRY_BASE_MS);
+    expect(mediaBackoffDelayMs('network', 2)).toBe(MEDIA_RETRY_BASE_MS * 2);
+    expect(mediaBackoffDelayMs('network', 3)).toBe(MEDIA_RETRY_BASE_MS * 4);
+    expect(mediaBackoffDelayMs('network', 20)).toBe(MEDIA_RETRY_MAX_MS);
+
+    expect(mediaBackoffDelayMs('quota', 1)).toBe(MEDIA_QUOTA_BASE_MS);
+    expect(mediaBackoffDelayMs('quota', 2)).toBe(MEDIA_QUOTA_BASE_MS * 2);
+    expect(mediaBackoffDelayMs('quota', 10)).toBe(MEDIA_QUOTA_MAX_MS);
+  });
+
+  const makeSixMediaDeck = () => {
+    const media: Record<string, Uint8Array> = {};
+    for (let i = 0; i < 6; i++) {
+      media[`img-${i}.png`] = new Uint8Array([0x89, 0x50, 0x4e, 0x47, i + 1, i + 10, i + 20]);
+    }
+    media['clip.mp3'] = MP3_BYTES;
+    return deck(
+      [card(1, 'Q1 <img src="img-0.png"> [sound:clip.mp3]'), card(2, 'Q2 <img src="img-1.png">')],
+      media,
+    );
+  };
+
+  const makeFailingAdapter = (errorFactory: () => Error, counter: { calls: number }): MediaCloudAdapter => ({
+    exists: async () => { counter.calls++; throw errorFactory(); },
+    upload: async () => { counter.calls++; throw errorFactory(); },
+    download: async () => { counter.calls++; throw errorFactory(); },
+  });
+
+  it('degrades quietly across unauthorized, bucket-not-found, quota, network, and unconfigured storage while keeping cards, reviews, local media, and .apkg/backup exports intact', async () => {
+    const SQL = await initSqlJs({
+      useOldExtensionFunctions: false,
+      locateFile: () => `${process.cwd()}/node_modules/sql.js/dist/sql-wasm.wasm`,
+    });
+
+    type Case = {
+      name: string;
+      errorFactory: (() => Error) | null;
+      expectedKind: 'unconfigured' | 'disabled' | 'backoff';
+      expectedReason?: 'unauthorized' | 'bucket-not-found' | 'quota' | 'network';
+      permanent: boolean;
+    };
+
+    const cases: Case[] = [
+      {
+        name: 'no bucket configured',
+        errorFactory: null,
+        expectedKind: 'unconfigured',
+        permanent: true,
+      },
+      {
+        name: 'storage/unauthorized',
+        errorFactory: () => Object.assign(new Error('Permission denied'), { code: 'storage/unauthorized' }),
+        expectedKind: 'disabled',
+        expectedReason: 'unauthorized',
+        permanent: true,
+      },
+      {
+        name: 'storage/unauthenticated',
+        errorFactory: () => Object.assign(new Error('Not authenticated'), { code: 'storage/unauthenticated' }),
+        expectedKind: 'disabled',
+        expectedReason: 'unauthorized',
+        permanent: true,
+      },
+      {
+        name: 'storage/bucket-not-found',
+        errorFactory: () => Object.assign(new Error('Bucket does not exist'), { code: 'storage/bucket-not-found' }),
+        expectedKind: 'disabled',
+        expectedReason: 'bucket-not-found',
+        permanent: true,
+      },
+      {
+        name: 'storage/quota-exceeded',
+        errorFactory: () => Object.assign(new Error('Quota exceeded'), { code: 'storage/quota-exceeded' }),
+        expectedKind: 'backoff',
+        expectedReason: 'quota',
+        permanent: false,
+      },
+      {
+        name: 'network unavailable',
+        errorFactory: () => Object.assign(new Error('Network lost'), { code: 'unavailable' }),
+        expectedKind: 'backoff',
+        expectedReason: 'network',
+        permanent: false,
+      },
+    ];
+
+    for (const c of cases) {
+      const cloud = new MemoryCloud();
+      const mac = await makeDevice(`degrade-mac-${c.name}`, 100_000);
+      const phone = await makeDevice(`degrade-phone-${c.name}`, 100_000);
+      const sourceDeck = makeSixMediaDeck();
+      await mac.storage.importDecks(sourceDeck, [review('rev-1', 1, '2026-11-01T08:00:00.000Z')]);
+      await mac.setSettings({ theme: 'dark' });
+
+      const counter = { calls: 0 };
+      const adapter = c.errorFactory ? makeFailingAdapter(c.errorFactory, counter) : undefined;
+      const m = await mac.signIn(A, cloud.as(A), adapter);
+      const p = await phone.signIn(A, cloud.as(A), undefined);
+
+      // 1. Card, deck, review, and settings sync completes cleanly without throwing or error status.
+      await m.engine.sync();
+      expect(m.engine.status.kind).toBe('synced');
+      expect(m.engine.mediaState.kind).toBe(c.expectedKind);
+      if (c.expectedReason && m.engine.mediaState.kind !== 'ok' && m.engine.mediaState.kind !== 'unconfigured') {
+        expect(m.engine.mediaState.reason).toBe(c.expectedReason);
+      }
+
+      // 2. Cards, reviews, and settings reach the second device cleanly.
+      await p.engine.sync();
+      expect(cardIds((await phone.state()).data)).toEqual(['anki:g1:0', 'anki:g2:0']);
+      expect((await phone.state()).events).toHaveLength(1);
+      expect(phone.settings.theme).toBe('dark');
+
+      // 3. No media~ manifest was published pointing at a missing blob.
+      const mediaDocs = cloud.list(A, 'records').filter((d) => d.id.startsWith('media~'));
+      expect(mediaDocs).toHaveLength(0);
+      expect(cloud.listBlobs(A)).toHaveLength(0);
+
+      // 4. Local media stays intact in IndexedDB AND exports into .apkg and full backups.
+      const macState = await mac.state();
+      expect(Object.keys(macState.data!.media).sort()).toEqual(Object.keys(sourceDeck.media).sort());
+      expect(macState.data!.media['clip.mp3']).toEqual(MP3_BYTES);
+      expect(macState.data!.media['img-0.png']).toEqual(sourceDeck.media['img-0.png']);
+
+      const exported = exportPackage({ ...macState.data!, revlog: macState.events }, SQL);
+      const reimported = parsePackage(exported, SQL, 'degraded-export.apkg');
+      expect(reimported.media['clip.mp3']).toEqual(MP3_BYTES);
+      expect(reimported.media['img-0.png']).toEqual(sourceDeck.media['img-0.png']);
+
+      const backupJson = encodeBackup({
+        data: macState.data,
+        events: macState.events,
+        settings: mac.settings,
+        showDemo: false,
+        demoStudy: { courses: {}, lectures: {} },
+        sources: [],
+      });
+      const decodedBackup = decodeBackup(backupJson);
+      expect(decodedBackup.data?.media['clip.mp3']).toEqual(MP3_BYTES);
+      expect(decodedBackup.data?.media['img-0.png']).toEqual(sourceDeck.media['img-0.png']);
+
+      // 5. Batch-abort + backoff / stop-retrying behaviour (no hammering).
+      const callsAfterFirst = counter.calls;
+      if (!c.errorFactory) {
+        expect(callsAfterFirst).toBe(0);
+      } else {
+        // 7 unique blobs queued, concurrency 3: batch abort stops blobs 4..7 from even starting.
+        expect(callsAfterFirst).toBeGreaterThanOrEqual(1);
+        expect(callsAfterFirst).toBeLessThanOrEqual(3);
+      }
+
+      // Immediate follow-up syncs (e.g. after new reviews) sync reviews without calling Storage.
+      await mac.storage.append(review('rev-2', 2, '2026-11-02T08:00:00.000Z'));
+      mac.clock.now += 1_000;
+      await m.engine.sync();
+      expect(counter.calls).toBe(callsAfterFirst);
+      expect(cloud.list(A, 'reviews')).toHaveLength(2);
+
+      if (c.permanent && c.errorFactory) {
+        // Permanent errors stay quiet across hours within the same session.
+        mac.clock.now += MEDIA_PERMANENT_REPROBE_MS - 10_000;
+        await m.engine.sync();
+        expect(counter.calls).toBe(callsAfterFirst);
+
+        // Once the long re-probe interval passes (or on next app start), it re-probes once.
+        mac.clock.now += 10_000;
+        await m.engine.sync();
+        expect(counter.calls).toBeGreaterThan(callsAfterFirst);
+      } else if (!c.permanent && c.expectedReason) {
+        // Retryable errors back off exponentially up to their cap.
+        const base = c.expectedReason === 'quota' ? MEDIA_QUOTA_BASE_MS : MEDIA_RETRY_BASE_MS;
+        mac.clock.now += base - 1_500; // still before first nextRetryAt (100_000 + base)
+        await m.engine.sync();
+        expect(counter.calls).toBe(callsAfterFirst);
+
+        mac.clock.now += 1_500; // reaches attempt #1 nextRetryAt -> retries once, enters attempt #2 (2x base)
+        await m.engine.sync();
+        const callsAfterRetry1 = counter.calls;
+        expect(callsAfterRetry1).toBeGreaterThan(callsAfterFirst);
+        expect(m.engine.mediaState).toMatchObject({ kind: 'backoff', reason: c.expectedReason, attempts: 2 });
+
+        // Still skipped at +base (since attempt #2 waits 2 * base).
+        mac.clock.now += base;
+        await m.engine.sync();
+        expect(counter.calls).toBe(callsAfterRetry1);
+      }
+    }
+  });
+
+  it('never blocks or rejects card/review sync when backgroundMedia hangs or fails, and recovers cleanly once Storage becomes available', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('bg-nonblock', 50_000);
+    await mac.storage.importDecks(
+      deck([card(1, '<img src="diagram.png">')], { 'diagram.png': PNG_BYTES }),
+      [review('rev-bg', 1, '2026-11-01T08:00:00.000Z')],
+    );
+    await mac.local.prepareAccount(A);
+
+    let releaseHang!: () => void;
+    let markStarted!: () => void;
+    const started = new Promise<void>((r) => { markStarted = r; });
+    const hangingMedia: MediaCloudAdapter = {
+      exists: () => new Promise<boolean>((_, reject) => {
+        markStarted();
+        releaseHang = () => reject(Object.assign(new Error('bucket missing'), { code: 'storage/bucket-not-found' }));
+      }),
+      upload: async () => { throw new Error('unused'); },
+      download: async () => { throw new Error('unused'); },
+    };
+
+    const reports: Array<{ state: unknown }> = [];
+    const engine = new SyncEngine({
+      local: mac.local,
+      cloud: cloud.as(A),
+      media: hangingMedia,
+      backgroundMedia: true,
+      uid: A,
+      isSyncable: () => true,
+      now: () => mac.clock.now,
+      timeoutMs: 0,
+      onMediaStatus: (r) => reports.push({ state: r.state }),
+    });
+
+    // sync() resolves immediately while Storage is still hanging!
+    await engine.sync();
+    expect(engine.status.kind).toBe('synced');
+    expect(cloud.list(A, 'records').filter((d) => d.id.startsWith('card~'))).toHaveLength(1);
+    expect(cloud.list(A, 'reviews')).toHaveLength(1);
+    expect(reports).toHaveLength(0);
+
+    // Wait for the background media worker to hit exists(), then reject it.
+    await started;
+    releaseHang();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(engine.status.kind).toBe('synced');
+    expect(engine.mediaState.kind).toBe('disabled');
+    expect(reports).toHaveLength(1);
+
+    // Next app start (fresh SyncEngine) with Storage now enabled uploads the previously queued blob cleanly!
+    const nextStart = await mac.signIn(A, cloud.as(A), cloud.mediaAs(A));
+    const recovered = await nextStart.engine.sync();
+    expect(recovered.media?.uploaded).toBe(1);
+    expect(recovered.media?.state).toEqual({ kind: 'ok' });
+    expect(cloud.list(A, 'records').filter((d) => d.id.startsWith('media~'))).toHaveLength(1);
   });
 });

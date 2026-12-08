@@ -69,7 +69,16 @@ export function friendlyAuthError(e: unknown): string {
 
 export function createFirebaseClient(setup: FirebaseSetup): FirebaseClient {
   if (!instance) {
-    const app = initializeApp(setup.config, 'flipwise');
+    const appConfig = setup.config.storageBucket
+      ? setup.config
+      : {
+          apiKey: setup.config.apiKey,
+          authDomain: setup.config.authDomain,
+          projectId: setup.config.projectId,
+          messagingSenderId: setup.config.messagingSenderId,
+          appId: setup.config.appId,
+        };
+    const app = initializeApp(appConfig, 'flipwise');
     const auth = initializeAuth(app, {
       persistence: [indexedDBLocalPersistence, browserLocalPersistence],
       popupRedirectResolver: browserPopupRedirectResolver,
@@ -78,12 +87,22 @@ export function createFirebaseClient(setup: FirebaseSetup): FirebaseClient {
     const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
     let storage: FirebaseStorage | null = null;
     if (setup.config.storageBucket) {
-      storage = getStorage(app);
+      try {
+        storage = getStorage(app);
+        // Keep Firebase Storage SDK's own retry loops bounded so an unprovisioned Spark bucket
+        // or network outage never keeps retrying in the background for minutes.
+        storage.maxOperationRetryTime = 15_000;
+        storage.maxUploadRetryTime = 30_000;
+        if (setup.emulator) {
+          connectStorageEmulator(storage, '127.0.0.1', 9199);
+        }
+      } catch {
+        storage = null;
+      }
     }
     if (setup.emulator) {
       connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
       connectFirestoreEmulator(db, '127.0.0.1', 8080);
-      if (storage) connectStorageEmulator(storage, '127.0.0.1', 9199);
     }
     instance = { app, auth, db, storage };
   }

@@ -10,13 +10,22 @@ import {
   uploadBytes,
   type FirebaseStorage,
 } from 'firebase/storage';
-import { MAX_MEDIA_BYTES, type MediaCloudAdapter } from './media';
+import { isMissingBucketMessage, MAX_MEDIA_BYTES, type MediaCloudAdapter } from './media';
 
 const blobPath = (uid: string, hash: string) => `users/${uid}/media/${hash}`;
 
 function isNotFound(e: unknown): boolean {
-  const code = (e as { code?: string } | null)?.code;
-  return code === 'storage/object-not-found';
+  const err = e as {
+    code?: string;
+    serverResponse?: string;
+    customData?: { serverResponse?: string };
+    message?: string;
+  } | null;
+  if (err?.code !== 'storage/object-not-found') return false;
+  const detail = `${err.serverResponse ?? ''} ${err.customData?.serverResponse ?? ''} ${err.message ?? ''}`;
+  // Firebase Storage SDK maps any HTTP 404 on getMetadata/getBytes to storage/object-not-found;
+  // let missing-bucket / unprovisioned-Storage responses surface so sync can disable retries cleanly.
+  return !isMissingBucketMessage(detail);
 }
 
 export function firebaseStorageAdapter(storage: FirebaseStorage): MediaCloudAdapter {

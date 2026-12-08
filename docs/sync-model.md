@@ -95,7 +95,52 @@ users/{uid}/media/{sha256}                  // immutable content-addressed media
   reuse matching local hashes with zero network calls, and verify SHA-256 before writing locally.
 - Missing local bytes never auto-tombstone a media manifest; tombstones are created only on
   explicit user deletes (`deleteMedia`) or confirmed backup restores removing locally present media.
-  If Cloud Storage is unavailable or not configured, cards, reviews and settings still sync normally.
+  If Cloud Storage is unavailable or not configured, cards, reviews and settings still sync normally
+  (see **Without Cloud Storage** below).
+
+### Without Cloud Storage
+
+Flipwise is safe to merge and ship to production **without** Firebase Cloud Storage enabled (Spark
+plan, missing/empty `VITE_FIREBASE_STORAGE_BUCKET`, unprovisioned bucket, or undeployed
+`storage.rules`). Nothing in the app or `.github/workflows/deploy.yml` runs `firebase deploy` or
+depends on `storage.rules`; the GitHub Pages workflow only builds and deploys the static site.
+
+- **No Storage init when unconfigured.** If `storageBucket` is omitted or empty in the Firebase web
+  config, `createFirebaseClient` omits it from `initializeApp`, never calls `getStorage`, and leaves
+  `client.media` undefined. If `getStorage` throws synchronously (for example invalid bucket config),
+  it is caught and falls back to `client.media = undefined` so Auth and Firestore stay unaffected.
+  When a bucket is configured, the Storage SDK's own retry caps (`maxOperationRetryTime = 15 s`,
+  `maxUploadRetryTime = 30 s`) are bounded so a missing Spark bucket cannot retry in the background
+  for minutes.
+- **Cards, reviews, decks, and settings are never blocked or delayed.** Metadata and review sync
+  always completes and reports `Synced` first; background media transfer runs strictly afterwards
+  and catches every Storage error internally (zero unhandled promise rejections, zero error toasts,
+  and sync `status` never turns into an error for media failures).
+- **Local media and exports stay intact.** Imported images and audio remain untouched in IndexedDB
+  (`decks.media`) and continue to export verbatim into `.apkg` packages and full library backups.
+- **Manifest consistency.** Non-deleted `media~*` manifests are only pushed to Firestore after their
+  SHA-256 blob is confirmed present in Cloud Storage (`uploadedMediaHashes`). When Storage fails or
+  is unconfigured, no manifest is published pointing at a missing blob; the local `media~*` records
+  remain queued (`dirty: true`) so they upload automatically if Cloud Storage is enabled later.
+  While Storage is degraded or unconfigured, `pendingCount` excludes unsynced local media so
+  Settings → Account status stays calm (`Synced`) and sign-out does not show false pending warnings.
+- **Error-class backoff and session stop.**
+  - *No bucket configured (`unconfigured`)*: zero Storage network calls and no retries.
+  - *Permanent errors (`storage/unauthorized`, `storage/unauthenticated`, `storage/unauthorized-app`,
+    `storage/bucket-not-found`, `storage/project-not-found`, `storage/no-default-bucket`,
+    `storage/invalid-default-bucket`, HTTP 403/404 on upload or missing-bucket 404)*: aborts the rest
+    of the current batch immediately and stops retrying for the session (re-probing only on the next
+    app start / sign-in or after 6 hours).
+  - *Quota exceeded (`storage/quota-exceeded`, `resource-exhausted`, HTTP 402/429)*: aborts the
+    current batch and backs off exponentially from 5 minutes up to a 60-minute cap.
+  - *Transient / network errors (`unavailable`, timeouts, `storage/retry-limit-exceeded`, fetch
+    failures)*: aborts remaining queued blobs in the batch and backs off exponentially from 5 seconds
+    up to a 30-minute cap.
+- **Subtle, dismissible notice.** While signed in and media sync is unavailable or backed off,
+  Settings → Account displays at most one quiet, dismissible inline row (`Media isn’t syncing — it
+  stays on this device.`) and updates its footer copy to match; it never renders a blocking banner,
+  stays dismissed across subsequent syncs once dismissed, and clears automatically if Storage later
+  recovers. When Cloud Storage is available, behaviour is unchanged.
 
 - Review buckets are written with `set(…, { merge: true })`. Firestore merges nested map fields,
   so two devices that append to the same day at the same time both survive. The bucket is a
