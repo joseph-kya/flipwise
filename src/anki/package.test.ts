@@ -55,7 +55,7 @@ function fixture(edit = false, searchable = false) {
           : "",
         `extra ${i}`,
       ].join("\x1f"),
-      searchable ? (i === 1 ? " superseded-26W " : " coverage ") : " core definition ",
+      searchable ? [" superseded-26W x ", " coverage X::Y::Z ", " coverage xy x_y "][i - 1] : " core definition ",
     ]);
   [
     [1, 1, 1, 0, 20],
@@ -97,6 +97,11 @@ describe("Anki packages", () => {
       expect(await search('deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended'))
         .toEqual(['Front 2', 'Front 3', 'Back 3']);
       expect(await search('tag:superseded-26W')).toHaveLength(1);
+      const parentFront = String.raw`Math \(x^2\)`;
+      expect(await search('tag:x')).toEqual([parentFront, 'Front 2']);
+      expect(await search('tag:x::y')).toEqual(['Front 2']);
+      expect(await search('-tag:x')).toEqual(['Front 3', 'Back 3']);
+      expect(await search('tag:x*')).toEqual([parentFront, 'Front 2', 'Front 3', 'Back 3']);
     } finally {
       await act(async () => root.unmount());
       globals.IS_REACT_ACT_ENVIRONMENT = previous;

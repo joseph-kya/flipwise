@@ -123,3 +123,20 @@ it('matches both requested structured queries after decoding synced cards', () =
     expect(searchLibrary(lib, { query }).hits.map(hit => hit.cardId)).toEqual(['c-eigen']);
   }
 });
+
+it('matches tag branches and explicit prefixes in structured search', () => {
+  const lib = makeFixtureLibrary();
+  lib.cardsById.get('c-eigen')!.tags = ['x'];
+  lib.cardsById.get('c-det')!.tags = ['X::Y::Z'];
+  lib.cardsById.get('c-newton')!.tags = ['xy', 'x_y', 'x::yellow'];
+  const ids = (query: string) => searchLibrary(lib, { query }).hits.map(hit => hit.cardId).sort();
+
+  expect(ids('tag:x')).toEqual(['c-det', 'c-eigen', 'c-newton']);
+  expect(ids('tag:x::y')).toEqual(['c-det']);
+  expect(ids('-tag:x::y')).toEqual(['c-eigen', 'c-newton']);
+  expect(ids('-tag:x')).toEqual([]);
+  lib.cardsById.get('c-newton')!.tags.pop();
+  expect(ids('tag:x')).toEqual(['c-det', 'c-eigen']);
+  expect(ids('-tag:x')).toEqual(['c-newton']);
+  expect(ids('tag:x*')).toEqual(['c-det', 'c-eigen', 'c-newton']);
+});

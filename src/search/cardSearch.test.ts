@@ -21,6 +21,16 @@ it('matches superseded-26W case insensitively as a complete tag', () => {
   expect(matches('tag:superseded')).toBe(false);
 });
 
+it('uses literal tag boundaries and evaluates negation across all tags', () => {
+  const card = { ...target, tags: ['x:y', 'outer::x', 'x::yellow', 'X.Y::child'] };
+  expect(matches('tag:x::y', card)).toBe(false);
+  expect(matches('tag:x.y', card)).toBe(true);
+  expect(matches('tag:x.y*', { ...card, tags: ['xay'] })).toBe(false);
+  expect(matches('-tag:x', card)).toBe(false);
+  expect(matches('-tag:x', { ...card, tags: [] })).toBe(true);
+  expect(matches('tag:x', { ...card, tags: ['x:y', 'outer::x'] })).toBe(false);
+});
+
 it('handles quoted phrases, escaped quotes, Unicode normalization and literal unknown prefixes', () => {
   expect(matches(String.raw`DECK:"semester 1::analysis 1::épsilon" TAG:ÁLGEBRA "a \"quoted\" theorem" café`)).toBe(true);
   expect(matches('custom:value', { ...target, text: ['custom:value'] })).toBe(true);

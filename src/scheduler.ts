@@ -24,6 +24,17 @@ export interface ScheduleOptions {
   /** Exact interval (in days) recorded on a balanced review event, replayed verbatim. */
   scheduledDays?: number;
 }
+/**
+ * Effective review timestamp: falls back to `last_review` (or epoch) if `at` is invalid, and
+ * clamps forward to `last_review` so a review is never scheduled or logged before its predecessor.
+ */
+export function effectiveReviewAt(card: Card | undefined, at: Date): Date {
+  const lastMs = card?.last_review instanceof Date ? +card.last_review : NaN;
+  const atMs = at instanceof Date ? +at : NaN;
+  const validAt = Number.isFinite(atMs) ? at : Number.isFinite(lastMs) ? new Date(lastMs) : new Date(0);
+  return Number.isFinite(lastMs) && +validAt < lastMs ? new Date(lastMs) : validAt;
+}
+
 export function schedule(
   card: Card | undefined,
   rating: Rating,
@@ -32,10 +43,7 @@ export function schedule(
   fuzz = true,
   opts?: ScheduleOptions,
 ): Card {
-  const lastMs = card?.last_review instanceof Date ? +card.last_review : NaN;
-  const atMs = at instanceof Date ? +at : NaN;
-  const validAt = Number.isFinite(atMs) ? at : Number.isFinite(lastMs) ? new Date(lastMs) : new Date(0);
-  const safeAt = Number.isFinite(lastMs) && +validAt < lastMs ? new Date(lastMs) : validAt;
+  const safeAt = effectiveReviewAt(card, at);
   const safeRetention = Number.isFinite(retention) && retention > 0 && retention < 1 ? retention : .9;
   const grade = grades[rating] ?? Grade.Good;
   const baseCard = card ?? createEmptyCard(safeAt);
@@ -494,6 +502,41 @@ export function schedulingState(card: Card | undefined, queuePosition: number): 
   if (card.state !== State.Review) return {kind:card.state===State.Learning?'learning':'relearning',stepIndex:card.learning_steps,dueAtMs:+card.due,memory:card};
   return {kind:'review',dueDay:studyDay(card.due),stability:card.stability,difficulty:card.difficulty,reps:card.reps,lapses:card.lapses,lastReviewAtMs:+card.last_review!,memory:card};
 }
+export interface RatingPreview {
+  /** Clamped review timestamp shared by all four button previews and the saved review event. */
+  at: Date;
+  cards: Record<Rating, Card>;
+  labels: Record<Rating, string>;
+}
+
+/**
+ * Compute all four rating outcomes and their button labels from one frozen timestamp and one
+ * scheduling configuration so shown intervals always match the saved review.
+ */
+export function previewRatings(
+  card: Card | undefined,
+  at: Date,
+  retention = .9,
+  fuzz = true,
+  opts?: ScheduleOptions,
+): RatingPreview {
+  const safeAt = effectiveReviewAt(card, at);
+  const again = schedule(card, 'again', safeAt, retention, fuzz, opts);
+  const hard = schedule(card, 'hard', safeAt, retention, fuzz, opts);
+  const good = schedule(card, 'good', safeAt, retention, fuzz, opts);
+  const easy = schedule(card, 'easy', safeAt, retention, fuzz, opts);
+  return {
+    at: safeAt,
+    cards: { again, hard, good, easy },
+    labels: {
+      again: intervalLabel(again, safeAt),
+      hard: intervalLabel(hard, safeAt),
+      good: intervalLabel(good, safeAt),
+      easy: intervalLabel(easy, safeAt),
+    },
+  };
+}
+
 /** Queue cards carry stable ownership; never recover it through object identity. */
 export function ratingEvent(
   card: QueueCard,
@@ -509,11 +552,22 @@ export function ratingEvent(
 ): ReviewEvent {
   const active = isBalanceActive(balance);
   const states = precomputedStates ?? (active ? replay(events) : undefined);
+  const prevCard = states?.get(card.cardId);
   const isNew = states ? !states.has(card.cardId) : !events.some(e => e.cardId === card.cardId);
+  let safeAt = effectiveReviewAt(prevCard, at);
+  if (!prevCard && !isNew) {
+    let latestMs = -Infinity;
+    for (let i = 0; i < events.length; i++) {
+      if (events[i].cardId !== card.cardId) continue;
+      const ms = Date.parse(events[i].at);
+      if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
+    }
+    if (Number.isFinite(latestMs) && +safeAt < latestMs) safeAt = new Date(latestMs);
+  }
   let scheduledDays: number | undefined;
   if (active && states) {
     const dueCounts = precomputedDueCounts ?? (balance!.loadBalance ? reviewDueCounts(states, card.cardId) : undefined);
-    const next = schedule(states.get(card.cardId), rating, at, retention, true, { balance, dueCounts });
+    const next = schedule(prevCard, rating, safeAt, retention, true, { balance, dueCounts });
     if (next.state === State.Review) scheduledDays = next.scheduled_days;
   }
   return {
@@ -522,7 +576,7 @@ export function ratingEvent(
     subjectId: card.subjectId,
     lessonId: card.lessonId,
     rating,
-    at: at.toISOString(),
+    at: safeAt.toISOString(),
     durationMs,
     retention,
     fuzz: true,

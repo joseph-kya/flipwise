@@ -828,9 +828,10 @@ export function App() {
           ),
     [inOnboardingFlow, subjects],
   );
-  // Queue math is memoised on the log and a 15 s time bucket.
+  // Queue and live counts are memoised on the log and a 15 s time bucket.
+  // Answer-button previews never use this bucket (StudySession freezes one timestamp per card presentation).
   const tick = Math.floor(now / 15_000);
-  const previewAt = useMemo(() => new Date(tick * 15_000 + 14_999), [tick]);
+  const queueAt = useMemo(() => new Date(tick * 15_000 + 14_999), [tick]);
   const visibleIds = useMemo(() => new Set(catalog.map((c) => c.cardId)), [catalog]);
   const studyLog = useMemo(
     () => (inOnboardingFlow ? [] : log.filter((e) => visibleIds.has(e.cardId))),
@@ -843,7 +844,7 @@ export function App() {
   const editableCardIds = useMemo(() => new Set((imported?.subjects ?? []).flatMap(s =>
     s.lectures.flatMap(l => l.cards.map(c => stableCardId(s.id, l.id, c))),
   )), [imported]);
-  const activeStudyDay = studyDay(previewAt);
+  const activeStudyDay = studyDay(queueAt);
   const unseenBySubject = useMemo(() => {
     const map = new Map<string, number>();
     if (inOnboardingFlow) return map;
@@ -857,8 +858,8 @@ export function App() {
     return map;
   }, [inOnboardingFlow, subjects, catalog, states, activeStudyDay]);
   const limits = useMemo(
-    () => queueLimits(subjects, settings, unseenBySubject, previewAt),
-    [subjects, settings, unseenBySubject, previewAt],
+    () => queueLimits(subjects, settings, unseenBySubject, queueAt),
+    [subjects, settings, unseenBySubject, queueAt],
   );
   const scheduleBalance = useMemo(
     () => ({ loadBalance: settings.loadBalance, easyDays: settings.easyDays }),
@@ -890,7 +891,7 @@ export function App() {
                 (c.subjectId === resolvedSubjectId && (!parts[2] || parts[2] === 'all' || c.lessonId === resolvedLectureId)),
             ),
             studyLog,
-            previewAt,
+            queueAt,
             limits,
           ),
     [
@@ -902,7 +903,7 @@ export function App() {
       resolvedSubjectId,
       parts[2],
       resolvedLectureId,
-      previewAt,
+      queueAt,
       limits,
     ],
   );
@@ -910,8 +911,8 @@ export function App() {
   const isHomeRoute = parts[0] === '' && !inOnboardingFlow;
   // Today: one queue() pass gives the due counts for the Home focus canvas.
   const todayQueue = useMemo(
-    () => (inOnboardingFlow || parts[0] !== '' ? [] : queue(catalog, studyLog, previewAt, limits)),
-    [inOnboardingFlow, parts[0], catalog, studyLog, previewAt, limits],
+    () => (inOnboardingFlow || parts[0] !== '' ? [] : queue(catalog, studyLog, queueAt, limits)),
+    [inOnboardingFlow, parts[0], catalog, studyLog, queueAt, limits],
   );
   const todayCounts = useMemo(
     () =>
@@ -921,22 +922,22 @@ export function App() {
     [todayQueue, log, states],
   );
   const backlog = useMemo(
-    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, previewAt, states) : 0),
-    [inOnboardingFlow, parts[0], catalog, studyLog, states, previewAt],
+    () => (!inOnboardingFlow && parts[0] === '' ? dueCount(catalog, studyLog, queueAt, states) : 0),
+    [inOnboardingFlow, parts[0], catalog, studyLog, states, queueAt],
   );
   const subjectPageQueueCount = useMemo(
     () =>
       parts[0] === 'subjects' && routeSubject && !inOnboardingFlow
-        ? queue(catalog.filter((c) => c.subjectId === routeSubject.id), studyLog, previewAt, limits).length
+        ? queue(catalog.filter((c) => c.subjectId === routeSubject.id), studyLog, queueAt, limits).length
         : 0,
-    [parts[0], routeSubject, inOnboardingFlow, catalog, studyLog, previewAt, limits],
+    [parts[0], routeSubject, inOnboardingFlow, catalog, studyLog, queueAt, limits],
   );
   const subjectPageBacklog = useMemo(
     () =>
       parts[0] === 'subjects' && routeSubject && !inOnboardingFlow
-        ? dueCount(catalog.filter((c) => c.subjectId === routeSubject.id), studyLog, previewAt, states)
+        ? dueCount(catalog.filter((c) => c.subjectId === routeSubject.id), studyLog, queueAt, states)
         : 0,
-    [parts[0], routeSubject, inOnboardingFlow, catalog, studyLog, previewAt, states],
+    [parts[0], routeSubject, inOnboardingFlow, catalog, studyLog, queueAt, states],
   );
 
   const todayKey = toStudyDateKey(new Date(now));
@@ -1505,7 +1506,7 @@ export function App() {
               log={log}
               studyLog={studyLog}
               states={states}
-              previewAt={previewAt}
+              queueAt={queueAt}
               now={now}
               retention={settings.retention}
               scheduleBalance={scheduleBalance}
@@ -1568,7 +1569,7 @@ export function App() {
               settings={settings}
               states={states}
               unseenBySubject={unseenBySubject}
-              today={previewAt}
+              today={queueAt}
               motion={effectiveMotion}
               onOpenStudySheet={(subjectId) => openStudySheet({ subjectId })}
             />
@@ -1690,7 +1691,7 @@ export function App() {
               account={accountRef.current && accountSnapshot ? { controller: accountRef.current, snapshot: accountSnapshot } : undefined}
               unseenBySubject={unseenBySubject}
               hasLibrary={hasRealDecks(imported)}
-              today={previewAt}
+              today={queueAt}
               onOpenCourseOptions={(subjectId) => openStudySheet({ subjectId })}
             />
           </Suspense>
@@ -1836,7 +1837,7 @@ export function App() {
             states={states}
             logSignature={logSignature}
             secPerAnswer={secPerAnswer}
-            today={previewAt}
+            today={queueAt}
             onSaveCourse={saveCourseStudy}
             onSaveLecture={saveLectureStudy}
             onSaveCourseReadGate={saveCourseReadGate}
