@@ -85,7 +85,7 @@ describe('account section', () => {
     expect(degraded.textContent).toContain(MEDIA_UNAVAILABLE_MESSAGE);
     expect(degraded.textContent).toContain('Cards, review history and settings sync');
     expect(degraded.textContent).not.toContain('Cards, media, review history');
-    const dismissBtn = [...degraded.querySelectorAll('button')].find((b) => b.textContent === 'Dismiss');
+    const dismissBtn = Array.from(degraded.querySelectorAll('button')).find((b) => b.textContent === 'Dismiss');
     expect(dismissBtn).toBeTruthy();
     act(() => dismissBtn!.click());
     expect(dismissMediaNotice).toHaveBeenCalledTimes(1);
