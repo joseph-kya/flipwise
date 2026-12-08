@@ -18,3 +18,12 @@ database-debug.log
 pubsub-debug.log
 .firebase/
 emulator-data/
+
+__pycache__/
+.venv/
+.venv-anki/
+/anki-roundtrip-*/
+*.colpkg
+*.anki2
+*.anki2-wal
+*.anki2-shm

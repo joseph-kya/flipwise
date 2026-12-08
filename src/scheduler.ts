@@ -1,7 +1,7 @@
 import { isSuspended, type CardStatus } from './cardStatus';
 import { createEmptyCard, fsrs, Rating as Grade, State, type Card } from 'ts-fsrs';
 import type { ReviewEvent, Rating } from './reviewLog';
-import { STUDY_DAY_START_HOUR } from './calendar/dailyStats';
+import { parseDateKey, shiftDateKey, STUDY_DAY_START_HOUR } from './calendar/dailyStats';
 import { balanceCard, isBalanceActive, reviewDueCounts, type BalanceOptions } from './loadBalance';
 export { isBalanceActive, reviewDueCounts, type BalanceOptions } from './loadBalance';
 export const STUDY_CONFIG = { globalNew: 40, defaultNew: 20, rolloverHour: STUDY_DAY_START_HOUR, courseNew: { 'analysis-1': 6, 'robotics': 11, 'physics-1': 18, 'programming-1': 5 } };
@@ -209,9 +209,15 @@ export function studyDay(at: Date): string {
   const d = new Date(at); if (d.getHours() < STUDY_CONFIG.rolloverHour) d.setDate(d.getDate() - 1);
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
+/** Calendar study day a Review card is due, immune to DST shifts around the 04:00 rollover. */
+export function reviewDueDay(card: Card): string {
+  return card.last_review && card.scheduled_days > 0
+    ? shiftDateKey(studyDay(card.last_review), card.scheduled_days)
+    : studyDay(card.due);
+}
 /** A studied card is due when its review day has come (reviews) or its step time has passed (learning). */
 export function isDueState(s: Card | undefined, at: Date, today = studyDay(at)): boolean {
-  return !!s && (s.state === State.Review ? studyDay(s.due) <= today : s.due <= at);
+  return !!s && (s.state === State.Review ? reviewDueDay(s) <= today : s.due <= at);
 }
 /** `guid` is the note id: cards sharing it are siblings (e.g. an Anki note's forward and reverse cards). */
 export function isStudyEligible(card: CardStatus, day: string): boolean {
@@ -492,7 +498,7 @@ export type SchedulingState =
 export function schedulingState(card: Card | undefined, queuePosition: number): SchedulingState {
   if (!card || card.state === State.New) return {kind:'new',queuePosition};
   if (card.state !== State.Review) return {kind:card.state===State.Learning?'learning':'relearning',stepIndex:card.learning_steps,dueAtMs:+card.due,memory:card};
-  return {kind:'review',dueDay:studyDay(card.due),stability:card.stability,difficulty:card.difficulty,reps:card.reps,lapses:card.lapses,lastReviewAtMs:+card.last_review!,memory:card};
+  return {kind:'review',dueDay:reviewDueDay(card),stability:card.stability,difficulty:card.difficulty,reps:card.reps,lapses:card.lapses,lastReviewAtMs:+card.last_review!,memory:card};
 }
 /** Queue cards carry stable ownership; never recover it through object identity. */
 export function ratingEvent(
@@ -551,9 +557,12 @@ export function nextAvailableAt(cards: readonly QueueCard[], events: readonly Re
     const state = states.get(c.cardId);
     // New cards (and reviews already due but held back by caps or burying) come at the next rollover.
     if (!state) return nextRollover(at);
-    const due = new Date(state.due);
-    if (state.state === State.Review) { if (due.getHours()<STUDY_CONFIG.rolloverHour) due.setDate(due.getDate()-1); due.setHours(STUDY_CONFIG.rolloverHour,0,0,0); if (due <= at) return nextRollover(at); }
-    return due;
+    if (state.state === State.Review) {
+      const { year, monthIndex, day } = parseDateKey(reviewDueDay(state));
+      const reviewStart = new Date(year, monthIndex, day, STUDY_CONFIG.rolloverHour, 0, 0, 0);
+      return reviewStart <= at ? nextRollover(at) : reviewStart;
+    }
+    return new Date(state.due);
   }).filter(date => date > at).sort((a,b)=>+a- +b);
   return candidates[0] ?? null;
 }

@@ -1,5 +1,5 @@
 import { State, type Card } from 'ts-fsrs';
-import { schedule, studyDay } from '../scheduler';
+import { reviewDueDay, scheduleEvent, studyDay } from '../scheduler';
 import type { ReviewEvent } from '../reviewLog';
 import type { ImportedCard } from './types';
 
@@ -48,13 +48,16 @@ export function exportProgress(events: readonly ReviewEvent[]) {
     const previous = states.get(event.cardId);
     const at = new Date(event.at);
     if (!Number.isFinite(+at)) continue;
-    const next = schedule(previous, event.rating, at, event.retention, event.fuzz);
+    const next = scheduleEvent(previous, event, at);
     states.set(event.cardId, next);
     if (event.source !== 'anki') reviewedLocally.add(event.cardId);
     const entries = reviews.get(event.cardId) ?? [];
+    const lastIvl = entries.length
+      ? entries[entries.length - 1].row.ivl
+      : previous ? interval(previous) : -60;
     entries.push({ event, row: event.anki ?? {
       ivl: interval(next),
-      lastIvl: previous ? interval(previous) : -60,
+      lastIvl,
       factor: Math.round(100 + (next.difficulty - 1) * 1000 / 9),
       type: previous?.state === State.Relearning ? 2 : previous?.state === State.Review ? 1 : 0,
     } });
@@ -74,7 +77,7 @@ export function exportProgress(events: readonly ReviewEvent[]) {
         type,
         queue: type === State.Relearning ? 1 : type,
         due: !state ? card.queuePosition ?? position : type === State.Review
-          ? dayNumber(state.due) : Math.floor(+state.due / 1000),
+          ? Date.parse(reviewDueDay(state)) / DAY_MS : Math.floor(+state.due / 1000),
         ivl: state?.scheduled_days || raw?.ivl || 0,
         factor: raw?.factor ?? (type === State.New || type === State.Review ? 2500 : 0),
         reps: state?.reps ?? 0,

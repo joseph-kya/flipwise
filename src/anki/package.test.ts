@@ -335,3 +335,76 @@ it.each([-2, -3])('round-trips suspend and flags and imports Anki bury queue %s'
   suspended.suspended = false;
   expect(allCards(parsePackage(exportPackage(original, SQL), SQL, 'unsuspended'))[0].ankiSchedule?.queue).toBe(2);
 });
+
+it('parses Anki schema v18 COLLATE unicase WITHOUT ROWID tables and config.creationOffset', () => {
+  const db = new SQL.Database();
+  db.run(`
+    CREATE TABLE col (id integer PRIMARY KEY, crt integer, conf text, models text, decks text);
+    CREATE TABLE config (key text NOT NULL PRIMARY KEY, usn integer NOT NULL, mtime_secs integer NOT NULL, val blob NOT NULL) WITHOUT ROWID;
+    CREATE TABLE decks (id integer PRIMARY KEY NOT NULL, name text NOT NULL COLLATE nocase, mtime_secs integer NOT NULL, usn integer NOT NULL, common blob NOT NULL, kind blob NOT NULL);
+    CREATE UNIQUE INDEX idx_decks_name ON decks (name);
+    CREATE TABLE notetypes (id integer NOT NULL PRIMARY KEY, name text NOT NULL COLLATE nocase, mtime_secs integer NOT NULL, usn integer NOT NULL, config blob NOT NULL);
+    CREATE UNIQUE INDEX idx_notetypes_name ON notetypes (name);
+    CREATE TABLE fields (ntid integer NOT NULL, ord integer NOT NULL, name text NOT NULL COLLATE nocase, config blob NOT NULL, PRIMARY KEY (ntid, ord)) WITHOUT ROWID;
+    CREATE UNIQUE INDEX idx_fields_name_ntid ON fields (name, ntid);
+    CREATE TABLE templates (ntid integer NOT NULL, ord integer NOT NULL, name text NOT NULL COLLATE nocase, mtime_secs integer NOT NULL, usn integer NOT NULL, config blob NOT NULL, PRIMARY KEY (ntid, ord)) WITHOUT ROWID;
+    CREATE UNIQUE INDEX idx_templates_name_ntid ON templates (name, ntid);
+    CREATE TABLE notes (id integer PRIMARY KEY, guid text, mid integer, flds text, tags text);
+    CREATE TABLE cards (id integer PRIMARY KEY, nid integer, did integer, ord integer, type integer, queue integer, due integer, ivl integer, factor integer, reps integer, lapses integer, left integer, odue integer, flags integer, data text);
+    CREATE TABLE revlog (id integer PRIMARY KEY, cid integer, ease integer, ivl integer, lastIvl integer, factor integer, time integer, type integer);
+  `);
+  // 2024-10-20T04:00:00+02:00 (02:00Z): in UTC this is before 04:00 (2024-10-19),
+  // whereas with config.creationOffset = -120 it is 2024-10-20.
+  const crt = Date.parse('2024-10-20T02:00:00Z') / 1000;
+  db.run("INSERT INTO col VALUES (1, ?, '', '', '')", [crt]);
+  db.run("INSERT INTO config VALUES (?, -1, 0, ?)", ['creationOffset', strToU8('-120')]);
+  db.run("INSERT INTO decks VALUES (1, 'Default', 0, 0, X'', X''), (2, ?, 0, 0, X'', X'')", ['Uni\x1fPhysics\x1fLec1']);
+  db.run("INSERT INTO notetypes VALUES (10, 'Basic', 0, 0, X'')");
+  db.run("INSERT INTO fields VALUES (10, 0, 'Front', X''), (10, 1, 'Back', X'')");
+  db.run("INSERT INTO templates VALUES (10, 0, 'Card 1', 0, 0, X'')");
+  db.run("INSERT INTO notes VALUES (100, 'v18-guid', 10, ?, ' physics ')", ['Question\x1fAnswer']);
+  db.run("INSERT INTO cards VALUES (200, 100, 2, 0, 2, 2, 5, 5, 0, 1, 0, 0, 0, 3, ?)", ['{"s":5.5,"d":4.2}']);
+  // Rewrite COLLATE nocase -> COLLATE unicase in sqlite_master to match real Anki 26.09.5 DBs.
+  db.run("PRAGMA writable_schema = ON; UPDATE sqlite_master SET sql = replace(sql, 'COLLATE nocase', 'COLLATE unicase') WHERE sql LIKE '%COLLATE nocase%'; PRAGMA writable_schema = RESET;");
+  const bytes = zipSync({ 'collection.anki21b': rawZstd(db.export()), media: strToU8('{}') });
+  db.close();
+
+  const parsed = parsePackage(bytes, SQL, 'v18.apkg');
+  const [card] = allCards(parsed);
+  expect(card.deckPath).toBe('Uni::Physics::Lec1');
+  expect(card.fields).toEqual({ Front: 'Question', Back: 'Answer' });
+  expect(card.template).toBe('Card 1');
+  expect(card.flag).toBe(3);
+  expect(card.ankiSchedule?.due).toBe(Date.parse('2024-10-25') / 86_400_000);
+});
+
+it('chains revlog lastIvl from prior Anki review and honours scheduledDays on export', () => {
+  const files = unzipSync(fixture());
+  const db = new SQL.Database(files['collection.anki2']);
+  db.run(`
+    ALTER TABLE revlog ADD ivl integer DEFAULT 12;
+    ALTER TABLE revlog ADD lastIvl integer DEFAULT -60;
+    ALTER TABLE revlog ADD factor integer DEFAULT 100;
+    ALTER TABLE revlog ADD type integer DEFAULT 0;
+  `);
+  const data = parsePackage(zipSync({ ...files, 'collection.anki2': db.export() }), SQL, 'chain.apkg');
+  db.close();
+  const card = allCards(data)[0];
+  data.revlog.push({
+    id: 'local-followup',
+    cardId: card.stableId,
+    subjectId: data.subjects[0].id,
+    lessonId: data.subjects[0].lectures[0].id,
+    rating: 'good',
+    at: new Date(1700000000000 + 12 * 86_400_000).toISOString(),
+    durationMs: 900,
+    isNew: false,
+    retention: 0.9,
+    fuzz: false,
+    scheduledDays: 33,
+  });
+  const round = parsePackage(exportPackage(data, SQL), SQL, 'round.apkg');
+  expect(round.revlog).toHaveLength(2);
+  expect(round.revlog[1].anki).toMatchObject({ ivl: 33, lastIvl: 12 });
+  expect(allCards(round)[0].ankiSchedule?.ivl).toBe(33);
+});
