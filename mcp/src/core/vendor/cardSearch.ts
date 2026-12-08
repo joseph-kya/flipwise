@@ -101,7 +101,17 @@ function evaluate(node: Node, target: SearchTarget): boolean {
   if (node.kind === 'or') return node.children.some(child => evaluate(child, target));
   const { field, value } = node;
   if (field === 'is') return target.states?.[value as State] === true;
-  if (field === 'tag') return target.tags?.some(tag => normalizeSearch(tag) === value) ?? false;
+  if (field === 'tag') {
+    const prefix = value.slice(0, -1);
+    if (value.endsWith('*') && !prefix.includes('*') && !prefix.endsWith('\\')) {
+      return target.tags?.some(tag => normalizeSearch(tag).startsWith(prefix)) ?? false;
+    }
+    const descendants = value + '::';
+    return target.tags?.some(tag => {
+      const normalized = normalizeSearch(tag);
+      return normalized === value || normalized.startsWith(descendants);
+    }) ?? false;
+  }
   if (field === 'deck') {
     const deck = normalizeSearch(target.deck ?? '');
     return deck === value || deck.startsWith(value + '::');
