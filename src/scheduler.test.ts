@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createEmptyCard, State } from 'ts-fsrs';
-import { effectiveReviewAt, previewRatings, sessionCounts, sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, intervalLabel, STUDY_CONFIG } from './scheduler';
+import { effectiveReviewAt, previewRatings, sessionCounts, sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, reviewDueDay, isDueState, intervalLabel, STUDY_CONFIG } from './scheduler';
 import type { ReviewEvent } from './reviewLog';
 const at=new Date(2026,10,23,12);
 const event=(cardId: string, rating: ReviewEvent['rating'], time=at): ReviewEvent=>({id:cardId+ +time,cardId,subjectId:'physics-1',lessonId:'a',rating,at:time.toISOString(),durationMs:1000,isNew:true,fuzz:false});
@@ -326,5 +326,32 @@ describe('Anki session parity', () => {
   `);
   // Stored durations are never rewritten by the 60 s cap: it applies only to new answers.
   expect(legacy[0].durationMs).toBe(240000);
+ });
+
+ it('keeps Review due days aligned to last_review study day + scheduled_days across DST shifts', () => {
+  // Simulates Autumn DST fallback: answered at 04:30 local (study day Oct 26), +8*24h UTC lands at 03:30 local on Nov 3.
+  const autumnReview = new Date(2024, 9, 26, 4, 30, 0);
+  const autumnCard = {
+   ...createEmptyCard(autumnReview),
+   state: State.Review,
+   last_review: autumnReview,
+   scheduled_days: 8,
+   due: new Date(2024, 10, 3, 3, 30, 0),
+  };
+  expect(reviewDueDay(autumnCard)).toBe('2024-11-03');
+  expect(isDueState(autumnCard, new Date(2024, 10, 2, 12, 0, 0))).toBe(false);
+  expect(isDueState(autumnCard, new Date(2024, 10, 3, 4, 0, 0))).toBe(true);
+
+  // Simulates Spring DST forward jump: answered at 03:30 local (study day Mar 28), +8*24h UTC lands at 04:30 local on Apr 6.
+  const springReview = new Date(2025, 2, 29, 3, 30, 0);
+  const springCard = {
+   ...createEmptyCard(springReview),
+   state: State.Review,
+   last_review: springReview,
+   scheduled_days: 8,
+   due: new Date(2025, 3, 6, 4, 30, 0),
+  };
+  expect(reviewDueDay(springCard)).toBe('2025-04-05');
+  expect(isDueState(springCard, new Date(2025, 3, 5, 4, 0, 0))).toBe(true);
  });
 });

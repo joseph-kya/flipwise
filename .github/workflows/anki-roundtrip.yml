@@ -1,0 +1,28 @@
+name: Anki engine round-trip
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  anki-roundtrip:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Europe/Vienna
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install --upgrade pip && pip install anki==26.09.5
+      - run: python scripts/anki-roundtrip.py

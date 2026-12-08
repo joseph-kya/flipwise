@@ -49,6 +49,23 @@ export function parsePackage(
     throw new Error(modernMessage);
   }
   try {
+    // Anki schema v18+ uses a custom `unicase` collation that sql.js does not register.
+    // Rewrite it on this ephemeral in-memory DB so WITHOUT ROWID tables (`fields`, `templates`)
+    // and indexed metadata tables (`decks`, `notetypes`) remain queryable.
+    const unicaseRows = rows(
+      db,
+      "SELECT rowid, sql FROM sqlite_master WHERE lower(sql) LIKE '%collate unicase%'",
+    );
+    if (unicaseRows.length) {
+      db.run("PRAGMA writable_schema = ON");
+      for (const row of unicaseRows) {
+        db.run("UPDATE sqlite_master SET sql = ? WHERE rowid = ?", [
+          String(row.sql).replace(/\bCOLLATE\s+unicase\b/gi, "COLLATE nocase"),
+          row.rowid,
+        ]);
+      }
+      db.run("PRAGMA writable_schema = RESET");
+    }
     const tables = new Set(
       rows(db, "SELECT name FROM sqlite_master WHERE type='table'").map(
         (r) => r.name,
@@ -57,6 +74,16 @@ export function parsePackage(
     const col = rows(db, "SELECT * FROM col LIMIT 1")[0] ?? {};
     let creationOffset: number | undefined;
     try { creationOffset = JSON.parse(col.conf || "{}").creationOffset; } catch { /* legacy */ }
+    if (!Number.isFinite(creationOffset) && tables.has("config")) {
+      const row = rows(db, "SELECT val FROM config WHERE key='creationOffset' LIMIT 1")[0];
+      if (row?.val !== undefined && row?.val !== null) {
+        try {
+          const raw = row.val instanceof Uint8Array ? strFromU8(row.val) : String(row.val);
+          const parsed = JSON.parse(raw);
+          if (Number.isFinite(parsed)) creationOffset = parsed;
+        } catch { /* legacy */ }
+      }
+    }
     const epoch = collectionDay(col.crt ?? 0, creationOffset);
     let decks: Record<string, any> = {},
       models: Record<string, any> = {};
