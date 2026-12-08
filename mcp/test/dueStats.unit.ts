@@ -126,4 +126,22 @@ describe('FSRS replay & due_stats', () => {
     expect(stats.totals.newAvailable).toBe(4);
     expect(stats.totals.unseenTotal).toBe(4);
   });
+
+  it('respects requireLectureRead and deck.read in newAvailable while preserving unseenTotal', () => {
+    const docs: CloudDoc[] = [
+      { id: recordKey('subject', 's1'), srv: 1, data: { c: 'subject', id: 's1', u: 1, dev: 'd', h: 'h', d: { id: 's1', name: 'Analysis', dailyNew: 10, requireLectureRead: true, pos: 0 } } },
+      { id: recordKey('deck', 's1/l1'), srv: 1, data: { c: 'deck', id: 's1/l1', u: 1, dev: 'd', h: 'h', d: { id: 'l1', subjectId: 's1', title: 'L1', pos: 0 } } },
+      { id: recordKey('deck', 's1/l2'), srv: 1, data: { c: 'deck', id: 's1/l2', u: 1, dev: 'd', h: 'h', d: { id: 'l2', subjectId: 's1', title: 'L2', read: true, pos: 1 } } },
+      { id: recordKey('card', 'c1'), srv: 1, data: { c: 'card', id: 'c1', u: 1, dev: 'd', h: 'h1', d: { id: 'c1', stableId: 'c1', subjectId: 's1', lessonId: 'l1', front: 'Q1', back: 'A1', pos: 0 } } },
+      { id: recordKey('card', 'c2'), srv: 1, data: { c: 'card', id: 'c2', u: 1, dev: 'd', h: 'h2', d: { id: 'c2', stableId: 'c2', subjectId: 's1', lessonId: 'l1', front: 'Q2', back: 'A2', pos: 1 } } },
+      { id: recordKey('card', 'c3'), srv: 1, data: { c: 'card', id: 'c3', u: 1, dev: 'd', h: 'h3', d: { id: 'c3', stableId: 'c3', subjectId: 's1', lessonId: 'l2', front: 'Q3', back: 'A3', pos: 0 } } },
+    ];
+    const stats = computeDueStats(materializeLibrary(docs), [], { subjectId: 's1', asOf: new Date('2026-11-20T12:00:00.000Z') });
+    expect(stats.totals.unseenTotal).toBe(3);
+    expect(stats.totals.newAvailable).toBe(1); // only l2 is marked read
+    expect(stats.decks?.map((d) => ({ id: d.lessonId, read: d.read }))).toEqual([
+      { id: 'l1', read: false },
+      { id: 'l2', read: true },
+    ]);
+  });
 });

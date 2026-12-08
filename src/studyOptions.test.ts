@@ -7,7 +7,7 @@ import { DEFAULT_LIMITS, queue, replay, retrievability, STUDY_CONFIG, type Queue
 import { DEFAULT_SETTINGS } from './settings';
 import {
   DEFAULT_GLOBAL, applyDemoStudy, applyPreset, courseDefaultNew, editLimits, effectiveCap,
-  loadDemoStudy, presetLimits, queueLimits, resetLimits, resolveCourse, resolveLecture, saveDemoStudy, setExamDate,
+  isLectureNewGated, loadDemoStudy, presetLimits, queueLimits, resetLimits, resolveCourse, resolveLecture, saveDemoStudy, setExamDate,
   solveExam, type GlobalStudy,
 } from './studyOptions';
 import { MemoryCloud } from './sync/memoryCloud';
@@ -223,5 +223,142 @@ describe('re-import and sync of study options', () => {
       expect(data.subjects.find((s) => s.id === 'anki-other')!.study).toEqual({ preset: 'custom', newPerDay: 7 });
     }
     expect(phone.settings).toMatchObject({ newPerDay: 30, reviewsPerDay: 250, pace: 'medium' });
+  });
+});
+
+describe('lecture reading gate (requireLectureRead + Lecture.read)', () => {
+  const ev = (cardId: string, subjectId: string, lessonId: string, rating: ReviewEvent['rating'], at: Date): ReviewEvent =>
+    ({ id: `${cardId}@${+at}`, cardId, subjectId, lessonId, rating, at: at.toISOString(), durationMs: 1000, isNew: false, retention: 0.9, fuzz: false });
+  const global = (over: Partial<GlobalStudy> = {}): GlobalStudy => ({ ...DEFAULT_GLOBAL, ...over });
+
+  it('gate OFF (default) keeps identical queue behaviour regardless of read flags', () => {
+    const base = [subject('A', 'A', ['l1', 'l2'], { study: { newPerDay: 10 } })];
+    const withReadFlag = [subject('A', 'A', ['l1', 'l2'], { study: { newPerDay: 10 } })];
+    withReadFlag[0].lectures[1].read = true;
+    const cards = cardsFor('A', ['l1', 'l2'], 6);
+    const qBase = queue(cards, [], today, queueLimits(base, global({ newPerDay: 40 }), new Map(), today));
+    const qFlag = queue(cards, [], today, queueLimits(withReadFlag, global({ newPerDay: 40 }), new Map(), today));
+    expect(isLectureNewGated(base[0], base[0].lectures[0])).toBe(false);
+    expect(qBase.map((c) => c.cardId)).toEqual(qFlag.map((c) => c.cardId));
+    expect(qBase).toHaveLength(10);
+    expect(qBase.filter((c) => c.lessonId === 'l1')).toHaveLength(6);
+    expect(qBase.filter((c) => c.lessonId === 'l2')).toHaveLength(4);
+  });
+
+  it('gate ON blocks new cards of unread lectures, introduces read lectures, and still allows due reviews', () => {
+    const subjects = [subject('A', 'A', ['l1', 'l2', 'l3'], { requireLectureRead: true, study: { newPerDay: 8 } })];
+    subjects[0].lectures[1].read = true; // only l2 is read
+    subjects[0].lectures[1].study = { newPerDay: 5 }; // lecture cap still composes on read lecture
+    const cards = cardsFor('A', ['l1', 'l2', 'l3'], 6);
+
+    // One card in unread l1 was already studied previously and is now due for review.
+    const old = new Date(2026, 8, 1, 9);
+    const events = [
+      ev(cards[0].cardId, 'A', 'l1', 'good', old),
+      ev(cards[0].cardId, 'A', 'l1', 'good', new Date(+old + 600_000)),
+    ];
+
+    expect(isLectureNewGated(subjects[0], subjects[0].lectures[0])).toBe(true);
+    expect(isLectureNewGated(subjects[0], subjects[0].lectures[1])).toBe(false);
+
+    const limits = queueLimits(subjects, global({ newPerDay: 40 }), new Map(), today);
+    const q = queue(cards, events, today, limits);
+
+    // Due review from unread l1 is still shown.
+    expect(q.filter((c) => c.lessonId === 'l1').map((c) => c.cardId)).toEqual([cards[0].cardId]);
+    // Unread l3 introduces 0 new cards.
+    expect(q.filter((c) => c.lessonId === 'l3')).toHaveLength(0);
+    // Read l2 introduces up to its lecture cap (5), without unread lectures consuming course quota.
+    expect(q.filter((c) => c.lessonId === 'l2')).toHaveLength(5);
+
+    // Marking l3 read unlocks its new cards up to the remaining course cap (8 - 5 = 3).
+    subjects[0].lectures[2].read = true;
+    const qAfter = queue(cards, events, today, queueLimits(subjects, global({ newPerDay: 40 }), new Map(), today));
+    expect(qAfter.filter((c) => c.lessonId === 'l2')).toHaveLength(5);
+    expect(qAfter.filter((c) => c.lessonId === 'l3')).toHaveLength(3);
+  });
+
+  it('persists and migrates demo read-gate state cleanly without mutating base subjects', () => {
+    const map = new Map<string, string>();
+    const storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+    // Legacy storage payload without read fields loads cleanly.
+    map.set('flipwise.demoStudy.v1', JSON.stringify({ courses: {}, lectures: {} }));
+    expect(loadDemoStudy(storage)).toEqual({ courses: {}, lectures: {} });
+
+    const saved = {
+      courses: {},
+      lectures: {},
+      requireLectureRead: { robotics: true },
+      readLectures: { 'robotics/L1': true },
+    };
+    saveDemoStudy(saved, storage);
+    const loaded = loadDemoStudy(storage);
+    expect(loaded).toEqual(saved);
+
+    const base = [subject('robotics', 'Robotics', ['L1', 'L2'])];
+    const applied = applyDemoStudy(base, loaded);
+    expect(applied[0].requireLectureRead).toBe(true);
+    expect(applied[0].lectures[0].read).toBe(true);
+    expect(applied[0].lectures[1].read).toBeUndefined();
+    expect(base[0].requireLectureRead).toBeUndefined();
+    expect(base[0].lectures[0].read).toBeUndefined();
+  });
+
+  it('preserves requireLectureRead and read across .apkg re-imports (mergeImport)', () => {
+    const first = deck([card(1), card(2)]);
+    first.subjects[0].requireLectureRead = true;
+    first.subjects[0].lectures[0].read = true;
+    const again = mergeImport(first, deck([card(1), card(2), card(3)]), []).data as ImportedData;
+    expect(again.subjects[0].requireLectureRead).toBe(true);
+    expect(again.subjects[0].lectures[0].read).toBe(true);
+  });
+
+  it('syncs requireLectureRead and per-lecture read across devices and merges independent decks cleanly', async () => {
+    const cloud = new MemoryCloud();
+    const mac = await makeDevice('read-mac', 10_000);
+    const phone = await makeDevice('read-phone', 10_000);
+    await mac.storage.importDecks(deck([card(1, 'q1', 'L1'), card(2, 'q2', 'L2')]), []);
+    const m = await mac.signIn('uid-read', cloud.as('uid-read'));
+    const p = await phone.signIn('uid-read', cloud.as('uid-read'));
+    for (let i = 0; i < 2; i++) { await m.engine.sync(); await p.engine.sync(); }
+
+    const editData = async (dev: typeof mac, at: number, fn: (d: ImportedData) => ImportedData) => {
+      dev.clock.now = at;
+      const cur = (await dev.storage.readDecks())!;
+      await dev.storage.importDecks(fn(structuredClone(cur)), await dev.storage.read(), cur);
+    };
+
+    // Offline concurrent edits on different records: Mac enables subject gate & marks L1 read; Phone marks L2 read.
+    await editData(mac, 20_000, (d) => {
+      d.subjects[0].requireLectureRead = true;
+      d.subjects[0].lectures.find((l) => l.id === 'L1')!.read = true;
+      return d;
+    });
+    await editData(phone, 21_000, (d) => {
+      d.subjects[0].lectures.find((l) => l.id === 'L2')!.read = true;
+      return d;
+    });
+    for (let i = 0; i < 3; i++) { await m.engine.sync(); await p.engine.sync(); }
+
+    for (const dev of [mac, phone]) {
+      const s = (await dev.storage.readDecks())!.subjects[0];
+      expect(s.requireLectureRead).toBe(true);
+      expect(s.lectures.find((l) => l.id === 'L1')!.read).toBe(true);
+      expect(s.lectures.find((l) => l.id === 'L2')!.read).toBe(true);
+    }
+
+    // Later unread toggle on L1 (even with older wall clock via hybrid clock after seeing v=20_000) wins everywhere.
+    await editData(phone, 15_000, (d) => {
+      delete d.subjects[0].lectures.find((l) => l.id === 'L1')!.read;
+      return d;
+    });
+    for (let i = 0; i < 3; i++) { await m.engine.sync(); await p.engine.sync(); }
+
+    for (const dev of [mac, phone]) {
+      const s = (await dev.storage.readDecks())!.subjects[0];
+      expect(s.requireLectureRead).toBe(true);
+      expect(s.lectures.find((l) => l.id === 'L1')!.read).toBeUndefined();
+      expect(s.lectures.find((l) => l.id === 'L2')!.read).toBe(true);
+    }
   });
 });

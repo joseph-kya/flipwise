@@ -1,3 +1,9 @@
+import { State } from 'ts-fsrs';
+import { parseSearch } from '../../mcp/src/core/vendor/cardSearch';
+import { deckPath, type BulkAction } from '../search/bulkCards';
+import type { ImportedCard } from '../anki/types';
+import { flagNames, isSuspended, type CardFlag } from '../cardStatus';
+import { isDueState, isStudyEligible, replay, studyDay } from '../scheduler';
 import { embeddingsReady, semanticSearch } from '../ai/embeddings';
 import { ChatIcon, LockIcon } from '../ai/AskEntry';
 import { AiFeedback, feedbackError, gradeAnswer, type FeedbackState } from './AiTestRound';
@@ -17,7 +23,7 @@ import { makeQuestion, gradeQuestion } from './local';
 import { keywordSearch, rankDocuments, type SearchDocument } from '../search/keyword';
 import { cardDocuments, noteDocuments, plainText } from '../search/documents';
 import type { Rating, ReviewEvent } from '../reviewLog';
-import { ratingEvent } from '../scheduler';
+import { ratingEvent, type BalanceOptions } from '../scheduler';
 import { AnswerReveal, PracticeHeader, PracticeProgress } from './PracticeHeader';
 import './practice.css';
 
@@ -28,8 +34,12 @@ export interface PracticeProps {
   lectureId?: string;
   log: readonly ReviewEvent[];
   retention: number;
+  scheduleBalance?: BalanceOptions;
   onAppend: (event: ReviewEvent) => Promise<unknown>;
   media?: Record<string, string>;
+  today?: string;
+  applyBulkAction?: (ids: readonly string[], action: BulkAction) => Promise<() => Promise<void>>;
+  editableCardIds?: ReadonlySet<string>;
 }
 
 const CrossIcon = ({ size = 14 }: { size?: number }) => (
@@ -56,7 +66,7 @@ function PowerUpHint({ children }: { children: string }) {
 }
 
 export function PracticePage(props: PracticeProps) {
-  return props.mode === 'search' ? <SearchView subjects={props.subjects} /> : <PracticeRound {...props} />;
+  return props.mode === 'search' ? <SearchView {...props} /> : <PracticeRound {...props} />;
 }
 
 function PracticeRound({
@@ -66,8 +76,10 @@ function PracticeRound({
   lectureId,
   log,
   retention,
+  scheduleBalance,
   onAppend,
   media = {},
+  today,
 }: PracticeProps) {
   const [index, setIndex] = useState(0),
     [selected, setSelected] = useState<number | null>(null),
@@ -98,10 +110,10 @@ function PracticeRound({
       cards.filter((c) =>
         mode === 'card'
           ? c.cardId === subjectId
-          : (!subjectId || c.subjectId === subjectId) &&
+          : isStudyEligible(c, today ?? studyDay(new Date())) && (!subjectId || c.subjectId === subjectId) &&
             (!lectureId || lectureId === 'all' || c.lessonId === lectureId),
       ),
-    [cards, mode, subjectId, lectureId],
+    [cards, mode, subjectId, lectureId, today],
   );
   // The subject's imported notes: the slide matching a card grounds Test me feedback and quiz distractors.
   const sources = useSources(subjectId);
@@ -192,6 +204,8 @@ function PracticeRound({
         duration,
         retention,
         crypto.randomUUID(),
+        undefined,
+        scheduleBalance,
       ),
     );
   };
@@ -451,7 +465,33 @@ function PracticeRound({
 }
 
 type SearchMode = 'words' | 'meaning';
-function SearchView({ subjects }: { subjects: readonly Subject[] }) {
+function SearchView({ subjects, log, applyBulkAction, editableCardIds }: PracticeProps) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusError, setStatusError] = useState('');
+  const [undo, setUndo] = useState<(() => Promise<void>) | null>(null);
+  const [tag, setTag] = useState('');
+  const run = async (operation: () => Promise<void>) => {
+    setSavingStatus(true);
+    setStatusError('');
+    try {
+      await operation();
+      setSelected(new Set());
+    } catch (failure) {
+      setStatusError(failure instanceof Error ? failure.message : 'Could not update the selected cards.');
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+  const apply = (action: BulkAction) => {
+    if (!applyBulkAction) return;
+    const ids = resultIds.filter(id => selected.has(id));
+    if (!ids.length) return;
+    void run(async () => {
+      const reverse = await applyBulkAction(ids, action);
+      setUndo(() => reverse);
+    });
+  };
   const [query, setQuery] = useState('');
   const [notes, setNotes] = useState<SearchDocument[]>([]);
   const [semanticAvailable, setSemanticAvailable] = useState(false);
@@ -475,12 +515,46 @@ function SearchView({ subjects }: { subjects: readonly Subject[] }) {
     };
   }, []);
   const documents = useMemo(() => [...cardDocuments(subjects), ...notes], [subjects, notes]);
-  const keyword = useMemo(() => keywordSearch(documents, query), [documents, query]);
+  const parsed = useMemo(() => parseSearch(query), [query]);
+  const structured = parsed.structured || !!parsed.error;
+  const keyword = useMemo(() => {
+    if (parsed.error || !parsed.matches) return [];
+    if (!parsed.structured) return keywordSearch(documents, query, Infinity, parsed);
+    const states = parsed.needsHistory ? replay(log) : undefined;
+    const now = new Date();
+    const day = studyDay(now);
+    const byId = new Map(documents.map(doc => [doc.id, doc]));
+    const matches = new Set<string>();
+    for (const subject of subjects) {
+      for (const lecture of subject.lectures) {
+        const path = deckPath(subject, lecture);
+        for (const card of lecture.cards) {
+          const id = stableCardId(subject.id, lecture.id, card);
+          const state = states?.get(id);
+          const doc = byId.get(id)!;
+          if (parsed.matches({
+            deck: (card as Partial<ImportedCard>).deckPath || path,
+            tags: (card as Partial<ImportedCard>).tags,
+            text: [doc.title, doc.text, card.source ?? ''],
+            states: {
+              new: !state || state.state === State.New,
+              review: state?.state === State.Review || state?.state === State.Relearning,
+              due: isStudyEligible(card, day) && isDueState(state, now, day),
+              suspended: isSuspended(card),
+              flagged: !!card.flag,
+            },
+          })) matches.add(id);
+        }
+      }
+    }
+    return documents.filter(document => document.kind === 'card' && matches.has(document.id))
+      .map(document => ({ document, score: 0 }));
+  }, [documents, parsed, query, log, subjects]);
   // Meaning search waits for a pause in typing (each query is one embedding request).
   useEffect(() => {
     setSemantic([]);
     setNotice('');
-    if (searchMode !== 'meaning' || query.trim().length < 3) return;
+    if (structured || searchMode !== 'meaning' || query.trim().length < 3) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setNotice('Searching by meaning…');
@@ -504,8 +578,11 @@ function SearchView({ subjects }: { subjects: readonly Subject[] }) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [searchMode, query, documents]);
-  const results = semantic.length ? semantic : keyword;
+  }, [searchMode, query, documents, structured]);
+  const results = !structured && semantic.length ? semantic : keyword;
+  const resultIds = results.filter(({ document }) => document.kind === 'card' && editableCardIds?.has(document.id))
+    .map(({ document }) => document.id);
+  const selectedCount = resultIds.filter(id => selected.has(id)).length;
   const trimmed = query.trim();
   return (
     <div className="section-stack practice practice-search">
@@ -521,7 +598,7 @@ function SearchView({ subjects }: { subjects: readonly Subject[] }) {
           type="search"
           aria-label="Search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setSelected(new Set()); setQuery(e.target.value); }}
           placeholder={searchMode === 'meaning' ? 'Describe what you are looking for' : 'Words, topics or tags'}
           enterKeyHint="search"
         />
@@ -533,38 +610,86 @@ function SearchView({ subjects }: { subjects: readonly Subject[] }) {
               key={value}
               type="button"
               aria-pressed={searchMode === value}
-              onClick={() => setSearchMode(value)}
+              onClick={() => { setSelected(new Set()); setSearchMode(value); }}
             >
               {value === 'words' ? 'Words' : 'Meaning'}
             </button>
           ))}
         </div>
       )}
-      {notice && (
+      {!structured && notice && (
         <p className="row-sub search-notice" role="status">
           {notice}
         </p>
       )}
+      {parsed.error && <p role="status">{parsed.error}</p>}
+      {resultIds.length > 0 && (
+        <Button variant="plain" disabled={savingStatus} onClick={() => setSelected(new Set(resultIds))}>Select all editable results</Button>
+      )}
+      {undo && <Button variant="plain" disabled={savingStatus} onClick={() => void run(async () => {
+        await undo();
+        setUndo(null);
+      })}>Undo bulk action</Button>}
+      {selectedCount > 0 && (
+        <div className="card-status-actions">
+          <span>{selectedCount} selected</span>
+          <Button variant="plain" disabled={savingStatus} onClick={() => apply({ kind: 'status', patch: { suspended: true } })}>Suspend</Button>
+          <Button variant="plain" disabled={savingStatus} onClick={() => apply({ kind: 'status', patch: { suspended: false } })}>Unsuspend</Button>
+          <select aria-label="Flag selected cards" value="" disabled={savingStatus} onChange={e => apply({ kind: 'status', patch: { flag: Number(e.target.value) as CardFlag } })}>
+            <option value="" disabled>Set flag</option>
+            {flagNames.map((name, value) => <option key={name} value={value}>{name}</option>)}
+          </select>
+          <select aria-label="Move selected cards" value="" disabled={savingStatus} onChange={event => {
+            const [subjectId, lectureId] = JSON.parse(event.target.value) as [string, string];
+            apply({ kind: 'move', subjectId, lectureId });
+          }}>
+            <option value="" disabled>Move to deck</option>
+            {subjects.map(subject => (
+              <optgroup key={subject.id} label={[subject.collectionLabel, subject.name].filter(Boolean).join('::')}>
+                {subject.lectures.map(lecture => <option key={lecture.id} value={JSON.stringify([subject.id, lecture.id])}>{lecture.title}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <input aria-label="Tag to add or remove" value={tag} onChange={event => setTag(event.target.value)} />
+          <Button variant="plain" disabled={savingStatus || !tag.trim()} onClick={() => apply({ kind: 'tag', tag: tag.trim() })}>Add tag</Button>
+          <Button variant="plain" disabled={savingStatus || !tag.trim()} onClick={() => apply({ kind: 'untag', tag: tag.trim() })}>Remove tag</Button>
+          <Button variant="plain" disabled={savingStatus} onClick={() => apply({ kind: 'delete' })}>Delete</Button>
+          <Button variant="plain" disabled={savingStatus} onClick={() => setSelected(new Set())}>Clear selection</Button>
+        </div>
+      )}
+      {statusError && <p role="alert">{statusError}</p>}
       {results.length > 0 && (
         <div className="search-results" aria-label="Results">
-          {semantic.length > 0 && <p className="search-caption">Closest in meaning</p>}
+          {!structured && semantic.length > 0 && <p className="search-caption">Closest in meaning</p>}
           <div className="group">
             {results.map(({ document: d }) => (
-              <a className="group-row practice-result" href={d.href} key={d.id}>
-                <span className={`result-kind result-${d.kind}`} aria-hidden="true">
-                  {d.kind === 'card' ? 'Card' : 'Note'}
-                </span>
-                <span className="result-text">
-                  <strong>{d.title}</strong>
-                  <span className="row-sub">{d.text.slice(0, 140)}</span>
-                </span>
-                <ChevronRight size={14} className="row-chevron" />
-              </a>
+              <div className="card-selection-row" key={d.id}>
+                {d.kind === 'card' && editableCardIds?.has(d.id) && (
+                  <input type="checkbox" aria-label={`Select ${d.title}`} checked={selected.has(d.id)} disabled={savingStatus} onChange={e => {
+                    const checked = e.target.checked;
+                    setSelected(previous => {
+                      const next = new Set(previous);
+                      if (checked) next.add(d.id); else next.delete(d.id);
+                      return next;
+                    });
+                  }} />
+                )}
+                <a className="group-row practice-result" href={d.href}>
+                  <span className={`result-kind result-${d.kind}`} aria-hidden="true">
+                    {d.kind === 'card' ? 'Card' : 'Note'}
+                  </span>
+                  <span className="result-text">
+                    <strong>{d.title}</strong>
+                    <span className="row-sub">{d.text.slice(0, 140)}</span>
+                  </span>
+                  <ChevronRight size={14} className="row-chevron" />
+                </a>
+              </div>
             ))}
           </div>
         </div>
       )}
-      {trimmed && !results.length && !notice.startsWith('Searching') && (
+      {trimmed && !parsed.error && !results.length && !notice.startsWith('Searching') && (
         <div className="practice-empty">
           <strong>No matches for “{trimmed}”</strong>
           <p className="row-sub">

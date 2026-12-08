@@ -5,7 +5,7 @@
 
 > **Phase 0 status:** The local read-only `stdio` prototype is implemented in [`mcp/`](../mcp/) (`flipwise-mcp`), with a Workers-ready transport-agnostic core (`mcp/src/core/`), Firebase Auth loopback/password CLI login (`flipwise-mcp login`, storing only the refresh token at `~/.flipwise-mcp/credentials.json` `0600`), the 5 read-only tools (`list_subjects`, `search`, `get_card`, `get_note`, `due_stats` via exact FSRS replay), unit + Firebase emulator integration tests, and a real MCP stdio smoke client (`cd mcp && npm run smoke`).
 >
-> **Phase 2 status (FG-22, local):** 15 write tools are implemented in the same core against the `feat/robust-sync` record contract, registered only with the `flipwise:write` scope (`flipwise-mcp --write` / `FLIPWISE_MCP_WRITE=1`; read-only remains the default). See [§6 Write tools (implemented)](#6-write-tools-implemented). Remote Cloudflare Worker OAuth (Phase 1) is built (below) but not deployed.
+> **Phase 2 status (FG-22, local):** 16 write tools are implemented in the same core against the `feat/robust-sync` record contract, registered only with the `flipwise:write` scope (`flipwise-mcp --write` / `FLIPWISE_MCP_WRITE=1`; read-only remains the default). See [§6 Write tools (implemented)](#6-write-tools-implemented). Remote Cloudflare Worker OAuth (Phase 1) is built (below) but not deployed.
 >
 > **Phase 1 status (FG-23, local only, not deployed):** [`mcp/worker/`](../mcp/worker/) wraps the same core in a Cloudflare Worker: stateless Streamable HTTP at `/mcp` (no Durable Objects, Free tier), OAuth 2.1 via `@cloudflare/workers-oauth-provider` (PKCE S256 only, RFC 8414 + RFC 9728 metadata, RFC 8707 `resource` bound to `<worker>/mcp`, DCR with a redirect allowlist for the Claude/ChatGPT callbacks, CIMD enabled via `global_fetch_strictly_public`), a Worker consent screen (`flipwise:read` always, `flipwise:write` opt-in), and sign-in delegated to the app's `mcp-auth.html` (Firebase Google sign-in → form POST to `/auth/callback`; ID token verified against Google's securetoken JWKS; refresh token sealed with AES-GCM `TOKEN_ENC_KEY` inside the grant). Write tools are registered only for `flipwise:write` grants and write calls from read grants get HTTP `403 insufficient_scope`. Verified with unit tests and `npm run e2e:worker` (wrangler dev + local KV + Firebase emulators + MCP SDK client). Deploy steps for Joseph: [`mcp/worker/DEPLOY.md`](../mcp/worker/DEPLOY.md).
 
@@ -348,7 +348,8 @@ No external service, billing change, or deploy will happen without explicit sign
 | `move_cards` | Between decks and subjects; card id (stableId) is kept so review history follows; `deckPath` updated | `false / false / true` |
 | `delete_cards`, `restore_cards` | ≤ 500 ids; soft tombstones; restore needs a live deck | `false / true / true`, `false / false / true` |
 | `import_cards` | `splitAiExport` + `parseCardText` (vendored byte-identical from the app), `apply_subject_merges`, `allow_partial` for truncated text, upsert by note id, dedupe; ≤ 500 cards; `dry_run` default **true** | `false / false / true` |
-| `update_study_settings` | `global`: `retention`, `newPerDay`, `reviewsPerDay` through the settings record's per-field `f`; `subject`/`deck`: `study.newPerDay`, `study.reviewsPerDay`, `study.targetDate` with the app's `editLimits` (`preset: 'custom'`) / `resetLimits` (`null`) semantics | `false / false / true` |
+| `update_study_settings` | `global`: `retention`, `newPerDay`, `reviewsPerDay` through the settings record's per-field `f`; `subject`/`deck`: `study.newPerDay`, `study.reviewsPerDay`, `study.targetDate` with the app's `editLimits` (`preset: 'custom'`) / `resetLimits` (`null`) semantics, plus `subject`-only `requireLectureRead` | `false / false / true` |
+| `set_lecture_read` | Mark a lecture deck as read or unread (`subject`, `deck`, `read`, `dry_run`, `idempotency_key`). Accepts subject id/name and deck id/lessonId/title; updates `deck~<subjectId>/<lessonId>` | `false / false / true` |
 
 **Skipped on purpose** (the app has no field it reads): suspend/unsuspend, cloze, `reset_scheduling` (FSRS state is replayed from `reviews`; a reset would need permanent review tombstones that also erase history/insights), global `pace` (the app applies a preset by rewriting every course from unseen counts).
 
@@ -397,3 +398,9 @@ No external service, billing change, or deploy will happen without explicit sign
 - Firebase Auth — Verify ID Tokens with Third-Party JWT Library: https://firebase.google.com/docs/auth/admin/verify-id-tokens#verify_id_tokens_using_a_third-party_jwt_library
 - Firebase Auth REST API (`securetoken.googleapis.com` Refresh Token Exchange): https://firebase.google.com/docs/reference/rest/auth#section-refresh-token
 - Firestore REST API Authentication (Firebase Auth ID Token & Security Rules): https://firebase.google.com/docs/firestore/use-rest-api#authentication_and_authorization
+
+`suspend_cards`, `unsuspend_cards` and `flag_cards` operate on the supplied `cardIds`. `flag_cards` takes an integer `flag` from 0 to 7, with 0 clearing the flag. All three require `flipwise:write` and support `dry_run` and `idempotency_key`.
+
+### Shared card query syntax
+
+MCP `search` uses the same parser and predicate as the app. For example, use `deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended` or `tag:superseded-26W`. The app imports the pure module from `mcp/src/core/vendor/cardSearch.ts`, so both the standalone MCP build and the app use one implementation. The tool fetches reviews only for queries using `is:new`, `is:due`, or `is:review`. Existing subject, deck and tag arguments still apply alongside the query.

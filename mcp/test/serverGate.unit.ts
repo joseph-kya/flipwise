@@ -22,8 +22,10 @@ describe('write gate', () => {
   it('read-only by default; write tools only with flipwise:write', async () => {
     expect((await toolNames()).names).toHaveLength(6); // 5 read + onboarding_guide
     expect((await toolNames([SCOPE_READ])).names).not.toContain('add_cards');
+    expect((await toolNames([SCOPE_READ])).names).not.toContain('set_lecture_read');
     const w = await toolNames([SCOPE_READ, SCOPE_WRITE]);
-    expect(w.names).toHaveLength(21);
+    expect(w.names).toHaveLength(25);
+    expect(w.names).toContain('set_lecture_read');
     expect(w.res?.isError).toBeFalsy();
     expect(w.store.commits).toHaveLength(1);
   });

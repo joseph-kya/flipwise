@@ -18,8 +18,8 @@ what the adversarial review found (see the last section).
 | Local data | Synced as | Merge rule |
 | --- | --- | --- |
 | Review log entries (`ReviewEvent`) | entries inside per-day review bucket docs | union by `id`; undo = permanent tombstone |
-| Imported subjects (`Subject` minus lectures) | `subject` records | LWW per record |
-| Lectures / Anki decks (`Lecture` minus cards) | `deck` records | LWW per record |
+| Imported subjects (`Subject` minus lectures, including `study` and `requireLectureRead`) | `subject` records | LWW per record |
+| Lectures / Anki decks (`Lecture` minus cards, including `study` and `read`) | `deck` records | LWW per record |
 | Cards (`ImportedCard`, which carry their note's fields, tags and guid) | `card` records | LWW per record |
 | Imported media (images + audio) | `media` manifest records in Firestore + content-addressed blobs (`users/{uid}/media/{sha256}`) in Cloud Storage | LWW per filename manifest; explicit-delete tombstones only; blobs deduped by SHA-256 |
 | Appearance + study settings (`AppearanceSettings`) | one `settings` record | LWW per field (`f`), see docs/sync-audit.md |
@@ -33,6 +33,9 @@ and a re-import updates all sibling cards in the same local write.
 - Demo review history (`demo: true`).
 - Any review of a built-in demo card (card id in the demo catalog).
 - `showDemo`, the "demo cleared" flag, and package metadata (`packageName`, `warnings`).
+- **Automatic daily local backups.** Stored in a separate device-only IndexedDB database
+  (`flipwise-backups`, latest 7 days kept) in the versioned `flipwise-backup` format. They never
+  enter `flipwise`, `SyncMeta`, account stashes or Firestore, and never include AI keys.
 
 ## Types
 
@@ -373,3 +376,9 @@ Emulator proof (`npm run test:emulator`): runs Auth, Firestore, and Storage emul
   and Lite cut the lazy Firebase chunk from 713 kB to 312 kB.
 
 Confirmed backup restore replaces the local library and stamps deck changes, review additions and deletions, and syncable settings through the same metadata functions as ordinary edits. Backups exclude account binding, sync cursors and credentials. Imported Anki schedule metadata travels with the card record. Optional revlog interval metadata travels in the existing review payload, so old payloads still decode without migration.
+
+### Card status
+
+Card payloads may contain `suspended`, `flag` (0–7) and `buriedUntil` (a local study-day key or null). Existing records use read-time defaults and recover suspension from Anki schedule metadata where present. Status edits use the card record's normal last-write-wins version. Ordinary older-client sync round-trips unknown card fields. If a legacy client reconstructs a card and omits the fields, an updated client with the previous values repairs the omission on pull. A fresh client cannot recover a value already discarded by an older client if no other device has a copy. Explicit false, zero and null clear the corresponding status.
+
+Search bulk edits use the current IndexedDB library inside the deck write transaction. Tags already live on the card record, so bulk tag edits use the existing per-record merge. Bulk deletion writes the usual versioned card tombstone and keeps review records. Undo after sync writes a newer live card record with the same stable ID. Undo is local to the search view and checks the affected cards before restoring them.

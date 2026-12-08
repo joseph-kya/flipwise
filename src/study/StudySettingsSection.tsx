@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Subject } from '../demoSubjects';
 import { plural } from '../plural';
-import type { AppearanceSettings } from '../settings';
+import {
+  DEFAULT_EASY_DAYS,
+  WEEKDAYS,
+  anyEasyDayConfigured,
+  hasEasyDays,
+  type AppearanceSettings,
+  type EasyDayLevel,
+} from '../settings';
 import { PRESET_LABEL, parseDay, resolveCourse } from '../studyOptions';
-import { ChevronRight, Group, Row, Segmented, Slider, SubjectTile, Switch } from '../ui';
+import { Button, ChevronRight, Group, Row, Segmented, Slider, SubjectTile, Switch } from '../ui';
 import { SettingsSection } from '../settingsPages/settingsUi';
 
 const RETENTION_OPTIONS = [
@@ -11,6 +18,12 @@ const RETENTION_OPTIONS = [
   { value: '0.9', label: '90%' },
   { value: '0.95', label: '95%' },
 ] as const;
+
+const EASY_DAY_OPTIONS: ReadonlyArray<{ value: EasyDayLevel; label: string }> = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'reduced', label: 'Reduced' },
+  { value: 'minimum', label: 'Minimum' },
+];
 
 const examShortDateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 
@@ -73,9 +86,15 @@ export function StudySettingsSection({
     if (lectureOverrides > 0) {
       parts.push(`${plural(lectureOverrides, 'lecture override')}`);
     }
+    if (item.subject.requireLectureRead) {
+      parts.push('Read gate');
+    }
     parts.push(`${resolved.unseen.toLocaleString()} unseen`);
     return parts.join(' · ');
   };
+
+  const easyDaysCustomized = anyEasyDayConfigured(settings.easyDays);
+  const easyDaysAllEqual = easyDaysCustomized && !hasEasyDays(settings.easyDays);
 
   return (
     <div aria-label="Study" className="settings-sections">
@@ -94,6 +113,64 @@ export function StudySettingsSection({
               />
             }
           />
+          <Row
+            title="Load balancing"
+            subtitle="Spread reviews evenly within each card’s fuzz window"
+            trailing={
+              <Switch
+                ariaLabel="Load balancing"
+                checked={settings.loadBalance}
+                onChange={(loadBalance) => onChangeSettings({ loadBalance })}
+              />
+            }
+          />
+        </Group>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Easy days"
+        footer={
+          easyDaysAllEqual
+            ? 'Every weekday is set to the same level, so review load won’t shift between days.'
+            : 'Schedule fewer reviews on chosen weekdays. Applies to future reviews within each card’s fuzz window.'
+        }
+      >
+        <Group ariaLabel="Easy days">
+          {WEEKDAYS.map((day) => (
+            <Row
+              key={day.id}
+              title={day.label}
+              stacked
+              className="easy-day-row"
+              trailing={
+                <Segmented
+                  ariaLabel={`${day.label} review load`}
+                  value={settings.easyDays[day.id]}
+                  options={EASY_DAY_OPTIONS}
+                  onChange={(level) =>
+                    onChangeSettings({
+                      easyDays: { ...settings.easyDays, [day.id]: level },
+                    })
+                  }
+                />
+              }
+            />
+          ))}
+          {easyDaysCustomized && (
+            <Row
+              title="Reset easy days"
+              subtitle="Set every weekday back to Normal"
+              trailing={
+                <Button
+                  variant="plain"
+                  className="btn-compact"
+                  onClick={() => onChangeSettings({ easyDays: { ...DEFAULT_EASY_DAYS } })}
+                >
+                  Reset
+                </Button>
+              }
+            />
+          )}
         </Group>
       </SettingsSection>
 

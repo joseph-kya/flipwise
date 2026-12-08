@@ -492,6 +492,10 @@ textarea:focus-visible,
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+.section-meta {
+  font-size: var(--text-xs);
+  color: var(--label-secondary);
+}
 .section-footer {
   margin: 0;
   padding: var(--spacing-2) var(--spacing-4) 0;
@@ -1290,6 +1294,7 @@ textarea:focus-visible,
   .row-stacked { flex-direction: row; align-items: center; justify-content: space-between; min-height: 56px; }
   .row-stacked .row-trailing { width: auto; justify-content: flex-end; }
   .segmented { max-width: 340px; }
+  .easy-day-row .segmented { width: 248px; }
 }
 
 @media (min-width: 768px) {
@@ -3143,6 +3148,28 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
   background: color-mix(in srgb, var(--subject, var(--accent)) 14%, transparent);
   color: var(--subject, var(--accent)); font-variant-numeric: tabular-nums;
 }
+.lesson-read-btn {
+  flex-shrink: 0; align-self: center; display: inline-flex; align-items: center; gap: 4px;
+  min-height: 30px; padding: 4px 10px; margin-inline: 4px 2px; border-radius: var(--radius-pill);
+  border: 1px solid var(--separator); background: transparent; color: var(--label-secondary);
+  font-size: var(--text-xs); font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.lesson-read-btn:hover { background: var(--surface-hover); color: var(--label); }
+.lesson-read-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lesson-read-btn.is-read {
+  border-color: transparent;
+  background: var(--sem-green-bg);
+  color: var(--sem-green);
+}
+.lesson-read-btn.is-read:hover { background: var(--sem-green-bg-active); color: var(--sem-green); }
+.lesson-read-badge {
+  font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: var(--radius-pill);
+  background: var(--surface-hover); color: var(--label-secondary);
+}
+.lesson-read-badge.is-read {
+  background: var(--sem-green-bg); color: var(--sem-green);
+}
 
 /* Two-column split on desktop, stacked on phone */
 .pace-sheet-grid {
@@ -4417,4 +4444,112 @@ details[open] > .disclosure-summary .disclosure-chevron { transform: rotate(90de
   select {
     font-size: max(16px, 1em) !important;
   }
+}
+
+.study-card-editor, .study-card-editor label {
+  display: grid;
+  gap: var(--spacing-2);
+}
+.study-card-editor {
+  gap: var(--spacing-4);
+}
+.study-card-editor textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-family: monospace;
+}
+
+/* ---------- Device data safety banners & daily backups ---------- */
+.safety-banners {
+  width: min(var(--content-max, 860px), 100%);
+  margin: var(--spacing-2) auto 0;
+  padding: 0 var(--page-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  position: relative;
+  z-index: 2;
+}
+.safety-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--separator);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.safety-banner-warn {
+  background: var(--sem-orange-bg);
+  border-color: color-mix(in srgb, var(--sem-orange) 28%, transparent);
+}
+.safety-banner-error {
+  background: var(--sem-red-bg);
+  border-color: color-mix(in srgb, var(--sem-red) 32%, transparent);
+}
+.safety-banner-body {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.safety-banner-title {
+  display: block;
+  font-weight: 600;
+  color: var(--label);
+}
+.safety-banner-warn .safety-banner-title { color: var(--sem-orange); }
+.safety-banner-error .safety-banner-title { color: var(--sem-red); }
+.safety-banner-text {
+  margin: 2px 0 0;
+  color: var(--label-secondary);
+  font-size: var(--text-xs);
+}
+.safety-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  flex-shrink: 0;
+}
+.safety-banner-link {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.safety-banner-dismiss {
+  color: var(--label-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+}
+.safety-banner-dismiss:hover {
+  background: var(--fill);
+  color: var(--label);
+}
+.daily-backup-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.card-status-actions,
+.card-selection-row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.card-status-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.card-selection-row > .practice-result {
+  flex: 1;
+  min-width: 0;
 }

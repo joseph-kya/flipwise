@@ -120,12 +120,34 @@ describe('MCP tool schemas, annotations & handlers', () => {
     expect(subjectsJson.totalSubjects).toBe(1);
     expect(subjectsJson.totalCards).toBe(1);
     expect(subjectsJson.subjects[0].decks[0].title).toBe('Limits');
+    expect(subjectsJson.subjects[0].requireLectureRead).toBeUndefined();
+    expect(subjectsJson.subjects[0].decks[0].read).toBeUndefined();
+
+    // When requireLectureRead is enabled, list_subjects exposes it along with each deck's read status.
+    const gatedRecords: CloudDoc[] = [
+      { id: recordKey('subject', 's1'), srv: 1, data: { c: 'subject', id: 's1', u: 11, dev: 'd', h: 'hs1g', d: { id: 's1', name: 'Analysis 1', requireLectureRead: true, pos: 0 } } },
+      { id: recordKey('deck', 's1/l1'), srv: 1, data: { c: 'deck', id: 's1/l1', u: 11, dev: 'd', h: 'hd1g', d: { id: 'l1', subjectId: 's1', title: 'Limits', read: true, pos: 0 } } },
+      { id: recordKey('deck', 's1/l2'), srv: 1, data: { c: 'deck', id: 's1/l2', u: 11, dev: 'd', h: 'hd2g', d: { id: 'l2', subjectId: 's1', title: 'Series', pos: 1 } } },
+    ];
+    const gatedRes = await executeReadTool('list_subjects', {}, { dataSource: makeMemoryDataSource(gatedRecords) });
+    const gatedJson = JSON.parse(gatedRes.content[0].text);
+    expect(gatedJson.subjects[0].requireLectureRead).toBe(true);
+    expect(gatedJson.subjects[0].decks.map((d: { lessonId: string; read?: boolean }) => [d.lessonId, d.read])).toEqual([
+      ['l1', true],
+      ['l2', false],
+    ]);
 
     const searchRes = await executeReadTool('search', { query: 'infinity' }, ctx);
     expect(searchRes.isError).toBeUndefined();
     const searchJson = JSON.parse(searchRes.content[0].text);
     expect(searchJson.returned).toBe(1);
     expect(searchJson.hits[0].cardId).toBe('anki:c1:0');
+
+    for (const [query, expected] of [['is:due -is:new', 1], ['is:new OR is:review', 0]] as const) {
+      const result = await executeReadTool('search', { query }, ctx);
+      expect(result.isError).toBeUndefined();
+      expect(JSON.parse(result.content[0].text).returned).toBe(expected);
+    }
 
     const cardRes = await executeReadTool(
       'get_card',

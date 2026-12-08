@@ -1,3 +1,4 @@
+import { isStudyEligible, studyDay } from '../scheduler';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { State, type Card } from 'ts-fsrs';
 import { stableCardId } from '../anki/types';
@@ -10,7 +11,6 @@ import {
   PRESET_LABEL,
   REALISTIC_NEW,
   applyPreset,
-  dayKey,
   editLimits,
   effectiveCap,
   parseDay,
@@ -48,6 +48,8 @@ export function StudyOptionsSheet({
   today,
   onSaveCourse,
   onSaveLecture,
+  onSaveCourseReadGate,
+  onToggleLectureRead,
 }: {
   open: boolean;
   onClose: () => void;
@@ -62,6 +64,8 @@ export function StudyOptionsSheet({
   today: Date;
   onSaveCourse: (subjectId: string, next: StudyLimits | undefined) => void;
   onSaveLecture: (subjectId: string, lectureId: string, next: StudyLimits | undefined) => void;
+  onSaveCourseReadGate?: (subjectId: string, enabled: boolean) => void;
+  onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
 }) {
   const isLecture = Boolean(lecture);
   const initialStudy = lecture ? lecture.study : subject.study;
@@ -83,6 +87,7 @@ export function StudyOptionsSheet({
 
   const color = subjectColor(subject.id, subject.name);
 
+  const activeDay = studyDay(today);
   // Scoped card states and unseen counts.
   const { scopeStates, scopeUnseen, scopeTotal, courseUnseen } = useMemo(() => {
     const courseStates = new Map<string, Card>();
@@ -93,6 +98,7 @@ export function StudyOptionsSheet({
     for (const l of subject.lectures) {
       const inLec = lecture && l.id === lecture.id;
       for (const c of l.cards) {
+        if (!isStudyEligible(c, activeDay)) continue;
         const id = stableCardId(subject.id, l.id, c);
         const st = states.get(id);
         const isUnseen = !st || st.state === State.New;
@@ -111,7 +117,7 @@ export function StudyOptionsSheet({
       scopeTotal: isLecture ? lTotal : subject.total,
       courseUnseen: cUnseen,
     };
-  }, [subject, lecture, states, isLecture]);
+  }, [subject, lecture, states, isLecture, activeDay]);
 
   const draftSubject: Subject = useMemo(
     () => (isLecture ? subject : { ...subject, study: draft }),
@@ -146,11 +152,12 @@ export function StudyOptionsSheet({
     ? effectiveCap(lectureResolved!.reviewsPerDay.value, courseResolved.reviewsPerDay.value, global.reviewsPerDay)
     : effectiveCap(courseResolved.reviewsPerDay.value, global.reviewsPerDay);
 
-  const todayStr = dayKey(today);
+  const todayStr = activeDay;
   const forecastKey = [
     isLecture ? `lec:${subject.id}/${lecture!.id}` : `course:${subject.id}`,
     logSignature,
     scopeUnseen,
+    JSON.stringify([...scopeStates.keys()].sort()),
     forecastNew,
     global.newPerDay,
     forecastReviews ?? 'inf',
@@ -355,6 +362,50 @@ export function StudyOptionsSheet({
                     />
                   </div>
                 )}
+              </div>
+            </Group>
+          )}
+
+          {!isLecture && onSaveCourseReadGate && (
+            <Group ariaLabel="Lecture reading gate">
+              <div className="pace-block">
+                <div className="pace-switch-row">
+                  <div className="pace-head-text">
+                    <span className="row-title">Hold new cards until lecture is read</span>
+                    <div className="row-sub">
+                      New cards only enter your queue once their lecture deck is marked as read.
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(subject.requireLectureRead)}
+                    ariaLabel="Hold new cards until lecture is read"
+                    onChange={(on) => onSaveCourseReadGate(subject.id, on)}
+                  />
+                </div>
+              </div>
+            </Group>
+          )}
+
+          {isLecture && onToggleLectureRead && (
+            <Group ariaLabel="Lecture reading status">
+              <div className="pace-block">
+                <div className="pace-switch-row">
+                  <div className="pace-head-text">
+                    <span className="row-title">Marked as read</span>
+                    <div className="row-sub">
+                      {subject.requireLectureRead
+                        ? lecture!.read
+                          ? 'New cards from this lecture can enter your queue.'
+                          : 'New cards from this lecture stay paused until marked read.'
+                        : `Reading gate is off for ${subject.name}. Enable it in course options to pause unread lectures.`}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(lecture!.read)}
+                    ariaLabel={`Mark ${lecture!.title} as read`}
+                    onChange={(on) => onToggleLectureRead(subject.id, lecture!.id, on)}
+                  />
+                </div>
               </div>
             </Group>
           )}

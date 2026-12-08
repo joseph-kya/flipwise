@@ -234,7 +234,7 @@ async function main() {
     check('write grant scope', wg.scope?.split(' ').sort().join(' ') === 'flipwise:read flipwise:write', wg.scope);
     const mw = await mcpClient(wg.access_token);
     const wTools = (await mw.listTools()).tools.map((t) => t.name);
-    check('write grant lists 21 tools', wTools.length === 21 && wTools.includes('add_cards'), String(wTools.length));
+    check('write grant lists 22 tools', wTools.length === 22 && wTools.includes('add_cards') && wTools.includes('set_lecture_read'), String(wTools.length));
     const cards = [{ front: 'What is the powerhouse of the cell?', back: 'The mitochondrion' }, { front: 'Unit of force?', back: 'Newton' }];
     const dry = parse(await mw.callTool({ name: 'add_cards', arguments: { subjectName: 'E2E Biology', deckTitle: 'Lecture 1', cards } }));
     check('add_cards dry_run writes nothing', dry?.dryRun === true && dry.commits === 0 && dry.added === 2, JSON.stringify(dry));

@@ -8,6 +8,7 @@ const rpc = (method: string, name?: string) => new Request('https://x/mcp', { me
 describe('scope gating', () => {
   it('detects write tool calls (single and batch)', () => {
     expect(callsWriteTool({ method: 'tools/call', params: { name: 'add_cards' } })).toBe(true);
+    expect(callsWriteTool({ method: 'tools/call', params: { name: 'set_lecture_read' } })).toBe(true);
     expect(callsWriteTool([{ method: 'tools/list' }, { method: 'tools/call', params: { name: 'delete_cards' } }])).toBe(true);
     expect(callsWriteTool({ method: 'tools/call', params: { name: 'search' } })).toBe(false);
     expect(callsWriteTool(null)).toBe(false);

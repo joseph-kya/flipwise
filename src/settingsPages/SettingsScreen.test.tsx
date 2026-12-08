@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type AppearanceSettings } from '../settings';
+import { DEFAULT_EASY_DAYS, DEFAULT_SETTINGS, type AppearanceSettings } from '../settings';
 import { SettingsScreen, type SettingsScreenProps } from '.';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -101,5 +101,53 @@ describe('Settings', () => {
       root = null;
       host.remove();
     }
+  });
+
+  it('Study settings expose Load balancing and Easy days (off by default) with reset and all-equal notice', () => {
+    const { host, props } = render({ area: 'study' });
+    const lbSwitch = host.querySelector<HTMLButtonElement>('[aria-label="Load balancing"]')!;
+    expect(lbSwitch.getAttribute('aria-checked')).toBe('false');
+    act(() => lbSwitch.click());
+    expect(props.onChange).toHaveBeenCalledWith({ loadBalance: true });
+
+    // Easy days: Sunday -> Minimum
+    const sunGroup = host.querySelector('[aria-label="Sunday review load"]')!;
+    const minBtn = Array.from(sunGroup.querySelectorAll('button')).find((b) => b.textContent === 'Minimum')!;
+    act(() => minBtn.click());
+    expect(props.onChange).toHaveBeenCalledWith({
+      easyDays: { ...DEFAULT_EASY_DAYS, sun: 'minimum' },
+    });
+    expect(host.textContent).not.toContain('Reset easy days');
+
+    act(() => root!.unmount());
+    root = null;
+    host.remove();
+
+    // When customized, Reset easy days appears and resets all 7 days to Normal.
+    const custom = render({
+      area: 'study',
+      settings: { ...DEFAULT_SETTINGS, easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' } },
+    });
+    expect(custom.host.textContent).toContain('Reset easy days');
+    const resetBtn = Array.from(custom.host.querySelectorAll('button')).find((b) => b.textContent === 'Reset')!;
+    act(() => resetBtn.click());
+    expect(custom.props.onChange).toHaveBeenCalledWith({ easyDays: DEFAULT_EASY_DAYS });
+
+    act(() => root!.unmount());
+    root = null;
+    custom.host.remove();
+
+    // When all 7 days share the same non-normal level, show the net-neutral notice.
+    const allReduced = render({
+      area: 'study',
+      settings: {
+        ...DEFAULT_SETTINGS,
+        easyDays: {
+          mon: 'reduced', tue: 'reduced', wed: 'reduced', thu: 'reduced',
+          fri: 'reduced', sat: 'reduced', sun: 'reduced',
+        },
+      },
+    });
+    expect(allReduced.host.textContent).toContain('Every weekday is set to the same level');
   });
 });

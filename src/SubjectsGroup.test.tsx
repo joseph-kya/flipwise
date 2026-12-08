@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContentContext } from './contentCatalog';
 import type { Subject } from './demoSubjects';
-import { SubjectGroup } from './SubjectsGroup';
+import { LessonRows, SubjectGroup } from './SubjectsGroup';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -60,5 +60,44 @@ describe('SubjectGroup on Today (only due courses)', () => {
   it('Subjects (no filter) lists every course with its card count', () => {
     expect(render(SUBJECTS).querySelectorAll('.subject-trigger')).toHaveLength(3);
     expect(host!.textContent).toContain('2 cards');
+  });
+});
+
+describe('LessonRows lecture read toggle', () => {
+  it('hides read toggle when requireLectureRead is off, and shows read/unread state + toggle when on', () => {
+    const offSubj: Subject = {
+      id: 's1',
+      name: 'Analysis 1',
+      total: 2,
+      lectures: [
+        { id: 'l1', title: 'Limits', cards: [{ id: 'a', front: 'f', back: 'b' }] },
+        { id: 'l2', title: 'Series', cards: [{ id: 'b', front: 'f', back: 'b' }], read: true },
+      ],
+    };
+    const onToggle = vi.fn();
+
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(<LessonRows subject={offSubj} log={[]} onToggleLectureRead={onToggle} />);
+    });
+    expect(host.querySelectorAll('.lesson-read-btn')).toHaveLength(0);
+
+    const onSubj: Subject = { ...offSubj, requireLectureRead: true };
+    act(() => {
+      root!.render(<LessonRows subject={onSubj} log={[]} onToggleLectureRead={onToggle} />);
+    });
+    const btns = Array.from(host.querySelectorAll<HTMLButtonElement>('.lesson-read-btn'));
+    expect(btns).toHaveLength(2);
+    expect(btns[0].textContent).toContain('Mark read');
+    expect(btns[0].getAttribute('aria-pressed')).toBe('false');
+    expect(btns[1].textContent).toContain('Read');
+    expect(btns[1].getAttribute('aria-pressed')).toBe('true');
+
+    act(() => btns[0].click());
+    expect(onToggle).toHaveBeenCalledWith('l1', true);
+    act(() => btns[1].click());
+    expect(onToggle).toHaveBeenCalledWith('l2', false);
   });
 });

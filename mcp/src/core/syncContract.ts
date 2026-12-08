@@ -30,6 +30,9 @@ export interface AppStudyLimits {
 }
 
 export interface AppCard {
+  suspended?: boolean;
+  flag?: number;
+  buriedUntil?: string | null;
   id: string;
   front: string;
   back: string;
@@ -53,6 +56,7 @@ export interface AppLecture {
   cards: AppCard[];
   syncPlaceholder?: boolean;
   study?: AppStudyLimits;
+  read?: boolean;
   [key: string]: unknown;
 }
 
@@ -62,6 +66,7 @@ export interface AppSubject {
   total: number;
   lectures: AppLecture[];
   study?: AppStudyLimits;
+  requireLectureRead?: boolean;
   syncPlaceholder?: boolean;
   collectionLabel?: string;
   dailyNew?: number;
@@ -167,7 +172,42 @@ export const nextU = (now: number, prevU?: number) => Math.max(now, (prevU ?? 0)
 // ---------------------------------------------------------------------------
 // Settings (exact port of src/settings.ts sanitizeSettings + DEFAULT_SETTINGS)
 
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+export type EasyDayLevel = 'normal' | 'reduced' | 'minimum';
+export type EasyDays = Record<Weekday, EasyDayLevel>;
+
+export const DEFAULT_EASY_DAYS: EasyDays = {
+  mon: 'normal',
+  tue: 'normal',
+  wed: 'normal',
+  thu: 'normal',
+  fri: 'normal',
+  sat: 'normal',
+  sun: 'normal',
+};
+
+const VALID_EASY_DAY_LEVELS = new Set<string>(['normal', 'reduced', 'minimum']);
+
+export function sanitizeEasyDays(input: unknown): EasyDays {
+  const raw = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const pick = (day: Weekday): EasyDayLevel =>
+    typeof raw[day] === 'string' && VALID_EASY_DAY_LEVELS.has(raw[day])
+      ? (raw[day] as EasyDayLevel)
+      : 'normal';
+  return {
+    mon: pick('mon'),
+    tue: pick('tue'),
+    wed: pick('wed'),
+    thu: pick('thu'),
+    fri: pick('fri'),
+    sat: pick('sat'),
+    sun: pick('sun'),
+  };
+}
+
 export interface AppSettings {
+  loadBalance: boolean;
+  easyDays: EasyDays;
   retention: number;
   newPerDay: number;
   reviewsPerDay: number | null;
@@ -187,6 +227,8 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  loadBalance: false,
+  easyDays: DEFAULT_EASY_DAYS,
   retention: .9,
   newPerDay: 40,
   reviewsPerDay: null,
@@ -215,12 +257,14 @@ const VALID_MOTIONS = new Set(['full', 'reduced', 'off']);
 const PACES = ['slow', 'medium', 'aggressive', 'exam', 'custom'];
 
 export function sanitizeSettings(input: unknown): AppSettings {
-  if (!input || typeof input !== 'object') return { ...DEFAULT_SETTINGS };
+  if (!input || typeof input !== 'object') return { ...DEFAULT_SETTINGS, easyDays: { ...DEFAULT_EASY_DAYS } };
   const raw = input as Record<string, unknown>;
   const pick = (k: keyof AppSettings, ok: Set<string>) =>
     typeof raw[k] === 'string' && ok.has(raw[k] as string) ? (raw[k] as string) : (DEFAULT_SETTINGS[k] as string);
   return {
     retention: typeof raw.retention === 'number' && raw.retention >= .7 && raw.retention <= .99 ? raw.retention : .9,
+    loadBalance: typeof raw.loadBalance === 'boolean' ? raw.loadBalance : DEFAULT_SETTINGS.loadBalance,
+    easyDays: sanitizeEasyDays(raw.easyDays),
     newPerDay: typeof raw.newPerDay === 'number' && Number.isFinite(raw.newPerDay) && raw.newPerDay >= 0 && raw.newPerDay <= 500 ? Math.round(raw.newPerDay) : DEFAULT_SETTINGS.newPerDay,
     reviewsPerDay: typeof raw.reviewsPerDay === 'number' && Number.isFinite(raw.reviewsPerDay) && raw.reviewsPerDay >= 1 && raw.reviewsPerDay <= 5000 ? Math.round(raw.reviewsPerDay) : null,
     pace: typeof raw.pace === 'string' && PACES.includes(raw.pace) ? (raw.pace as PresetId) : DEFAULT_SETTINGS.pace,

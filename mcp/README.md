@@ -136,7 +136,8 @@ Writes are off unless you opt in, per client:
 | `move_cards` | Move cards (and their reverse card) to any deck; ids and review history are kept | write, idempotent |
 | `delete_cards` / `restore_cards` | Soft-delete (sync tombstones) / restore up to 500 cards | **destructive** / write |
 | `import_cards` | Import a `FLIPWISE CARDS v1` block (or a whole AI export `.md`) with the app's own AI-import parser, up to 500 cards; upsert by note id, dedupe, `allow_partial` for cut-off text; **`dry_run` defaults to true**; `idempotency_key` | write, idempotent |
-| `update_study_settings` | `scope: global` → desired retention, new/day, reviews/day (per-field settings merge); `scope: subject\|deck` → new/day, reviews/day, exam date (`null` clears) | write, idempotent |
+| `update_study_settings` | `scope: global` → desired retention, new/day, reviews/day (per-field settings merge); `scope: subject\|deck` → new/day, reviews/day, exam date (`null` clears); `scope: subject` → `requireLectureRead` gate | write, idempotent |
+| `set_lecture_read` | Mark a lecture deck read/unread (`subject`, `deck`, `read`, `dry_run`, `idempotency_key`); matches subject id or name and deck id, lesson id, or title | write, idempotent |
 
 Card text uses the app's card syntax (as in AI import): LaTeX `\( \)` / `\[ \]`, `**bold**`, `` `code` ``, `- ` lists.
 
@@ -169,7 +170,7 @@ npm run e2e:worker       # Remote Worker end to end: wrangler dev (local KV) + e
 ## Architecture note
 
 - `src/core/` is transport-agnostic and uses only standard ES2022 + `fetch` (no Node-only APIs), ready to be reused directly by the Phase 1 Cloudflare Worker.
-  - `syncContract.ts`: pure port of the app's record contract (`decompose`, `materialize`, settings sanitizer); `vendor/`: the app's AI-import parser copied verbatim. `test/vendor.unit.ts` fails if either drifts from the app source.
+  - `syncContract.ts`: pure port of the app's record contract (`decompose`, `materialize`, settings sanitizer); `vendor/`: the shared card query parser plus a verbatim copy of the app's AI-import parser. `test/vendor.unit.ts` fails if either drifts from the app source.
   - `writeEngine.ts`: snapshot → mutate → diff (the app's `stampDecks` rules) → chunked precondition commits; `writeTools.ts`: the write tools and the `flipwise:read` / `flipwise:write` scopes.
 - `src/auth/` handles local CLI login, `0600` credential storage, and ID token refresh.
 - `src/core/mcpServer.ts` builds the MCP server (read tools; write tools only with `flipwise:write`); `src/server.ts` / `src/cli.ts` wrap it in `stdio`.

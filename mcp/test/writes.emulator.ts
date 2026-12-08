@@ -118,7 +118,8 @@ describe('MCP writes against the Firebase emulator, read back by the app sync en
     await acc.mcp('create_deck', { subjectId: sid, title: 'Matrices' });
     await acc.mcp('move_cards', { cardIds: [add.addedCardIds[0]], targetDeckId: `${sid}/Matrices` });
     await acc.mcp('update_study_settings', { scope: 'global', retention: 0.85, newPerDay: 30 });
-    await acc.mcp('update_study_settings', { scope: 'subject', subjectId: sid, newPerDay: 7 });
+    await acc.mcp('update_study_settings', { scope: 'subject', subjectId: sid, newPerDay: 7, requireLectureRead: true });
+    await acc.mcp('set_lecture_read', { subject: 'Linear Algebra', deck: 'Matrices', read: true });
     await acc.mcp('import_cards', { dry_run: false, text: 'FLIPWISE CARDS v1\n# Deck: Sem 2::Linear Algebra::Eigen\nQ: What is an eigenvalue?\nA: \\(\\lambda\\) with \\(Av = \\lambda v\\), \\(v \\ne 0\\).\nEND FLIPWISE CARDS' });
 
     // Raw envelope as stored by Firestore.
@@ -129,6 +130,9 @@ describe('MCP writes against the Firebase emulator, read back by the app sync en
     const { d, engine } = await acc.device('dev-fresh');
     await engine.sync();
     const v = view(d.snap.data);
+    expect(d.snap.data!.subjects[0].requireLectureRead).toBe(true);
+    expect(d.snap.data!.subjects[0].lectures.find((l) => l.id === 'Matrices')?.read).toBe(true);
+    expect(d.snap.data!.subjects[0].lectures.find((l) => l.id === 'Vectors')?.read).toBeUndefined();
     expect(v).toEqual([{
       id: sid, name: 'Linear Algebra', study: { newPerDay: 7, preset: 'custom' },
       decks: [

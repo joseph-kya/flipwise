@@ -1,3 +1,4 @@
+import { flagNames, type CardFlag, type CardStatus } from '../cardStatus';
 import { RatingButtons } from './RatingButtons';
 import { Ambient } from '../gradient/Ambient';
 import { CATCHUP_BACKLOG, dueCount } from '../catchup';
@@ -16,13 +17,17 @@ import { AccuracyRing, ConfettiBurst } from '../motion';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import {
   intervalLabel,
+  isBalanceActive,
   isLeech,
   nextAvailableAt,
   ratingEvent,
+  reviewDueCounts,
   schedule,
   sessionCounts,
   sessionOutcome,
+  nextRollover,
   studyDay,
+  type BalanceOptions,
   type CountBucket,
   type QueueCard,
   type QueueLimits,
@@ -30,8 +35,10 @@ import {
 } from '../scheduler';
 import { sessionStats } from '../sessionStats';
 import type { EffectiveMotion } from '../settings';
+import { isLectureNewGated } from '../studyOptions';
 import { MIN_STREAK } from '../calendar/dailyStats';
-import { Button, FlameIcon, Group, PageHeader, Row } from '../ui';
+import type { CardContentEdit } from '../anki/types';
+import { Button, FlameIcon, Group, PageHeader, Row, Sheet } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
 import { SessionPaws, type GameReward } from '../game/ui/SessionPaws';
@@ -142,10 +149,12 @@ export interface StudySessionProps {
   cards: readonly StudyCard[];
   log: readonly ReviewEvent[];
   studyLog: readonly ReviewEvent[];
+  onCardStatus?: (cardId: string) => ((ids: readonly string[], patch: CardStatus) => Promise<void>) | undefined;
   states: ReadonlyMap<string, Card>;
   previewAt: Date;
   now: number;
   retention: number;
+  scheduleBalance?: BalanceOptions;
   media: Record<string, string>;
   effectiveMotion: EffectiveMotion;
   gameReward?: GameReward;
@@ -154,8 +163,11 @@ export interface StudySessionProps {
   hasStorage: boolean;
   onAppendEvent: (event: ReviewEvent) => Promise<ReviewEvent[]>;
   onRemoveEvents: (ids: string[]) => Promise<ReviewEvent[]>;
+  canEditCard?: (cardId: string) => boolean;
+  onEditCard?: (cardId: string, edit: CardContentEdit) => Promise<void>;
   onStorageError: (message: string) => void;
   onOpenStudySheet: (target: { subjectId: string; lectureId?: string }) => void;
+  onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
   onCompleteChange: (complete: boolean) => void;
 }
 
@@ -173,6 +185,7 @@ export function StudySession({
   previewAt,
   now,
   retention,
+  scheduleBalance,
   media,
   effectiveMotion,
   gameReward,
@@ -181,10 +194,15 @@ export function StudySession({
   hasStorage,
   onAppendEvent,
   onRemoveEvents,
+  canEditCard,
+  onEditCard,
+  onCardStatus,
   onStorageError,
   onOpenStudySheet,
+  onToggleLectureRead,
   onCompleteChange,
 }: StudySessionProps) {
+  const [editing, setEditing] = useState<StudyCard | null>(null);
   const [revealedCardId, setRevealedCardId] = useState<string | null>(null);
   const [session, setSession] = useState<ReviewEvent[]>([]);
   const [started, setStarted] = useState(() => Date.now());
@@ -245,13 +263,35 @@ export function StudySession({
   const catchupHref = globalStudy ? '#/catchup/global/all' : `#/catchup/${subjectId}/${lectureId || 'all'}`;
   const showCatchupOffer = !offerDismissed && (behindRef.current ?? 0) > CATCHUP_BACKLOG;
   // When the queue is empty: the next card in scope, if any. A learning card due later today means
-  // waiting (calm countdown), never "Session complete".
+  // waiting (calm countdown), never "Session complete". Unseen cards held back by the lecture
+  // reading gate wait on the user marking the lecture read, not on the 4 AM rollover.
+  const { nextAvailableScope, gatedNewCount } = useMemo(() => {
+    if (!studying || card) return { nextAvailableScope: scopeCards, gatedNewCount: 0 };
+    const bySubject = new Map(subjects.map((s) => [s.id, s]));
+    let gated = 0;
+    const eligible: StudyCard[] = [];
+    for (const c of scopeCards) {
+      if (!states.has(c.cardId)) {
+        const s = bySubject.get(c.subjectId);
+        const l = s?.lectures.find((x) => x.id === c.lessonId);
+        if (s && l && isLectureNewGated(s, l)) {
+          gated++;
+          continue;
+        }
+      }
+      eligible.push(c);
+    }
+    return { nextAvailableScope: eligible, gatedNewCount: gated };
+  }, [studying, card, scopeCards, subjects, states]);
   const nextAvailable = useMemo(
     () =>
       studying && !card
-        ? nextAvailableAt(scopeCards, studyLog, new Date(now))
+        ? nextAvailableAt(nextAvailableScope, studyLog, new Date(now))
         : null,
-    [studying, card, scopeCards, studyLog, now],
+    [studying, card, nextAvailableScope, studyLog, now],
+  );
+  const singleLectureGated = Boolean(
+    !globalStudy && subject && lecture && isLectureNewGated(subject, lecture) && gatedNewCount > 0,
   );
   const learningPendingToday = nextAvailable !== null && studyDay(nextAvailable) === studyDay(new Date(now));
   const outcome = sessionOutcome(studying, cards.length, session.length, learningPendingToday);
@@ -267,15 +307,24 @@ export function StudySession({
   const timer = useAnswerTimer(`${card?.cardId ?? ''}#${presentation}`);
   const presentedAt = timer.current!.timer.presentedAt;
   const cardState = card ? states.get(card.cardId) : undefined;
+  const balanceActive = isBalanceActive(scheduleBalance);
+  const dueCounts = useMemo(
+    () => (balanceActive && scheduleBalance?.loadBalance ? reviewDueCounts(states, card?.cardId) : undefined),
+    [balanceActive, scheduleBalance?.loadBalance, states, card?.cardId],
+  );
+  const scheduleOpts = useMemo(
+    () => (balanceActive ? { balance: scheduleBalance, dueCounts } : undefined),
+    [balanceActive, scheduleBalance, dueCounts],
+  );
   const ratingIntervals = useMemo(() => {
     if (!card) return null;
     return {
-      again: intervalLabel(schedule(cardState, 'again', presentedAt, retention), presentedAt),
-      hard: intervalLabel(schedule(cardState, 'hard', presentedAt, retention), presentedAt),
-      good: intervalLabel(schedule(cardState, 'good', presentedAt, retention), presentedAt),
-      easy: intervalLabel(schedule(cardState, 'easy', presentedAt, retention), presentedAt),
+      again: intervalLabel(schedule(cardState, 'again', presentedAt, retention, true, scheduleOpts), presentedAt),
+      hard: intervalLabel(schedule(cardState, 'hard', presentedAt, retention, true, scheduleOpts), presentedAt),
+      good: intervalLabel(schedule(cardState, 'good', presentedAt, retention, true, scheduleOpts), presentedAt),
+      easy: intervalLabel(schedule(cardState, 'easy', presentedAt, retention, true, scheduleOpts), presentedAt),
     };
-  }, [card?.cardId, cardState, presentedAt, retention]);
+  }, [card?.cardId, cardState, presentedAt, retention, scheduleOpts]);
 
   // Warm KaTeX fonts once on session mount and pre-render the current card's back + next card's front
   // during idle so the first math card and rating→next never stall on font decoding or KaTeX parsing.
@@ -363,6 +412,8 @@ export function StudySession({
       retention,
       crypto.randomUUID(),
       states,
+      scheduleBalance,
+      dueCounts,
     );
     pendingWrite.current = true;
     const slowTimer = window.setTimeout(() => {
@@ -423,10 +474,33 @@ export function StudySession({
     }
   };
 
+  const canEdit = Boolean(card && onEditCard && canEditCard?.(card.cardId));
+
+  const saveStatus = card && onCardStatus?.(card.cardId);
+  const changeStatus = async (patch: CardStatus) => {
+    if (!card || !saveStatus || pendingWrite.current) return;
+    pendingWrite.current = true;
+    setSaving(true);
+    try {
+      await saveStatus([card.cardId], patch);
+      if (patch.suspended || patch.buriedUntil) {
+        setRevealedCardId(null);
+        setPresentation(n => n + 1);
+      }
+    } catch {
+      onStorageError('Could not update the card. Please try again.');
+    } finally {
+      pendingWrite.current = false;
+      setSaving(false);
+    }
+  };
+  const bury = () => changeStatus({ buriedUntil: studyDay(nextRollover(new Date())) });
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         noteOverlayOpen ||
+        editing ||
+        e.isComposing ||
         e.repeat ||
         (e.target instanceof HTMLElement &&
           e.target.closest('input,textarea,select,[contenteditable]'))
@@ -438,7 +512,25 @@ export function StudySession({
         void undo();
         return;
       }
+      if (studying && card && saveStatus && !e.altKey) {
+        const flag = /^[1-7]$/.test(e.key) ? Number(e.key) as CardFlag : 0;
+        if ((e.ctrlKey || e.metaKey) && flag) {
+          e.preventDefault();
+          void changeStatus({ flag: card.flag === flag ? 0 : flag });
+          return;
+        }
+        if (!e.ctrlKey && !e.metaKey && (e.key === '-' || e.key === '@')) {
+          e.preventDefault();
+          void (e.key === '-' ? bury() : changeStatus({ suspended: true }));
+          return;
+        }
+      }
       if (!studying || !card || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'e' && canEdit && !pendingWrite.current) {
+        e.preventDefault();
+        setEditing(card);
         return;
       }
       // Anki: Space/Enter reveals, then rates Good. A focused control keeps its own Space/Enter.
@@ -623,6 +715,10 @@ export function StudySession({
     );
   }
 
+  if (editing && !activeStudy && onEditCard) {
+    return <CardEditor card={editing} onSave={onEditCard} onClose={() => setEditing(null)} />;
+  }
+
   if (activeStudy && subject && card) {
     return (
       <>
@@ -633,6 +729,13 @@ export function StudySession({
           subtitle={globalStudy ? subject.name : subject.collectionLabel}
           trailing={
             <div className="study-head-actions">
+              {canEdit && (
+                <Button variant="plain" disabled={saving} onClick={() => {
+                  if (!pendingWrite.current) setEditing(card);
+                }}>
+                  Edit card
+                </Button>
+              )}
               <Button
                 variant="plain"
                 onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
@@ -643,6 +746,10 @@ export function StudySession({
           }
           className="study-page-head"
         />
+
+        {editing && onEditCard && (
+          <CardEditor card={editing} onSave={onEditCard} onClose={() => setEditing(null)} />
+        )}
 
         <div className="study-layout study-layout-has-mobile-bar">
           <div className="study-main">
@@ -773,6 +880,15 @@ export function StudySession({
               )}
             </div>
 
+            {saveStatus && (
+              <div className="card-status-actions">
+                <Button variant="plain" disabled={saving} onClick={() => void bury()}>Bury</Button>
+                <Button variant="plain" disabled={saving} onClick={() => void changeStatus({ suspended: true })}>Suspend</Button>
+                <label>Flag <select value={card.flag ?? 0} disabled={saving} onChange={e => void changeStatus({ flag: Number(e.target.value) as CardFlag })}>
+                  {flagNames.map((name, value) => <option key={name} value={value}>{name}</option>)}
+                </select></label>
+              </div>
+            )}
             <p className="study-hint">
               {states.get(card.cardId) && isLeech(states.get(card.cardId)!) ? 'leech · ' : ''}
               {revealed ? 'Press Space for Good, or 1–4 to rate' : 'Press Space to show answer'}
@@ -810,22 +926,37 @@ export function StudySession({
     return (
       <Group divider={false} ariaLabel={waiting ? 'Waiting for the next card' : 'Study queue empty'} className="caught-up">
         <Ambient variant="band" />
-        <h1 className="page-title">{waiting ? `Next card in ${waitMinutes} min` : 'All caught up'}</h1>
+        <h1 className="page-title">
+          {waiting ? `Next card in ${waitMinutes} min` : singleLectureGated ? 'Mark lecture as read' : 'All caught up'}
+        </h1>
         <p className="caught-up-sub">
           {waiting && nextAvailable
             ? `A card you’re learning comes back at ${nextAvailable.toLocaleTimeString([], { timeStyle: 'short' })}. It will appear here.`
-            : nextAvailable
-              ? `Next available ${nextAvailable.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
-              : 'There are no cards waiting in this lesson.'}
+            : singleLectureGated
+              ? 'New cards in this lecture stay paused until you mark it as read.'
+              : nextAvailable
+                ? `Next available ${nextAvailable.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`
+                : gatedNewCount > 0
+                  ? 'Unread lectures stay paused until you mark them as read.'
+                  : 'There are no cards waiting in this lesson.'}
         </p>
         <div className="caught-up-actions">
-          {subject && (
+          {singleLectureGated && subject && lecture && onToggleLectureRead ? (
             <Button
               variant="primary"
-              onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
+              onClick={() => onToggleLectureRead(subject.id, lecture.id, true)}
             >
-              Study options
+              Mark as read
             </Button>
+          ) : (
+            subject && (
+              <Button
+                variant="primary"
+                onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
+              >
+                Study options
+              </Button>
+            )
           )}
           <Button variant="secondary" href={exitHref}>
             Back to {exitLabel}
@@ -935,5 +1066,45 @@ export function StudySession({
         </Button>
       </div>
     </div>
+  );
+}
+
+function CardEditor({ card, onSave, onClose }: {
+  card: StudyCard;
+  onSave: NonNullable<StudySessionProps['onEditCard']>;
+  onClose: () => void;
+}) {
+  const [front, setFront] = useState(card.front);
+  const [back, setBack] = useState(card.back);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <Sheet open title="Edit card" closeLabel="Cancel" closeDisabled={saving} onClose={() => { if (!saving) onClose(); }}>
+      <form className="study-card-editor" onSubmit={async (event) => {
+        event.preventDefault();
+        if (saving) return;
+        const edit: CardContentEdit = {};
+        if (front !== card.front) edit.front = front;
+        if (back !== card.back) edit.back = back;
+        setSaving(true);
+        setError('');
+        try {
+          if (Object.keys(edit).length) await onSave(card.cardId, edit);
+          onClose();
+        } catch (error) {
+          setError(error instanceof Error ? error.message : 'Could not save this card.');
+          setSaving(false);
+        }
+      }}>
+        <label>Front
+          <textarea rows={5} value={front} readOnly={saving} onChange={(event) => setFront(event.target.value)} />
+        </label>
+        <label>Back
+          <textarea rows={5} value={back} readOnly={saving} onChange={(event) => setBack(event.target.value)} />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save card'}</button>
+      </form>
+    </Sheet>
   );
 }

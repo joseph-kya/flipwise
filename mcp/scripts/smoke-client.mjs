@@ -214,7 +214,7 @@ async function main() {
     const wTools = (await writeClient.listTools()).tools;
     console.log('\n=== tools/list (--write) ===');
     console.log(wTools.map((t) => `${t.name}${t.annotations?.readOnlyHint ? '' : t.annotations?.destructiveHint ? ' [write, destructive]' : ' [write]'}`).join('\n'));
-    if (wTools.length !== 21) throw new Error(`Expected 21 tools with --write, got ${wTools.length}`);
+    if (wTools.length !== 22) throw new Error(`Expected 22 tools with --write, got ${wTools.length}`);
     const addArgs = {
       deckId: `${subjectId}/kinematics`,
       cards: [

@@ -1,6 +1,7 @@
 import { collectionDay, dayBased, exportProgress, type AnkiReview } from "./progress";
 import { stableCardId } from "./types";
-import { grades } from "../scheduler";
+import { isSuspended, type CardFlag } from "../cardStatus";
+import { grades, nextRollover, studyDay } from "../scheduler";
 import { mediaManifest } from "./media";
 import type { SqlJsStatic, Database } from "sql.js";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
@@ -201,11 +202,14 @@ export function parsePackage(
         back: ord === 1 ? front : back,
         source,
         format: "anki",
-        queuePosition: Number(r.due) + (dayBased(r.type, r.queue) ? epoch : 0),
+        suspended: r.queue === -1,
+        flag: (Number(r.flags) & 7) as CardFlag,
+        buriedUntil: r.queue === -2 || r.queue === -3 ? studyDay(nextRollover(new Date())) : null,
+        queuePosition: Number(r.due) + (dayBased(r.type, r.queue, Number(r.odue || r.due)) ? epoch : 0),
         ...(Number.isInteger(r.type) && Number.isInteger(r.queue) ? {
           ankiSchedule: {
             type: r.type, queue: r.queue,
-            due: Number(r.odue || r.due) + (dayBased(r.type, r.queue) ? epoch : 0),
+            due: Number(r.odue || r.due) + (dayBased(r.type, r.queue, Number(r.odue || r.due)) ? epoch : 0),
             ivl: r.ivl ?? 0, factor: r.factor ?? 0, reps: r.reps ?? 0,
             lapses: r.lapses ?? 0, left: r.left ?? 0, data: r.data ?? "",
           },
@@ -431,7 +435,7 @@ export function exportPackage(
               now,
               -1,
               state.type,
-              state.queue,
+              isSuspended(imported) ? -1 : c.buriedUntil && c.buriedUntil > studyDay(created) ? -3 : state.queue,
               state.due - (dayBased(state.type, state.queue) ? epoch : 0),
               state.ivl,
               state.factor,
@@ -440,7 +444,7 @@ export function exportPackage(
               state.left,
               0,
               0,
-              0, // Card flag bits are reserved for the card-status feature.
+              c.flag ?? 0,
               state.data,
             ],
           );
