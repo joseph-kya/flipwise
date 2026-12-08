@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createEmptyCard, State } from 'ts-fsrs';
-import { sessionCounts, sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, reviewDueDay, isDueState, intervalLabel, STUDY_CONFIG } from './scheduler';
+import { effectiveReviewAt, previewRatings, sessionCounts, sessionOutcome, nextAvailableAt, ratingEvent, queueCounts, engine, schedule, replay, queue, studyDay, reviewDueDay, isDueState, intervalLabel, STUDY_CONFIG } from './scheduler';
 import type { ReviewEvent } from './reviewLog';
 const at=new Date(2026,10,23,12);
 const event=(cardId: string, rating: ReviewEvent['rating'], time=at): ReviewEvent=>({id:cardId+ +time,cardId,subjectId:'physics-1',lessonId:'a',rating,at:time.toISOString(),durationMs:1000,isNew:true,fuzz:false});
@@ -228,10 +228,32 @@ describe('Anki session parity', () => {
   const history: ReviewEvent[] = [{ ...ev('z', 'easy', past), fuzz: true }];
   const state = replay(history).get('z')!;
   const shownAt = new Date(+state.due + 123_456);
+  const preview = previewRatings(state, shownAt, .9);
   for (const r of ['again', 'hard', 'good', 'easy'] as const) {
-   const preview = intervalLabel(schedule(state, r, shownAt, .9), shownAt);
    const saved = ratingEvent(card('z'), r, history, shownAt, 4000, .9, 'id-' + r);
-   expect(intervalLabel(replay([...history, saved]).get('z')!, shownAt)).toBe(preview);
+   const replayed = replay([...history, saved]).get('z')!;
+   expect(intervalLabel(replayed, new Date(saved.at))).toBe(preview.labels[r]);
+   expect(+replayed.due).toBe(+preview.cards[r].due);
+  }
+ });
+ it('clamps at to last_review in both previewRatings and ratingEvent so clock skew never scrambles replay', () => {
+  const futureReview = new Date(2026, 10, 24, 12, 5, 0);
+  const history: ReviewEvent[] = [{ ...ev('z', 'again', futureReview), fuzz: true }];
+  const states = replay(history);
+  const state = states.get('z')!;
+  const behindClock = new Date(2026, 10, 24, 12, 0, 0);
+  expect(+effectiveReviewAt(state, behindClock)).toBe(+futureReview);
+
+  const preview = previewRatings(state, behindClock, .9);
+  expect(+preview.at).toBe(+futureReview);
+  // Works both with precomputedStates and without it.
+  for (const passStates of [states, undefined]) {
+   const saved = ratingEvent(card('z'), 'good', history, behindClock, 2000, .9, 'skew', passStates);
+   expect(Date.parse(saved.at)).toBe(+futureReview);
+   const replayed = replay([...history, saved]).get('z')!;
+   expect(replayed.reps).toBe(2);
+   expect(intervalLabel(replayed, new Date(saved.at))).toBe(preview.labels.good);
+   expect(+replayed.due).toBe(+preview.cards.good.due);
   }
  });
  it('formats long intervals as mo/y like Anki', () => {

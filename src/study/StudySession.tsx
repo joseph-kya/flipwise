@@ -16,13 +16,13 @@ import type { DemoCard, Subject } from '../demoSubjects';
 import { AccuracyRing, ConfettiBurst } from '../motion';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import {
-  intervalLabel,
+  effectiveReviewAt,
   isBalanceActive,
   isLeech,
   nextAvailableAt,
+  previewRatings,
   ratingEvent,
   reviewDueCounts,
-  schedule,
   sessionCounts,
   sessionOutcome,
   nextRollover,
@@ -30,7 +30,6 @@ import {
   type BalanceOptions,
   type CountBucket,
   type QueueCard,
-  type QueueLimits,
   type SessionCounts,
 } from '../scheduler';
 import { sessionStats } from '../sessionStats';
@@ -151,7 +150,8 @@ export interface StudySessionProps {
   studyLog: readonly ReviewEvent[];
   onCardStatus?: (cardId: string) => ((ids: readonly string[], patch: CardStatus) => Promise<void>) | undefined;
   states: ReadonlyMap<string, Card>;
-  previewAt: Date;
+  /** 15 s bucketed timestamp used only for queue/counts, never for button intervals or saved reviews. */
+  queueAt: Date;
   now: number;
   retention: number;
   scheduleBalance?: BalanceOptions;
@@ -182,7 +182,7 @@ export function StudySession({
   log,
   studyLog,
   states,
-  previewAt,
+  queueAt,
   now,
   retention,
   scheduleBalance,
@@ -257,7 +257,7 @@ export function StudySession({
   );
   const behindRef = useRef<number | null>(null);
   if (behindRef.current === null && storageReady) {
-    behindRef.current = dueCount(scopeCards, studyLog, previewAt, states);
+    behindRef.current = dueCount(scopeCards, studyLog, queueAt, states);
   }
   const [offerDismissed, setOfferDismissed] = useState(() => readOfferDismissed());
   const catchupHref = globalStudy ? '#/catchup/global/all' : `#/catchup/${subjectId}/${lectureId || 'all'}`;
@@ -304,9 +304,11 @@ export function StudySession({
   }, [sessionComplete]);
 
   // One frozen timestamp per card presentation drives both the previews and the saved review.
-  const timer = useAnswerTimer(`${card?.cardId ?? ''}#${presentation}`);
-  const presentedAt = timer.current!.timer.presentedAt;
+  // Keyed on the card's current state revision too so a synced review for this card starts fresh.
   const cardState = card ? states.get(card.cardId) : undefined;
+  const cardRev = cardState ? `${cardState.reps}:${cardState.last_review ? +cardState.last_review : ''}` : 'new';
+  const timer = useAnswerTimer(`${card?.cardId ?? ''}#${cardRev}#${presentation}`);
+  const presentedAt = timer.current!.timer.presentedAt;
   const balanceActive = isBalanceActive(scheduleBalance);
   const dueCounts = useMemo(
     () => (balanceActive && scheduleBalance?.loadBalance ? reviewDueCounts(states, card?.cardId) : undefined),
@@ -316,15 +318,11 @@ export function StudySession({
     () => (balanceActive ? { balance: scheduleBalance, dueCounts } : undefined),
     [balanceActive, scheduleBalance, dueCounts],
   );
-  const ratingIntervals = useMemo(() => {
-    if (!card) return null;
-    return {
-      again: intervalLabel(schedule(cardState, 'again', presentedAt, retention, true, scheduleOpts), presentedAt),
-      hard: intervalLabel(schedule(cardState, 'hard', presentedAt, retention, true, scheduleOpts), presentedAt),
-      good: intervalLabel(schedule(cardState, 'good', presentedAt, retention, true, scheduleOpts), presentedAt),
-      easy: intervalLabel(schedule(cardState, 'easy', presentedAt, retention, true, scheduleOpts), presentedAt),
-    };
-  }, [card?.cardId, cardState, presentedAt, retention, scheduleOpts]);
+  const ratingPreview = useMemo(
+    () => (card ? previewRatings(cardState, presentedAt, retention, true, scheduleOpts) : null),
+    [card?.cardId, cardState, presentedAt, retention, scheduleOpts],
+  );
+  const ratingIntervals = ratingPreview?.labels ?? null;
 
   // Warm KaTeX fonts once on session mount and pre-render the current card's back + next card's front
   // during idle so the first math card and rating→next never stall on font decoding or KaTeX parsing.
@@ -402,7 +400,7 @@ export function StudySession({
   const rate = async (rating: Rating) => {
     if (!subject || !card || !revealed || pendingWrite.current || !hasStorage) return;
     const earnedBeforeRating = gameReward?.earnedTotal;
-    const { presentedAt: at } = timer.current!.timer;
+    const at = ratingPreview?.at ?? effectiveReviewAt(cardState, timer.current!.timer.presentedAt);
     const event = ratingEvent(
       card,
       rating,
@@ -686,8 +684,8 @@ export function StudySession({
   };
 
   const counts = useMemo(
-    () => sessionCounts(cards, scopeCards, states, previewAt),
-    [cards, scopeCards, states, previewAt],
+    () => sessionCounts(cards, scopeCards, states, queueAt),
+    [cards, scopeCards, states, queueAt],
   );
   const remaining = counts.new + counts.learning + counts.review;
   const stats = useMemo(() => {

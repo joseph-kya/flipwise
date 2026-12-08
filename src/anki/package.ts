@@ -425,11 +425,11 @@ export function exportPackage(
             const front =
                 Object.entries(fields).find(
                   ([k]) => k.toLowerCase() === "front",
-                )?.[1] ?? c.front,
+                )?.[1] ?? (imported.ord === 1 ? c.back : c.front),
               back =
                 Object.entries(fields).find(
                   ([k]) => k.toLowerCase() === "back",
-                )?.[1] ?? c.back;
+                )?.[1] ?? (imported.ord === 1 ? c.front : c.back);
             db.run("INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
               nid,
               guid,
@@ -557,10 +557,12 @@ export function exportPackage(
       "collection.anki2": db.export(),
     };
     const manifest: Record<string, string> = {};
-    Object.entries(data.media).forEach(([name, bytes], i) => {
-      files[String(i)] = bytes;
-      manifest[String(i)] = name;
-    });
+    Object.entries(data.media ?? {})
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .forEach(([name, bytes], i) => {
+        files[String(i)] = bytes;
+        manifest[String(i)] = name;
+      });
     files.media = strToU8(JSON.stringify(manifest));
     return zipSync(files);
   } finally {

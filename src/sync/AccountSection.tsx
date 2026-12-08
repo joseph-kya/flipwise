@@ -50,13 +50,19 @@ function syncStatusTone(status: SyncStatus, pending: number): SettingsStatusTone
 
 export function AccountSection({ account, snapshot }: { account: AccountController; snapshot: AccountSnapshot }) {
   useEffect(() => { void account.preload?.(); }, [account]);
-  const { phase, user, status, pending, error, confirmSignOut } = snapshot;
+  const { phase, user, status, pending, error, confirmSignOut, mediaNotice } = snapshot;
   if (phase === 'unavailable') return null;
+
+  const showMediaNotice = Boolean(mediaNotice && !mediaNotice.dismissed);
 
   return phase === 'signedIn' && user ? (
     <SettingsSection
       ariaLabel="Account"
-      footer="Cards, review history and settings sync across your devices. Images stay on the device that imported them."
+      footer={
+        mediaNotice
+          ? 'Cards, review history and settings sync across your devices.'
+          : 'Cards, media, review history and settings sync across your devices.'
+      }
     >
       <Group ariaLabel="Account">
         <Row leading={<Avatar name={user.name} photoURL={user.photoURL} />} title={user.name} subtitle={user.email || undefined} />
@@ -70,6 +76,17 @@ export function AccountSection({ account, snapshot }: { account: AccountControll
           }
           trailing={status.kind === 'error' ? <Button variant="plain" onClick={() => void account.syncNow()}>Retry</Button> : undefined}
         />
+        {showMediaNotice && mediaNotice && (
+          <Row
+            title="Media"
+            subtitle={mediaNotice.message}
+            trailing={
+              <Button variant="plain" onClick={() => account.dismissMediaNotice?.()}>
+                Dismiss
+              </Button>
+            }
+          />
+        )}
         <Row title="Sync now" tone="accent" disabled={status.kind === 'syncing'} onClick={() => void account.syncNow()} />
         {confirmSignOut ? (
           <Row

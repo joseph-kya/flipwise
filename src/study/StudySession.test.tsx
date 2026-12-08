@@ -6,8 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
 import { earnedPaws, FIRST_REVIEW_BONUS, PAWS_PER_RATING } from '../game/points';
-import type { ReviewEvent } from '../reviewLog';
-import { DEFAULT_LIMITS, intervalLabel, queue, replay, type BalanceOptions } from '../scheduler';
+import type { Rating, ReviewEvent } from '../reviewLog';
+import { DEFAULT_LIMITS, intervalLabel, queue, replay, schedule, studyDay, type BalanceOptions } from '../scheduler';
 import { DEFAULT_EASY_DAYS } from '../settings';
 import { createEmptyCard, State, type Card } from 'ts-fsrs';
 import { StudySession, type StudyCard } from './StudySession';
@@ -117,7 +117,7 @@ function baseProps(overrides: Partial<React.ComponentProps<typeof StudySession>>
     studyLog: [] as ReviewEvent[],
     states: new Map(),
     limits: DEFAULT_LIMITS,
-    previewAt: new Date('2026-11-24T12:00:00Z'),
+    queueAt: new Date('2026-11-24T12:00:00Z'),
     now: Date.parse('2026-11-24T12:00:00Z'),
     retention: 0.9,
     media: {},
@@ -421,7 +421,7 @@ describe('StudySession Anki parity', () => {
           log,
           studyLog: log,
           states: replay(log),
-          previewAt: new Date(nowMs),
+          queueAt: new Date(nowMs),
           now: nowMs,
           scheduleBalance,
           gameReward: puppy ? { name: 'Honey', hungry: true, earnedTotal: earnedPaws(log, nowMs).total } : undefined,
@@ -693,4 +693,391 @@ it('edits the revealed card without consuming study shortcuts inside the editor'
   expect(dialog()).toBeNull();
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); });
   expect(onAppendEvent).toHaveBeenCalledOnce();
+});
+
+describe('StudySession shown interval == saved interval', () => {
+  const RATINGS: readonly Rating[] = ['again', 'hard', 'good', 'easy'];
+  const TARGET = CATALOG[0];
+  const BALANCE_ON: BalanceOptions = {
+    loadBalance: true,
+    easyDays: { ...DEFAULT_EASY_DAYS, sat: 'reduced', sun: 'minimum' },
+  };
+  const bucketAt = (ms: number) => new Date(Math.floor(ms / 15_000) * 15_000 + 14_999);
+
+  afterEach(() => vi.useRealTimers());
+
+  function unmountCurrent() {
+    if (root) {
+      act(() => root!.unmount());
+      root = null;
+    }
+    container?.remove();
+    container = null;
+  }
+
+  /** Build prior ReviewEvents putting TARGET into each of the four FSRS states at `at`. */
+  function historyForState(
+    kind: 'new' | 'learning' | 'review' | 'relearning',
+    at: Date,
+    extraSiblings: ReviewEvent[] = [],
+  ): ReviewEvent[] {
+    const ev = (id: string, rating: Rating, when: Date, isNew = false): ReviewEvent => ({
+      id,
+      cardId: TARGET.cardId,
+      subjectId: TARGET.subjectId,
+      lessonId: TARGET.lessonId,
+      rating,
+      at: when.toISOString(),
+      durationMs: 2000,
+      retention: 0.9,
+      fuzz: false,
+      isNew,
+    });
+    if (kind === 'new') return [...extraSiblings];
+    if (kind === 'learning') {
+      return [...extraSiblings, ev('learn-1', 'good', new Date(+at - 11 * 60_000), true)];
+    }
+    const t0 = new Date(+at - 120 * 86_400_000);
+    const s0 = schedule(undefined, 'easy', t0, 0.9, false);
+    const t1 = new Date(+s0.due + 60_000);
+    const mature = [ev('rev-1', 'easy', t0, true), ev('rev-2', 'good', t1, false)];
+    if (kind === 'review') return [...extraSiblings, ...mature];
+    // Relearning: lapse the mature review card 11 minutes before `at` so its 10m step is due now.
+    return [...extraSiblings, ...mature, ev('rel-1', 'again', new Date(+at - 11 * 60_000), false)];
+  }
+
+  /** Sibling mature review cards scheduled across future days so load balancing has real due counts. */
+  function siblingLoadHistory(anchor: Date): ReviewEvent[] {
+    const events: ReviewEvent[] = [];
+    for (let i = 0; i < 6; i++) {
+      const cardId = `analysis-1/lec-1/sib-${i}`;
+      const reviewedAt = new Date(+anchor - (2 + (i % 3)) * 86_400_000 + i * 1_000);
+      events.push({
+        id: `sib-${i}`,
+        cardId,
+        subjectId: 'analysis-1',
+        lessonId: 'lec-1',
+        rating: 'easy',
+        at: reviewedAt.toISOString(),
+        durationMs: 1500,
+        retention: 0.9,
+        fuzz: false,
+        isNew: true,
+        scheduledDays: 4 + (i % 4),
+      });
+    }
+    return events;
+  }
+
+  /**
+   * Renders the real StudySession with main.tsx's 15 s bucketed `queueAt` and exposes
+   * `advanceClock(ms)` + `pushLog(next)` to simulate clock ticks, rollovers, and live sync.
+   */
+  function mountBucketedSession({
+    initialLog,
+    retention = 0.9,
+    scheduleBalance,
+  }: {
+    initialLog: ReviewEvent[];
+    retention?: number;
+    scheduleBalance?: BalanceOptions;
+  }) {
+    const saved: ReviewEvent[] = [];
+    let setNowExternal!: (ms: number) => void;
+    let setLogExternal!: (next: ReviewEvent[]) => void;
+
+    function Harness() {
+      const [log, setLog] = useState(initialLog);
+      const [nowMs, setNowMs] = useState(() => Date.now());
+      setNowExternal = setNowMs;
+      setLogExternal = setLog;
+      const queueAt = bucketAt(nowMs);
+      const cards = queue([TARGET], log, queueAt);
+      return (
+        <StudySession
+          {...baseProps({
+            catalog: [TARGET],
+            cards,
+            log,
+            studyLog: log,
+            states: replay(log),
+            queueAt,
+            now: nowMs,
+            retention,
+            scheduleBalance,
+            effectiveMotion: 'off',
+            onAppendEvent: async (e) => {
+              saved.push(e);
+              const next = [...log, e];
+              setLog(next);
+              return next;
+            },
+            onRemoveEvents: async (ids) => {
+              const next = log.filter((e) => !ids.includes(e.id));
+              setLog(next);
+              return next;
+            },
+          })}
+        />
+      );
+    }
+
+    const host = mount(<Harness />);
+    const reveal = () => {
+      const showBtn = host.querySelector<HTMLButtonElement>('.card-reveal-wrap button');
+      expect(showBtn).toBeTruthy();
+      act(() => showBtn!.click());
+    };
+    const readLabels = (): Record<Rating, string> => ({
+      again: host.querySelector('.rating-again .rating-interval')?.textContent ?? '',
+      hard: host.querySelector('.rating-hard .rating-interval')?.textContent ?? '',
+      good: host.querySelector('.rating-good .rating-interval')?.textContent ?? '',
+      easy: host.querySelector('.rating-easy .rating-interval')?.textContent ?? '',
+    });
+    const clickRating = async (rating: Rating) => {
+      const btn = host.querySelector<HTMLButtonElement>(`.rating-${rating}`);
+      expect(btn).toBeTruthy();
+      await act(async () => {
+        btn!.click();
+      });
+    };
+    const advanceTo = (nextMs: number) => {
+      vi.setSystemTime(nextMs);
+      act(() => setNowExternal(nextMs));
+    };
+    const syncLog = (nextLog: ReviewEvent[]) => {
+      act(() => setLogExternal(nextLog));
+    };
+    return { host, saved, reveal, readLabels, clickRating, advanceTo, syncLog };
+  }
+
+  it.each(['new', 'learning', 'review', 'relearning'] as const)(
+    'shown button label equals stored interval/due for all 4 ratings in %s state (standard FSRS fuzz)',
+    async (stateKind) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const shownAt = new Date('2026-11-24T12:00:02.000Z');
+      const history = historyForState(stateKind, shownAt);
+      const before = replay(history).get(TARGET.cardId);
+      if (stateKind === 'new') expect(before).toBeUndefined();
+      else if (stateKind === 'learning') expect(before?.state).toBe(State.Learning);
+      else if (stateKind === 'review') expect(before?.state).toBe(State.Review);
+      else expect(before?.state).toBe(State.Relearning);
+
+      for (const rating of RATINGS) {
+        vi.setSystemTime(shownAt);
+        const session = mountBucketedSession({ initialLog: history });
+        session.reveal();
+        const shownLabel = session.readLabels()[rating];
+        expect(shownLabel).toBeTruthy();
+
+        await session.clickRating(rating);
+        expect(session.saved).toHaveLength(1);
+        const event = session.saved[0];
+        // Saved review uses the frozen presentation time, not the 15 s bucket end (12:00:14.999Z).
+        expect(event.at).toBe(shownAt.toISOString());
+        expect(event.at).not.toBe(bucketAt(+shownAt).toISOString());
+
+        const derived = replay([...history, event]).get(TARGET.cardId)!;
+        const expected = schedule(before, rating, shownAt, 0.9, true);
+        expect(intervalLabel(derived, new Date(event.at))).toBe(shownLabel);
+        expect(+derived.due).toBe(+expected.due);
+        expect(derived.scheduled_days).toBe(expected.scheduled_days);
+        unmountCurrent();
+      }
+    },
+  );
+
+  it('keeps shown label == stored interval/due when the button press happens in a different 15 s bucket than the render', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const renderAt = new Date('2026-11-24T12:00:02.000Z');
+    const pressAt = new Date('2026-11-24T12:00:24.000Z'); // next 15 s bucket
+    expect(+bucketAt(+renderAt)).not.toBe(+bucketAt(+pressAt));
+
+    const history = historyForState('review', renderAt);
+    const before = replay(history).get(TARGET.cardId)!;
+
+    // Prove this scenario is fuzz-sensitive: using the 15 s bucket or pressAt instead of renderAt
+    // would produce a different fuzzed interval for at least one rating.
+    const fuzzSensitive = RATINGS.some(
+      (r) =>
+        schedule(before, r, renderAt, 0.9, true).scheduled_days !==
+          schedule(before, r, bucketAt(+renderAt), 0.9, true).scheduled_days ||
+        schedule(before, r, renderAt, 0.9, true).scheduled_days !==
+          schedule(before, r, pressAt, 0.9, true).scheduled_days,
+    );
+    expect(fuzzSensitive).toBe(true);
+
+    for (const rating of RATINGS) {
+      vi.setSystemTime(renderAt);
+      const session = mountBucketedSession({ initialLog: history });
+      session.reveal();
+      const labelsAtRender = session.readLabels();
+
+      // Clock advances into a new 15 s bucket and parent re-renders with the new queueAt.
+      session.advanceTo(+pressAt);
+      expect(session.readLabels()).toEqual(labelsAtRender);
+
+      await session.clickRating(rating);
+      expect(session.saved).toHaveLength(1);
+      const event = session.saved[0];
+      expect(event.at).toBe(renderAt.toISOString());
+      expect(event.durationMs).toBe(+pressAt - +renderAt);
+
+      const derived = replay([...history, event]).get(TARGET.cardId)!;
+      const expected = schedule(before, rating, renderAt, 0.9, true);
+      expect(intervalLabel(derived, new Date(event.at))).toBe(labelsAtRender[rating]);
+      expect(+derived.due).toBe(+expected.due);
+      unmountCurrent();
+    }
+  });
+
+  it('keeps shown label == stored interval/due across the 04:00 local rollover (both standard fuzz and load balance + Easy Days)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const beforeRollover = new Date(2026, 10, 24, 3, 59, 50, 0);
+    const afterRollover = new Date(2026, 10, 24, 4, 0, 10, 0);
+    expect(studyDay(beforeRollover)).not.toBe(studyDay(afterRollover));
+    expect(+bucketAt(+beforeRollover)).not.toBe(+bucketAt(+afterRollover));
+
+    const history = historyForState('review', beforeRollover, siblingLoadHistory(beforeRollover));
+
+    for (const scheduleBalance of [undefined, BALANCE_ON]) {
+      for (const rating of RATINGS) {
+        vi.setSystemTime(beforeRollover);
+        const session = mountBucketedSession({ initialLog: history, scheduleBalance });
+        session.reveal();
+        const labelsBefore = session.readLabels();
+
+        // Cross both the 15 s bucket and the 04:00 study-day rollover before clicking.
+        session.advanceTo(+afterRollover);
+        expect(session.readLabels()).toEqual(labelsBefore);
+
+        await session.clickRating(rating);
+        expect(session.saved).toHaveLength(1);
+        const event = session.saved[0];
+        expect(event.at).toBe(beforeRollover.toISOString());
+
+        const derived = replay([...history, event]).get(TARGET.cardId)!;
+        expect(intervalLabel(derived, new Date(event.at))).toBe(labelsBefore[rating]);
+        if (scheduleBalance && derived.state === State.Review) {
+          expect(event.scheduledDays).toBe(derived.scheduled_days);
+        } else {
+          expect(event.scheduledDays).toBeUndefined();
+        }
+        unmountCurrent();
+      }
+    }
+  });
+
+  it.each(['new', 'learning', 'review', 'relearning'] as const)(
+    'shown button label equals stored interval/due for all 4 ratings in %s state with load balancing + Easy Days on across a 15 s bucket change',
+    async (stateKind) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const renderAt = new Date('2026-11-24T12:00:03.000Z');
+      const pressAt = new Date('2026-11-24T12:00:28.000Z');
+      const history = historyForState(stateKind, renderAt, siblingLoadHistory(renderAt));
+
+      for (const rating of RATINGS) {
+        vi.setSystemTime(renderAt);
+        const session = mountBucketedSession({ initialLog: history, scheduleBalance: BALANCE_ON });
+        session.reveal();
+        const labelsAtRender = session.readLabels();
+        expect(labelsAtRender[rating]).toBeTruthy();
+
+        session.advanceTo(+pressAt);
+        expect(session.readLabels()).toEqual(labelsAtRender);
+
+        await session.clickRating(rating);
+        expect(session.saved).toHaveLength(1);
+        const event = session.saved[0];
+        expect(event.at).toBe(renderAt.toISOString());
+
+        const derived = replay([...history, event]).get(TARGET.cardId)!;
+        expect(intervalLabel(derived, new Date(event.at))).toBe(labelsAtRender[rating]);
+        if (derived.state === State.Review) {
+          expect(event.scheduledDays).toBe(derived.scheduled_days);
+          expect(+derived.due).toBe(+renderAt + event.scheduledDays! * 86_400_000);
+        } else {
+          expect(event.scheduledDays).toBeUndefined();
+        }
+        unmountCurrent();
+      }
+    },
+  );
+
+  it('keeps shown label == stored interval/due when a card has a synced last_review ahead of the local clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const localClock = new Date('2026-11-24T12:00:00.000Z');
+    const syncedFuture = new Date('2026-11-24T12:00:45.000Z'); // 45 s ahead (e.g. another device's clock)
+    const history: ReviewEvent[] = [
+      {
+        id: 'synced-1',
+        cardId: TARGET.cardId,
+        subjectId: TARGET.subjectId,
+        lessonId: TARGET.lessonId,
+        rating: 'again',
+        at: syncedFuture.toISOString(),
+        durationMs: 1500,
+        retention: 0.9,
+        fuzz: false,
+        isNew: true,
+      },
+    ];
+
+    // Ensure the card is still in the queue (via learn-ahead) and click Good.
+    vi.setSystemTime(localClock);
+    const session = mountBucketedSession({ initialLog: history, scheduleBalance: BALANCE_ON });
+    session.reveal();
+    const shownLabel = session.readLabels().good;
+    expect(shownLabel).toBe('10m');
+
+    await session.clickRating('good');
+    expect(session.saved).toHaveLength(1);
+    const event = session.saved[0];
+    // Clamped to last_review so replay never sorts the new review before the synced event.
+    expect(Date.parse(event.at)).toBe(+syncedFuture);
+
+    const derived = replay([...history, event]).get(TARGET.cardId)!;
+    expect(derived.reps).toBe(2);
+    expect(intervalLabel(derived, new Date(event.at))).toBe(shownLabel);
+    expect(+derived.due).toBe(+syncedFuture + 10 * 60_000);
+    unmountCurrent();
+  });
+
+  it('resets the frozen presentation timestamp when sync updates the displayed card mid-presentation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = new Date('2026-11-24T12:00:00.000Z');
+    const tSync = new Date('2026-11-24T12:01:00.000Z');
+    const tClick = new Date('2026-11-24T12:01:05.000Z');
+
+    vi.setSystemTime(t0);
+    const session = mountBucketedSession({ initialLog: [] });
+    session.reveal();
+
+    // Another device rates the same card Again at tSync while it is still on screen here.
+    const syncedEvent: ReviewEvent = {
+      id: 'sync-mid',
+      cardId: TARGET.cardId,
+      subjectId: TARGET.subjectId,
+      lessonId: TARGET.lessonId,
+      rating: 'again',
+      at: tSync.toISOString(),
+      durationMs: 2000,
+      retention: 0.9,
+      fuzz: true,
+      isNew: true,
+    };
+    vi.setSystemTime(tClick);
+    session.syncLog([syncedEvent]);
+
+    const shownGood = session.readLabels().good;
+    await session.clickRating('good');
+    expect(session.saved).toHaveLength(1);
+    const event = session.saved[0];
+    expect(event.at).toBe(tClick.toISOString());
+
+    const derived = replay([syncedEvent, event]).get(TARGET.cardId)!;
+    expect(derived.reps).toBe(2);
+    expect(intervalLabel(derived, new Date(event.at))).toBe(shownGood);
+    unmountCurrent();
+  });
 });

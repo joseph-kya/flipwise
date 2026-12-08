@@ -5,9 +5,9 @@ import { PracticePage } from '../quiz/PracticePage';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from "vitest";
 import initSqlJs, { type SqlJsStatic } from "sql.js";
-import { zipSync, strToU8, unzipSync } from "fflate";
+import { zipSync, strFromU8, strToU8, unzipSync } from "fflate";
 import { parsePackage, exportPackage } from "./package";
-import { allCards, mergeImport, mergeReviews } from "./types";
+import { allCards, editCardContent, mergeImport, mergeReviews } from "./types";
 import { sanitizeAnki, hasMath, sourceUrl, CardContent } from "./content";
 import { ratingEvent, queue } from "../scheduler";
 let SQL: SqlJsStatic;
@@ -55,7 +55,7 @@ function fixture(edit = false, searchable = false) {
           : "",
         `extra ${i}`,
       ].join("\x1f"),
-      searchable ? (i === 1 ? " superseded-26W " : " coverage ") : " core definition ",
+      searchable ? [" superseded-26W x ", " coverage X::Y::Z ", " coverage xy x_y "][i - 1] : " core definition ",
     ]);
   [
     [1, 1, 1, 0, 20],
@@ -97,6 +97,11 @@ describe("Anki packages", () => {
       expect(await search('deck:"Semester 1::Analysis 1" tag:coverage is:new -is:suspended'))
         .toEqual(['Front 2', 'Front 3', 'Back 3']);
       expect(await search('tag:superseded-26W')).toHaveLength(1);
+      const parentFront = String.raw`Math \(x^2\)`;
+      expect(await search('tag:x')).toEqual([parentFront, 'Front 2']);
+      expect(await search('tag:x::y')).toEqual(['Front 2']);
+      expect(await search('-tag:x')).toEqual(['Front 3', 'Back 3']);
+      expect(await search('tag:x*')).toEqual([parentFront, 'Front 2', 'Front 3', 'Back 3']);
     } finally {
       await act(async () => root.unmount());
       globals.IS_REACT_ACT_ENVIRONMENT = previous;
@@ -407,4 +412,168 @@ it('chains revlog lastIvl from prior Anki review and honours scheduledDays on ex
   expect(round.revlog).toHaveLength(2);
   expect(round.revlog[1].anki).toMatchObject({ ivl: 33, lastIvl: 12 });
   expect(allCards(round)[0].ankiSchedule?.ivl).toBe(33);
+});
+
+describe("Anki media round trip (.apkg import -> Flipwise -> export -> import)", () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  const MP3 = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 9, 8, 7, 6]);
+  const OGG = new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00, 5, 4, 3, 2]);
+
+  function makeMediaFixture() {
+    const db = new SQL.Database();
+    db.run(
+      "CREATE TABLE col (decks text,models text); CREATE TABLE notes (id integer,guid text,mid integer,flds text,tags text); CREATE TABLE cards (id integer,nid integer,did integer,ord integer,due integer); CREATE TABLE revlog (id integer,cid integer,ease integer,time integer);",
+    );
+    db.run("INSERT INTO col VALUES (?,?)", [
+      JSON.stringify({ 1: { name: "Semester 1::Biology::Lec1" } }),
+      JSON.stringify({
+        1: {
+          flds: [
+            { name: "Front", ord: 0 },
+            { name: "Back", ord: 1 },
+            { name: "Source", ord: 2 },
+            { name: "Audio", ord: 3 },
+          ],
+          tmpls: [
+            { name: "Forward", ord: 0 },
+            { name: "Reverse", ord: 1 },
+          ],
+        },
+      }),
+    ]);
+    db.run("INSERT INTO notes VALUES (?,?,?,?,?)", [
+      1,
+      "media-note-1",
+      1,
+      [
+        'Identify <img src="diagram.png"> and <img src="figure%201%20(%CE%B1).webp"> [sound:pronunciation.mp3]',
+        'Cell membrane <img src="cats&amp;dogs.png">',
+        '<a href="obsidian://open?vault=Uni&file=Bio1">Bio1</a>',
+        "[sound:voice clip.ogg]",
+      ].join("\x1f"),
+      " bio media ",
+    ]);
+    db.run("INSERT INTO cards VALUES (?,?,?,?,?)", [1, 1, 1, 0, 1]);
+    db.run("INSERT INTO cards VALUES (?,?,?,?,?)", [2, 1, 1, 1, 2]);
+    const bytes = zipSync({
+      "collection.anki2": db.export(),
+      media: strToU8(
+        JSON.stringify({
+          "0": "diagram.png",
+          "1": "figure 1 (α).webp",
+          "2": "cats&dogs.png",
+          "3": "pronunciation.mp3",
+          "4": "voice clip.ogg",
+        }),
+      ),
+      "0": PNG,
+      "1": WEBP,
+      "2": new Uint8Array([0x89, 0x50, 0x4e, 0x47, 99, 98, 97]),
+      "3": MP3,
+      "4": OGG,
+    });
+    db.close();
+    return bytes;
+  }
+
+  it("preserves image and audio bytes, filenames, manifest entries, and card references across import -> export -> re-import", () => {
+    const imported = parsePackage(makeMediaFixture(), SQL, "bio-media.apkg");
+    expect(imported.warnings).toContain(
+      "Audio files are retained, but audio playback is not supported.",
+    );
+    expect(Object.keys(imported.media).sort()).toEqual([
+      "cats&dogs.png",
+      "diagram.png",
+      "figure 1 (α).webp",
+      "pronunciation.mp3",
+      "voice clip.ogg",
+    ]);
+
+    const exported = exportPackage(imported, SQL);
+    const zip = unzipSync(exported);
+    const manifest = JSON.parse(strFromU8(zip.media)) as Record<string, string>;
+    expect(Object.values(manifest)).toEqual([
+      "cats&dogs.png",
+      "diagram.png",
+      "figure 1 (α).webp",
+      "pronunciation.mp3",
+      "voice clip.ogg",
+    ]);
+    for (const [index, filename] of Object.entries(manifest)) {
+      expect(zip[index]).toEqual(imported.media[filename]);
+    }
+
+    const round = parsePackage(exported, SQL, "bio-media-round.apkg");
+    expect(Object.keys(round.media).sort()).toEqual(Object.keys(imported.media).sort());
+    for (const [filename, bytes] of Object.entries(imported.media)) {
+      expect(round.media[filename]).toEqual(bytes);
+    }
+
+    const [fwd, rev] = allCards(round);
+    expect(fwd.front).toBe(
+      'Identify <img src="diagram.png"> and <img src="figure%201%20(%CE%B1).webp"> [sound:pronunciation.mp3]',
+    );
+    expect(fwd.back).toBe('Cell membrane <img src="cats&amp;dogs.png">');
+    expect(fwd.extra.Audio).toBe("[sound:voice clip.ogg]");
+    expect(rev.front).toBe(fwd.back);
+    expect(rev.back).toBe(fwd.front);
+
+    // Re-imported HTML still resolves local media blob URLs for URL-encoded and HTML-escaped filenames.
+    const renderedFront = sanitizeAnki(fwd.front, {
+      "diagram.png": "blob:diagram",
+      "figure 1 (α).webp": "blob:figure",
+    });
+    expect(renderedFront).toContain('src="blob:diagram"');
+    expect(renderedFront).toContain('src="blob:figure"');
+    const renderedBack = sanitizeAnki(fwd.back, { "cats&dogs.png": "blob:cats" });
+    expect(renderedBack).toContain('src="blob:cats"');
+  });
+
+  it("round-trips zstd protobuf media (.anki21b) images and audio out to a standard .apkg", () => {
+    const legacyZip = unzipSync(makeMediaFixture());
+    const entry = (name: string) => {
+      const b = strToU8(name);
+      return new Uint8Array([10, b.length, ...b]);
+    };
+    const e0 = entry("diagram.png");
+    const e1 = entry("pronunciation.mp3");
+    const proto = new Uint8Array([
+      10, e0.length, ...e0,
+      10, e1.length, ...e1,
+    ]);
+    const modernApkg = zipSync({
+      "collection.anki21b": rawZstd(legacyZip["collection.anki2"]),
+      "collection.anki2": strToU8("placeholder"),
+      media: rawZstd(proto),
+      "0": rawZstd(PNG),
+      "1": rawZstd(MP3),
+    });
+
+    const imported = parsePackage(modernApkg, SQL, "modern-media.apkg");
+    expect(imported.media["diagram.png"]).toEqual(PNG);
+    expect(imported.media["pronunciation.mp3"]).toEqual(MP3);
+
+    const exported = exportPackage(imported, SQL);
+    const round = parsePackage(exported, SQL, "modern-round.apkg");
+    expect(round.media["diagram.png"]).toEqual(PNG);
+    expect(round.media["pronunciation.mp3"]).toEqual(MP3);
+    expect(allCards(round)[0].front).toContain('<img src="diagram.png">');
+    expect(allCards(round)[0].front).toContain("[sound:pronunciation.mp3]");
+  });
+
+  it("preserves media files and references when a card is edited before export", () => {
+    const imported = parsePackage(makeMediaFixture(), SQL, "edit-media.apkg");
+    const id = allCards(imported)[0].stableId;
+    const edited = editCardContent(imported, id, {
+      front: 'Edited prompt <img src="diagram.png"> [sound:pronunciation.mp3]',
+    });
+    const round = parsePackage(exportPackage(edited, SQL), SQL, "edit-media-round.apkg");
+    expect(round.media["diagram.png"]).toEqual(PNG);
+    expect(round.media["pronunciation.mp3"]).toEqual(MP3);
+    expect(allCards(round)[0].front).toBe(
+      'Edited prompt <img src="diagram.png"> [sound:pronunciation.mp3]',
+    );
+    expect(allCards(round)[0].extra.Audio).toBe("[sound:voice clip.ogg]");
+  });
 });

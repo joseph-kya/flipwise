@@ -6,8 +6,9 @@ import type { ImportedData } from '../anki/types';
 import type { Lecture, Subject } from '../demoSubjects';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import { DEFAULT_SETTINGS, sanitizeSettings, type AppearanceSettings } from '../settings';
+import { buildMediaManifest, collectMediaRefs, parseMediaManifest, type MediaManifest } from './media';
 
-export type RecordCollection = 'subject' | 'deck' | 'card' | 'settings';
+export type RecordCollection = 'subject' | 'deck' | 'card' | 'settings' | 'media';
 export type RecordKey = string; // `${collection}~${encodeURIComponent(id)}`, also the Firestore doc id
 
 export interface RecMeta {
@@ -37,6 +38,10 @@ export interface SyncMeta {
   tombs: Record<string, string>;
   pendingReviews: string[];
   pendingTombs: string[];
+  /** Live media manifests by filename (includes remote media not yet downloaded locally). */
+  media?: Record<string, MediaManifest>;
+  /** SHA-256 content hashes confirmed present in cloud storage for the bound account. */
+  uploadedMediaHashes?: string[];
 }
 
 export interface UidMeta {
@@ -119,7 +124,7 @@ export const recordKey = (c: RecordCollection, id: string): RecordKey => `${c}~$
 export function parseRecordKey(key: string): { c: RecordCollection; id: string } | null {
   const i = key.indexOf('~');
   const c = key.slice(0, i) as RecordCollection;
-  if (i < 1 || !['subject', 'deck', 'card', 'settings'].includes(c)) return null;
+  if (i < 1 || !['subject', 'deck', 'card', 'settings', 'media'].includes(c)) return null;
   try {
     return { c, id: decodeURIComponent(key.slice(i + 1)) };
   } catch {
@@ -237,6 +242,8 @@ export function cloneMeta(meta: SyncMeta): SyncMeta {
     tombs: { ...meta.tombs },
     pendingReviews: [...meta.pendingReviews],
     pendingTombs: [...meta.pendingTombs],
+    ...(meta.media ? { media: { ...meta.media } } : {}),
+    ...(meta.uploadedMediaHashes ? { uploadedMediaHashes: [...meta.uploadedMediaHashes] } : {}),
   };
 }
 
@@ -244,18 +251,39 @@ export function cloneMeta(meta: SyncMeta): SyncMeta {
 export function migrateMeta(deviceId: string, data: ImportedData | null, settings: AppearanceSettings | null): SyncMeta {
   const meta = emptyMeta(deviceId);
   for (const [key, rec] of decompose(data)) meta.records[key] = { u: LEGACY_U, dev: deviceId, h: hashValue(rec.d) };
+  if (data?.media && Object.keys(data.media).length) {
+    const refsByFile = collectMediaRefs(data.subjects);
+    const mediaMap: Record<string, MediaManifest> = {};
+    for (const [filename, bytes] of Object.entries(data.media)) {
+      const manifest = buildMediaManifest(filename, bytes, refsByFile.get(filename) ?? []);
+      mediaMap[filename] = manifest;
+      meta.records[recordKey('media', filename)] = { u: LEGACY_U, dev: deviceId, h: hashValue(manifest) };
+    }
+    meta.media = mediaMap;
+  }
   if (settings) meta.records[SETTINGS_KEY] = { u: LEGACY_U, dev: deviceId, h: hashValue(settings), f: uniformStamps(settings, LEGACY_U, deviceId) };
   return meta;
 }
 
 /**
- * Stamp changed deck records. A device that has never been bound to an account has seen none of
- * the account's history, so the records it creates or deletes there are stamped LEGACY_U: on the
- * first sign-in they fill gaps in the account but never override it (a starter set added on a
- * fresh phone must not undo card edits or deletions made on the laptop). Edits of an existing
- * record are real edits and use the hybrid clock in every state.
+ * Stamp changed deck records (and local media manifests). A device that has never been bound to an
+ * account has seen none of the account's history, so the records it creates or deletes there are
+ * stamped LEGACY_U: on the first sign-in they fill gaps in the account but never override it (a
+ * starter set added on a fresh phone must not undo card edits or deletions made on the laptop).
+ * Edits of an existing record are real edits and use the hybrid clock in every state.
+ *
+ * Media safety rule: media manifests absent from `next.media` are NEVER auto-tombstoned (a device
+ * that hasn't downloaded remote media, or a caller saving card edits without media, must never
+ * delete remote media). Tombstones for `media~*` are created only for filenames listed in
+ * `opts.deletedMedia` (explicit user deletes).
  */
-export function stampDecks(meta: SyncMeta, prev: ImportedData | null, next: ImportedData | null, now: number): SyncMeta {
+export function stampDecks(
+  meta: SyncMeta,
+  prev: ImportedData | null,
+  next: ImportedData | null,
+  now: number,
+  opts?: { deletedMedia?: readonly string[] },
+): SyncMeta {
   const out = cloneMeta(meta);
   const before = decompose(prev), after = decompose(next);
   const fresh = (m: RecMeta | undefined) => (meta.bound ? nextU(now, m) : LEGACY_U);
@@ -269,6 +297,50 @@ export function stampDecks(meta: SyncMeta, prev: ImportedData | null, next: Impo
     const m = out.records[key];
     if (!m?.del) out.records[key] = { u: fresh(m), dev: meta.deviceId, h: '', del: true, dirty: true };
   }
+
+  const explicitDeletes = new Set(opts?.deletedMedia ?? []);
+  const nextMediaEntries = Object.entries(next?.media ?? {});
+  if (nextMediaEntries.length || explicitDeletes.size) {
+    const refsByFile = next ? collectMediaRefs(next.subjects) : new Map<string, string[]>();
+    const mediaMap: Record<string, MediaManifest> = { ...(out.media ?? {}) };
+    for (const [filename, bytes] of nextMediaEntries) {
+      if (explicitDeletes.has(filename)) continue;
+      const manifest = buildMediaManifest(filename, bytes, refsByFile.get(filename) ?? []);
+      mediaMap[filename] = manifest;
+      const key = recordKey('media', filename);
+      const h = hashValue(manifest), m = out.records[key];
+      if (m && !m.del && m.h === h) continue;
+      out.records[key] = { u: !m || m.del ? fresh(m) : nextU(now, m), dev: meta.deviceId, h, dirty: true };
+    }
+    for (const filename of explicitDeletes) {
+      delete mediaMap[filename];
+      const key = recordKey('media', filename);
+      const m = out.records[key];
+      if (m && !m.del) out.records[key] = { u: fresh(m), dev: meta.deviceId, h: '', del: true, dirty: true };
+    }
+    out.media = mediaMap;
+  }
+  return out;
+}
+
+/** Explicitly tombstone user-deleted media filenames so the deletion syncs across devices. */
+export function stampDeletedMedia(meta: SyncMeta, filenames: readonly string[], now: number): SyncMeta {
+  if (!filenames.length) return meta;
+  const out = cloneMeta(meta);
+  const mediaMap: Record<string, MediaManifest> = { ...(out.media ?? {}) };
+  const fresh = (m: RecMeta | undefined) => (meta.bound ? nextU(now, m) : LEGACY_U);
+  let changed = false;
+  for (const filename of filenames) {
+    if (filename in mediaMap) { delete mediaMap[filename]; changed = true; }
+    const key = recordKey('media', filename);
+    const m = out.records[key];
+    if (m && !m.del) {
+      out.records[key] = { u: fresh(m), dev: meta.deviceId, h: '', del: true, dirty: true };
+      changed = true;
+    }
+  }
+  if (!changed) return meta;
+  out.media = mediaMap;
   return out;
 }
 
@@ -276,13 +348,18 @@ export function stampDecks(meta: SyncMeta, prev: ImportedData | null, next: Impo
  * Apply the caller's change (base -> next) onto what is stored now, per record. Callers build
  * `next` from an in-memory copy that can be stale (another tab, or a sync that landed meanwhile);
  * writing it whole would silently delete everything that arrived since. Unchanged underneath:
- * `next` is returned as is.
+ * `next` is returned as is (preserving any media blobs that arrived in `current` meanwhile).
  */
 export function rebaseDecks(current: ImportedData | null, base: ImportedData | null, next: ImportedData | null): ImportedData | null {
   if (current === base) return next;
   const cur = decompose(current), b = decompose(base), n = decompose(next);
   const same = cur.size === b.size && [...b].every(([k, r]) => { const c = cur.get(k); return !!c && hashValue(c.d) === hashValue(r.d); });
-  if (same) return next;
+  if (same) {
+    if (next && current?.media && Object.keys(current.media).length > 0 && next.media !== current.media) {
+      return { ...next, media: { ...current.media, ...(next.media ?? {}) } };
+    }
+    return next;
+  }
   for (const [key, rec] of n) {
     const was = b.get(key);
     if (!was || hashValue(was.d) !== hashValue(rec.d)) cur.set(key, rec);
@@ -529,8 +606,9 @@ export function mergePulled(
 ): MergeResult {
   const meta = cloneMeta(state.meta);
   const live = decompose(state.data);
-  let dataChanged = false, settingsChanged = false, settings = state.settings;
+  let recordsChanged = false, dataChanged = false, settingsChanged = false, settings = state.settings;
   const seen = new Set<RecordKey>(), won = new Set<RecordKey>();
+  const removedMedia = new Set<string>();
 
   for (const doc of pulled.records) {
     const r = readRecordDoc(doc);
@@ -544,6 +622,27 @@ export function mergePulled(
       if (merged.changed) { settings = merged.settings; settingsChanged = true; }
       continue;
     }
+    if (r.c === 'media') {
+      const manifest = r.del ? null : parseMediaManifest(r.d);
+      if (!r.del && !manifest) continue;
+      const joining = opts.full && local !== undefined && local.u <= LEGACY_U && r.u >= LEGACY_U && (r.dev !== local.dev || r.h !== local.h);
+      const cmp = !local || joining ? 1 : compareVersion(r, local);
+      if (cmp > 0) {
+        meta.records[r.key] = { u: r.u, dev: r.dev, h: manifest ? hashValue(manifest) : '', ...(r.del ? { del: true as const } : {}) };
+        if (r.del) {
+          if (meta.media && r.id in meta.media) delete meta.media[r.id];
+          if (state.data?.media && r.id in state.data.media) { removedMedia.add(r.id); dataChanged = true; }
+        } else {
+          (meta.media ??= {})[r.id] = manifest!;
+        }
+      } else if (cmp < 0) {
+        if (local.u > BASELINE_U) meta.records[r.key] = { ...local, dirty: true };
+      } else if (local.dirty) {
+        const { dirty: _d, ...clean } = local;
+        meta.records[r.key] = clean;
+      }
+      continue;
+    }
     // On this device's first full merge, versions it made before it ever saw the account
     // (LEGACY_U) yield to whatever the account already holds, even another device's legacy copy.
     const joining = opts.full && local !== undefined && local.u <= LEGACY_U && r.u >= LEGACY_U && (r.dev !== local.dev || r.h !== local.h);
@@ -551,7 +650,7 @@ export function mergePulled(
     if (cmp > 0) {
       meta.records[r.key] = { u: r.u, dev: r.dev, h: r.d ? hashValue(r.d) : '', ...(r.del ? { del: true as const } : {}) };
       if (r.del) {
-        if (live.delete(r.key)) dataChanged = true;
+        if (live.delete(r.key)) { recordsChanged = true; dataChanged = true; }
       } else {
         const prev = live.get(r.key);
         let payload = r.d!;
@@ -566,6 +665,7 @@ export function mergePulled(
         }
         if (!prev || hashValue(prev.d) !== hashValue(payload)) {
           live.set(r.key, { c: r.c, id: r.id, d: payload });
+          recordsChanged = true;
           dataChanged = true;
           won.add(r.key);
         }
@@ -582,10 +682,21 @@ export function mergePulled(
       if (!seen.has(key) && m.u > BASELINE_U && !m.dirty) meta.records[key] = { ...m, dirty: true };
     for (const [key, rec] of live)
       if (!meta.records[key]) meta.records[key] = { u: LEGACY_U, dev: meta.deviceId, h: hashValue(rec.d), dirty: true };
+    if (state.data?.media) {
+      const refsByFile = collectMediaRefs(state.data.subjects);
+      for (const [filename, bytes] of Object.entries(state.data.media)) {
+        const key = recordKey('media', filename);
+        if (!meta.records[key]) {
+          const manifest = buildMediaManifest(filename, bytes, refsByFile.get(filename) ?? []);
+          (meta.media ??= {})[filename] = manifest;
+          meta.records[key] = { u: LEGACY_U, dev: meta.deviceId, h: hashValue(manifest), dirty: true };
+        }
+      }
+    }
   }
 
   let data = state.data;
-  if (dataChanged) {
+  if (recordsChanged) {
     data = materialize(live.values(), state.data);
     // Absorb harmless normalisation (e.g. pos renumbering) so it is not mistaken for a local edit.
     const again = decompose(data);
@@ -593,6 +704,13 @@ export function mergePulled(
       const rec = again.get(key);
       if (rec && meta.records[key]) meta.records[key].h = hashValue(rec.d);
     }
+  }
+  if (removedMedia.size && data?.media) {
+    const nextMedia: Record<string, Uint8Array> = {};
+    for (const [name, bytes] of Object.entries(data.media)) {
+      if (!removedMedia.has(name)) nextMedia[name] = bytes;
+    }
+    data = { ...data, media: nextMedia };
   }
 
   // Reviews: grow-only union minus grow-only tombstones.
@@ -634,7 +752,7 @@ export function mergePulled(
 // ---------------------------------------------------------------------------
 // Push planning
 
-const RANK: Record<RecordCollection, number> = { settings: 0, subject: 1, deck: 2, card: 3 };
+const RANK: Record<RecordCollection, number> = { settings: 0, subject: 1, deck: 2, card: 3, media: 4 };
 
 export interface PushPlan {
   items: PushItem[];
@@ -646,19 +764,34 @@ export interface PushPlan {
   oversize: RecordKey[];
 }
 
-export function planPush(state: SyncState, isSyncable: IsSyncable): PushPlan {
+export function planPush(
+  state: SyncState,
+  isSyncable: IsSyncable,
+  opts?: { readyMediaHashes?: ReadonlySet<string>; onlyMedia?: boolean },
+): PushPlan {
   const { meta } = state;
-  const live = decompose(state.data);
+  const live = opts?.onlyMedia ? new Map<RecordKey, SyncRecord>() : decompose(state.data);
   const records: PushItem[] = [], oversize: RecordKey[] = [], staleRecords: RecordKey[] = [];
   for (const [key, m] of Object.entries(meta.records)) {
     if (!m.dirty || m.u <= BASELINE_U) continue;
     const parsed = parseRecordKey(key);
     if (!parsed) continue;
+    if (opts?.onlyMedia && parsed.c !== 'media') continue;
     // Settings go through the whitelist again: only known appearance/study fields ever leave the
     // device (device-only secrets such as AI keys live elsewhere and can never ride along).
-    const d = m.del ? null : parsed.c === 'settings'
-      ? (state.settings ? (sanitizeSettings(state.settings) as unknown as Record<string, unknown>) : null)
-      : (live.get(key)?.d ?? null);
+    let d: Record<string, unknown> | null;
+    if (m.del) {
+      d = null;
+    } else if (parsed.c === 'settings') {
+      d = state.settings ? (sanitizeSettings(state.settings) as unknown as Record<string, unknown>) : null;
+    } else if (parsed.c === 'media') {
+      const manifest = meta.media?.[parsed.id] ?? null;
+      if (!manifest) { staleRecords.push(key); continue; }
+      if (opts?.readyMediaHashes && !opts.readyMediaHashes.has(manifest.hash)) continue;
+      d = manifest as unknown as Record<string, unknown>;
+    } else {
+      d = live.get(key)?.d ?? null;
+    }
     if (!m.del && !d) { staleRecords.push(key); continue; }
     const f = parsed.c === 'settings' && m.f ? Object.fromEntries(Object.entries(m.f).map(([k, s]) => [k, { u: s.u, dev: s.dev }])) : undefined;
     const data = { c: parsed.c, id: parsed.id, u: m.u, dev: m.dev, h: m.h, ...(m.del ? { del: true } : {}), d, ...(f ? { f } : {}) };
@@ -671,6 +804,8 @@ export function planPush(state: SyncState, isSyncable: IsSyncable): PushPlan {
     const ca = parseRecordKey(keyOf(a))!.c, cb = parseRecordKey(keyOf(b))!.c;
     return RANK[ca] - RANK[cb] || (keyOf(a) < keyOf(b) ? -1 : 1);
   });
+
+  if (opts?.onlyMedia) return { items: records, stale: [], staleRecords, oversize };
 
   const byId = new Map(state.events.map((e) => [e.id, e]));
   const buckets = new Map<string, { e: Record<string, string>; d: Record<string, true>; reviewIds: string[]; tombIds: string[] }>();
@@ -739,8 +874,12 @@ export function markPushed(meta: SyncMeta, items: readonly PushItem[], stale: re
   return out;
 }
 
-export function pendingCount(meta: SyncMeta): number {
+export function pendingCount(meta: SyncMeta, includeMedia = true): number {
   let n = meta.pendingReviews.length + meta.pendingTombs.length;
-  for (const m of Object.values(meta.records)) if (m.dirty && m.u > BASELINE_U) n++;
+  for (const [key, m] of Object.entries(meta.records)) {
+    if (!m.dirty || m.u <= BASELINE_U) continue;
+    if (!includeMedia && !m.del && key.startsWith('media~')) continue;
+    n++;
+  }
   return n;
 }
