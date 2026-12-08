@@ -7,8 +7,15 @@ import type { AccountUser } from './client';
 import { AccountController } from './account';
 import { firebaseSetup } from './config';
 import { AUTH_SETTLE_MS, AUTH_TIMEOUT_MESSAGE, REDIRECT_EXPLANATION } from './authRecovery';
-import type { CloudAdapter } from './engine';
-import { emptyMeta } from './merge';
+import type { CloudAdapter, SyncSnapshot } from './engine';
+import {
+  buildMediaManifest,
+  MEDIA_QUOTA_BASE_MS,
+  MEDIA_RETRY_BASE_MS,
+  MEDIA_UNAVAILABLE_MESSAGE,
+  type MediaCloudAdapter,
+} from './media';
+import { emptyMeta, recordKey } from './merge';
 
 const fake = vi.hoisted(() => ({
   ready: Promise.resolve<string | null>(null),
@@ -20,9 +27,12 @@ const fake = vi.hoisted(() => ({
   signOut: vi.fn<() => Promise<void>>(),
   prepareAccount: vi.fn<() => Promise<'same' | 'bound' | 'switched'>>(),
   getUidMeta: vi.fn<() => Promise<{ initialized: boolean; cursorRecords: number; cursorReviews: number; lastSyncedAt?: number } | null>>(),
-  pending: vi.fn<() => Promise<number>>(),
+  pending: vi.fn<(includeMedia?: boolean) => Promise<number>>(),
   pull: vi.fn<CloudAdapter['pull']>(),
   commit: vi.fn<CloudAdapter['commit']>(),
+  media: undefined as MediaCloudAdapter | undefined,
+  loadSnapshot: null as (() => SyncSnapshot) | null,
+  markMediaUploaded: vi.fn<() => Promise<boolean>>(),
 }));
 vi.mock('./client', () => ({ createFirebaseClient: () => ({
   redirectError: fake.ready,
@@ -34,6 +44,7 @@ vi.mock('./client', () => ({ createFirebaseClient: () => ({
   signIn: fake.signIn,
   signOut: fake.signOut,
   cloud: { pull: fake.pull, commit: fake.commit },
+  ...(fake.media ? { media: fake.media } : {}),
 }) }));
 let controller: AccountController;
 const userA: AccountUser = { uid: 'u1', name: 'Joseph', email: 'j@example.test', photoURL: null };
@@ -59,16 +70,24 @@ beforeEach(() => {
   fake.pending.mockReset().mockResolvedValue(0);
   fake.pull.mockReset().mockResolvedValue([]);
   fake.commit.mockReset().mockResolvedValue(undefined);
+  fake.media = undefined;
+  fake.loadSnapshot = null;
+  fake.markMediaUploaded.mockReset().mockResolvedValue(true);
   controller = new AccountController(
     {
       sync: {
         prepareAccount: fake.prepareAccount,
         getUidMeta: fake.getUidMeta,
         pending: fake.pending,
-        load: async () => ({ data: null, events: [], meta: emptyMeta('d', true), settings: null, binding: fake.initialUser?.uid ?? userA.uid }),
+        load: async () =>
+          fake.loadSnapshot
+            ? fake.loadSnapshot()
+            : { data: null, events: [], meta: emptyMeta('d', true), settings: null, binding: fake.initialUser?.uid ?? userA.uid },
         commit: async () => 'ok',
         setUidMeta: async () => {},
         markPushed: async () => true,
+        markMediaUploaded: fake.markMediaUploaded,
+        storeMediaBlobs: async () => 'ok',
       },
       subscribe: () => () => {},
     } as unknown as LogStorage,
@@ -240,5 +259,154 @@ describe('account sync triggers', () => {
       expect.objectContaining({ collection: 'puppy', id: 'game' }),
     ]);
     expect(gameRepository.pending(uid)).toEqual([]);
+  });
+});
+
+describe('media sync graceful degradation and notice state', () => {
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+  const makeMediaSnapshot = (uploaded = false): SyncSnapshot => {
+    const manifest = buildMediaManifest('diagram.png', pngBytes, ['anki:g1:0']);
+    const meta = emptyMeta('d', true);
+    meta.media = { 'diagram.png': manifest };
+    meta.records[recordKey('media', 'diagram.png')] = { u: 1_000, dev: 'd', h: 'h1', ...(uploaded ? {} : { dirty: true }) };
+    if (uploaded) meta.uploadedMediaHashes = [manifest.hash];
+    return {
+      data: { subjects: [], media: { 'diagram.png': pngBytes }, packageName: 'test.apkg', notes: 0, revlog: [], warnings: [] },
+      events: [],
+      meta,
+      settings: null,
+      binding: userA.uid,
+    };
+  };
+
+  it('shows a dismissible notice, keeps pending at 0, and skips sign-out warning when no storage bucket is configured', async () => {
+    fake.media = undefined;
+    fake.loadSnapshot = () => makeMediaSnapshot(false);
+    fake.pending.mockImplementation(async (includeMedia = true) => (includeMedia ? 1 : 0));
+    fake.initialUser = userA;
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    controller.start();
+    await controller.preload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: 'signedIn',
+      status: { kind: 'synced' },
+      pending: 0,
+      mediaNotice: {
+        reason: 'unconfigured',
+        dismissed: false,
+        message: MEDIA_UNAVAILABLE_MESSAGE,
+      },
+    });
+
+    // Dismissing keeps it dismissed across subsequent syncs.
+    controller.dismissMediaNotice();
+    expect(controller.getSnapshot().mediaNotice?.dismissed).toBe(true);
+    await controller.syncNow();
+    expect(controller.getSnapshot().mediaNotice?.dismissed).toBe(true);
+
+    // Sign-out does not warn about unsynced local media when Storage is unconfigured.
+    await controller.signOut(false);
+    expect(controller.getSnapshot().confirmSignOut).toBeNull();
+    expect(fake.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops retrying for the session on permanent Storage errors (unauthorized / bucket-not-found) and keeps status synced', async () => {
+    for (const [code, expectedReason] of [
+      ['storage/unauthorized', 'unauthorized'],
+      ['storage/bucket-not-found', 'bucket-not-found'],
+    ] as const) {
+      controller.dispose();
+      const exists = vi.fn<MediaCloudAdapter['exists']>().mockRejectedValue(Object.assign(new Error(code), { code }));
+      fake.media = { exists, upload: vi.fn(), download: vi.fn() };
+      fake.loadSnapshot = () => makeMediaSnapshot(false);
+      fake.pending.mockImplementation(async (includeMedia = true) => (includeMedia ? 1 : 0));
+      fake.initialUser = userA;
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+
+      controller = new AccountController(
+        {
+          sync: {
+            prepareAccount: fake.prepareAccount,
+            getUidMeta: fake.getUidMeta,
+            pending: fake.pending,
+            load: async () => fake.loadSnapshot!(),
+            commit: async () => 'ok',
+            setUidMeta: async () => {},
+            markPushed: async () => true,
+            markMediaUploaded: fake.markMediaUploaded,
+            storeMediaBlobs: async () => 'ok',
+          },
+          subscribe: () => () => {},
+        } as unknown as LogStorage,
+        { onApplied: () => {}, onReplaced: () => {} },
+        firebaseSetup({ VITE_FIREBASE_EMULATOR: '1' }),
+      );
+
+      controller.start();
+      await controller.preload();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(controller.getSnapshot().status.kind).toBe('synced');
+      expect(controller.getSnapshot().pending).toBe(0);
+      expect(controller.getSnapshot().mediaNotice).toEqual({
+        reason: expectedReason,
+        dismissed: false,
+        message: MEDIA_UNAVAILABLE_MESSAGE,
+      });
+      expect(exists).toHaveBeenCalledTimes(1);
+
+      // Even after an hour of periodic polls + manual Sync now, Storage is NOT hammered.
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await controller.syncNow();
+      expect(exists).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('backs off exponentially on network and quota errors and clears the notice automatically upon recovery', async () => {
+    let uploaded = false;
+    let shouldFail: string | null = 'unavailable';
+    const exists = vi.fn<MediaCloudAdapter['exists']>().mockImplementation(async () => {
+      if (shouldFail) throw Object.assign(new Error(shouldFail), { code: shouldFail });
+      uploaded = true;
+      return true;
+    });
+    fake.media = { exists, upload: vi.fn(), download: vi.fn() };
+    fake.loadSnapshot = () => makeMediaSnapshot(uploaded);
+    fake.pending.mockImplementation(async (includeMedia = true) => (includeMedia && !uploaded ? 1 : 0));
+    fake.initialUser = userA;
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+
+    controller.start();
+    await controller.preload();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(controller.getSnapshot().status.kind).toBe('synced');
+    expect(controller.getSnapshot().mediaNotice).toEqual({
+      reason: 'network',
+      dismissed: false,
+      message: MEDIA_UNAVAILABLE_MESSAGE,
+    });
+    expect(exists).toHaveBeenCalledTimes(1);
+
+    // Attempt 2 fires after MEDIA_RETRY_BASE_MS (5s), still failing -> switches to quota error to test quota backoff.
+    shouldFail = 'storage/quota-exceeded';
+    await vi.advanceTimersByTimeAsync(MEDIA_RETRY_BASE_MS - 1);
+    expect(exists).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(exists).toHaveBeenCalledTimes(2);
+    expect(controller.getSnapshot().mediaNotice?.reason).toBe('quota');
+
+    // Quota backoff waits MEDIA_QUOTA_BASE_MS (5 min), NOT 5s.
+    await vi.advanceTimersByTimeAsync(MEDIA_RETRY_BASE_MS * 4);
+    expect(exists).toHaveBeenCalledTimes(2);
+
+    // Recover before the 5-minute quota retry fires -> notice clears cleanly!
+    shouldFail = null;
+    await vi.advanceTimersByTimeAsync(MEDIA_QUOTA_BASE_MS);
+    expect(exists).toHaveBeenCalledTimes(3);
+    expect(controller.getSnapshot().mediaNotice).toBeNull();
+    expect(controller.getSnapshot().status.kind).toBe('synced');
   });
 });

@@ -5,22 +5,26 @@ import { loadSettings, saveSettings, type AppearanceSettings } from "./settings"
 import { isSyncableReview } from "./sync/syncable";
 import {
   BASELINE_U,
+  LEGACY_U,
   SETTINGS_KEY,
   canonicalLog,
   emptyMeta,
   rebaseDecks,
+  recordKey,
   uniformStamps,
   hashValue,
   markPushed,
   migrateMeta,
   pendingCount,
   stampDecks,
+  stampDeletedMedia,
   stampEvents,
   stampSettings,
   type IsSyncable,
   type SyncMeta,
   type UidMeta,
 } from "./sync/merge";
+import { buildMediaManifest, collectMediaRefs, type MediaManifest } from "./sync/media";
 import type { AccountPreparation, SettingsIO, SyncLocalStore, SyncSnapshot } from "./sync/engine";
 
 export const REVIEW_DATABASE_NAME = 'flipwise';
@@ -43,6 +47,8 @@ export interface LogStorage {
    * A callback receives the current library inside the write transaction.
    */
   importDecks(data: ImportedData | ((current: ImportedData) => ImportedData), events: readonly ReviewEvent[], base?: ImportedData | null): Promise<ReviewEvent[]>;
+  /** Explicitly delete media filenames locally and tombstone them for sync. */
+  deleteMedia(filenames: readonly string[]): Promise<void>;
   /** Union events into the log (seeding); never removes anything. */
   appendMany(events: readonly ReviewEvent[]): Promise<ReviewEvent[]>;
   /** Record a settings change for sync (settings themselves live in localStorage). */
@@ -208,6 +214,44 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
           return true;
         });
       },
+      async markMediaUploaded(uid, hashes) {
+        if (!hashes.length) return true;
+        return run(db, ["sync"], "readwrite", async (t) => {
+          if ((await getBinding(t)) !== uid) return false;
+          const meta = await getMeta(t);
+          const merged = [...new Set([...(meta.uploadedMediaHashes ?? []), ...hashes])];
+          t.objectStore("sync").put({ ...meta, uploadedMediaHashes: merged, rev: meta.rev + 1 }, "meta");
+          return true;
+        });
+      },
+      async storeMediaBlobs(uid, files) {
+        if (!files.length) return "ok" as const;
+        let wrote = false;
+        const result = await run(db, ["decks", "sync"], "readwrite", async (t) => {
+          if ((await getBinding(t)) !== uid) return "foreign" as const;
+          const meta = await getMeta(t);
+          const prev = await getDecks(t);
+          const nextMedia: Record<string, Uint8Array> = { ...(prev?.media ?? {}) };
+          for (const { filename, hash, bytes } of files) {
+            const manifest = meta.media?.[filename];
+            const rec = meta.records[recordKey("media", filename)];
+            // Never resurrect explicitly deleted media or overwrite a newer version with stale bytes.
+            if (!manifest || manifest.hash !== hash || rec?.del) continue;
+            nextMedia[filename] = bytes;
+            wrote = true;
+          }
+          if (!wrote) return "ok" as const;
+          const nextDecks: ImportedData = prev
+            ? { ...prev, media: nextMedia }
+            : { subjects: [], media: nextMedia, packageName: "Synced", notes: 0, revlog: [], warnings: [] };
+          putAll(t, { decks: nextDecks, meta: { ...meta, rev: meta.rev + 1 } });
+          return "ok" as const;
+        });
+        if (result === "ok" && wrote) {
+          try { channel?.postMessage("changed"); } catch { /* closed */ }
+        }
+        return result;
+      },
       async getUidMeta(uid) {
         return run(db, ["sync"], "readonly", async (t) => ((await req(t.objectStore("sync").get(`uid:${uid}`))) as UidMeta | undefined) ?? null);
       },
@@ -217,8 +261,8 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
       async noteSettings(settings) {
         await storage.noteSettings(settings);
       },
-      async pending() {
-        return run(db, ["sync"], "readonly", async (t) => pendingCount(await getMeta(t)));
+      async pending(includeMedia = true) {
+        return run(db, ["sync"], "readonly", async (t) => pendingCount(await getMeta(t), includeMedia));
       },
       async prepareAccount(uid): Promise<AccountPreparation> {
         const currentSettings = settingsIO.load();
@@ -301,7 +345,11 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
             ? { ...e, id: crypto.randomUUID() }
             : e);
           const time = now();
-          const decks = stampDecks(meta, prev, backup.data, time);
+          // Only tombstone locally-present media removed by the confirmed restore;
+          // never delete remote-only media this device has not downloaded.
+          const nextMedia = backup.data?.media ?? {};
+          const deletedMedia = Object.keys(prev?.media ?? {}).filter((name) => !(name in nextMedia));
+          const decks = stampDecks(meta, prev, backup.data, time, { deletedMedia });
           const reviews = stampEvents(decks, events, restored, isSyncable);
           const stamped = stampSettings(reviews, backup.settings, time);
           putAll(t, { events: restored, decks: backup.data, meta: { ...stamped, rev: meta.rev + 1 } });
@@ -313,8 +361,12 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         const result = await run(db, ALL, "readwrite", async (t) => {
           const events = await getEvents(t), prev = await getDecks(t), meta = await getMeta(t);
           if (typeof input === 'function' && !prev) throw new Error('No editable library is available.');
-          const data = typeof input === 'function' ? input(prev!) :
+          let data = typeof input === 'function' ? input(prev!) :
             base === undefined ? input : (rebaseDecks(prev, base, input) ?? input);
+          if (prev?.media) {
+            const missing = Object.keys(prev.media).filter((k) => !(k in data.media));
+            if (missing.length) data = { ...data, media: { ...prev.media, ...data.media } };
+          }
           const have = new Set(events.map((e) => e.id));
           const added = incoming.filter((e) => !have.has(e.id) && !meta.tombs[e.id]);
           const nextEvents = added.length ? canonicalLog([...events, ...added]) : events;
@@ -324,6 +376,24 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
         });
         emit();
         return result;
+      },
+      deleteMedia: async (filenames) => {
+        if (!filenames.length) return;
+        const drop = new Set(filenames);
+        const changed = await run(db, ["decks", "sync"], "readwrite", async (t) => {
+          const prev = await getDecks(t), meta = await getMeta(t);
+          const nextMeta = stampDeletedMedia(meta, filenames, now());
+          let nextDecks = prev;
+          if (prev?.media && Object.keys(prev.media).some((k) => drop.has(k))) {
+            const media: Record<string, Uint8Array> = {};
+            for (const [k, v] of Object.entries(prev.media)) if (!drop.has(k)) media[k] = v;
+            nextDecks = { ...prev, media };
+          }
+          if (nextMeta === meta && nextDecks === prev) return false;
+          putAll(t, { decks: nextDecks, meta: { ...nextMeta, rev: meta.rev + 1 } });
+          return true;
+        });
+        if (changed) emit();
       },
       noteSettings: async (settings) => {
         const changed = await run(db, ["sync"], "readwrite", async (t) => {
@@ -351,14 +421,39 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
       let settings: AppearanceSettings | null = null;
       try { settings = settingsIO.load(); } catch { /* settings unavailable */ }
       const existing = (await req(syncStore.get("meta"))) as SyncMeta | undefined;
+      const decks = await getDecks(t);
       if (!existing) {
-        syncStore.put(migrateMeta(randomId(), await getDecks(t), settings), "meta");
+        syncStore.put(migrateMeta(randomId(), decks, settings), "meta");
       } else {
+        let updated = existing;
         // Meta from before per-field settings: record what each field holds now (same content
         // only), so the next change stamps just the fields it touches.
-        const m = existing.records[SETTINGS_KEY];
-        if (m && !m.f && settings && m.h === hashValue(settings))
-          syncStore.put({ ...existing, records: { ...existing.records, [SETTINGS_KEY]: { ...m, f: uniformStamps(settings, m.u, m.dev) } } }, "meta");
+        const m = updated.records[SETTINGS_KEY];
+        if (m && !m.f && settings && m.h === hashValue(settings)) {
+          updated = { ...updated, records: { ...updated.records, [SETTINGS_KEY]: { ...m, f: uniformStamps(settings, m.u, m.dev) } } };
+        }
+        // Meta from before media sync: register pre-existing local media at LEGACY_U so it
+        // uploads on the next sync without overriding newer cloud versions.
+        if (decks?.media && Object.keys(decks.media).length) {
+          const missing = Object.entries(decks.media).filter(([name]) => !updated.records[recordKey("media", name)]);
+          if (missing.length) {
+            const refsByFile = collectMediaRefs(decks.subjects);
+            const mediaMap: Record<string, MediaManifest> = { ...(updated.media ?? {}) };
+            const records = { ...updated.records };
+            for (const [filename, bytes] of missing) {
+              const manifest = buildMediaManifest(filename, bytes, refsByFile.get(filename) ?? []);
+              mediaMap[filename] = manifest;
+              records[recordKey("media", filename)] = {
+                u: LEGACY_U,
+                dev: updated.deviceId,
+                h: hashValue(manifest),
+                ...(updated.bound ? { dirty: true as const } : {}),
+              };
+            }
+            updated = { ...updated, media: mediaMap, records };
+          }
+        }
+        if (updated !== existing) syncStore.put(updated, "meta");
       }
     });
     return { storage, fallback: false };
@@ -381,6 +476,7 @@ export async function openReviewStorage(options: StorageOptions = {}): Promise<{
             "Import requires IndexedDB. Please enable browser storage.",
           );
         },
+        deleteMedia: async () => undefined,
         read: readLog,
         write: writeLog,
         append: async (event) => { const next = [...(await readLog()), event]; await writeLog(next); return next; },

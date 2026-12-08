@@ -30,7 +30,7 @@ const { chromium } = require(
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const SHOTS = path.resolve(process.env.SHOTS || path.join(os.homedir(), '.t3/scratch/flipwise-shots/sync'));
-const EMULATOR_PORTS = ['9099', '8080'];
+const EMULATOR_PORTS = ['9099', '8080', '9199'];
 const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 let failures = 0;

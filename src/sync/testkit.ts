@@ -5,6 +5,7 @@ import { openReviewStorage } from '../reviewStorage';
 import { DEFAULT_SETTINGS, type AppearanceSettings } from '../settings';
 import { isSyncableReview } from './demo';
 import { SyncEngine, type CloudAdapter } from './engine';
+import type { MediaCloudAdapter } from './media';
 
 export const SUBJECT = 'anki-course';
 
@@ -16,14 +17,14 @@ export function card(n: number, front = `Q${n}`, lesson = 'L1'): ImportedCard {
   };
 }
 
-export function deck(cards: ImportedCard[]): ImportedData {
+export function deck(cards: ImportedCard[], media: Record<string, Uint8Array> = {}): ImportedData {
   const lessons = [...new Set(cards.map((c) => c.deckPath.split('::')[1]))];
   return {
     subjects: [{
       id: SUBJECT, name: 'Course', total: cards.length,
       lectures: lessons.map((l) => ({ id: l, title: `Lecture ${l}`, cards: cards.filter((c) => c.deckPath.endsWith(`::${l}`)) })),
     }],
-    media: {}, packageName: 'course.apkg', notes: cards.length, revlog: [], warnings: [],
+    media, packageName: 'course.apkg', notes: cards.length, revlog: [], warnings: [],
   };
 }
 
@@ -53,10 +54,10 @@ export async function makeDevice(label: string, startClock = 10_000) {
     clock,
     get settings() { return settings; },
     setSettings(next: Partial<AppearanceSettings>) { settings = { ...settings, ...next }; return storage.noteSettings(settings); },
-    /** Sign in as uid against `cloud` and return an engine; mirrors the app's sign-in path. */
-    async signIn(uid: string, cloud: CloudAdapter) {
+    /** Sign in as uid against `cloud` (and optional `media` blob store) and return an engine. */
+    async signIn(uid: string, cloud: CloudAdapter, media?: MediaCloudAdapter) {
       const prep = await local.prepareAccount(uid);
-      const engine = new SyncEngine({ local, cloud, uid, isSyncable: isSyncableReview, now: () => clock.now, timeoutMs: 0 });
+      const engine = new SyncEngine({ local, cloud, media, uid, isSyncable: isSyncableReview, now: () => clock.now, timeoutMs: 0 });
       return { prep, engine };
     },
     /** A second tab of the same app: same IndexedDB and settings, its own in-memory state. */
