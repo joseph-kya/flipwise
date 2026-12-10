@@ -1,12 +1,15 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import type { Card } from 'ts-fsrs';
 import { stableCardId } from './anki/types';
 import { PracticeEntries } from './ai/AskEntry';
 import { useSubjects } from './contentCatalog';
 import type { Lecture, Subject } from './demoSubjects';
+import { deckLevel, subjectLevel, type DeckLevel } from './game/levels';
 import { Ambient } from './gradient/Ambient';
 import { mastery } from './mastery';
 import { plural } from './plural';
 import type { ReviewEvent } from './reviewLog';
+import { replay } from './scheduler';
 import {
   findScrollContainer,
   restoreScrollTop,
@@ -27,6 +30,9 @@ import {
 export const LessonRows = memo(function LessonRows({
   subject,
   log,
+  showLevels = false,
+  states,
+  clearedBossScopes,
   onOpenLectureOptions,
   onToggleLectureRead,
   preloadStudy,
@@ -34,6 +40,9 @@ export const LessonRows = memo(function LessonRows({
 }: {
   subject: Subject;
   log: readonly ReviewEvent[];
+  showLevels?: boolean;
+  states?: ReadonlyMap<string, Card>;
+  clearedBossScopes?: ReadonlySet<string>;
   onOpenLectureOptions?: (lectureId: string) => void;
   onToggleLectureRead?: (lectureId: string, read: boolean) => void;
   preloadStudy?: () => void;
@@ -53,18 +62,27 @@ export const LessonRows = memo(function LessonRows({
       if (!list) { list = []; byLesson.set(e.lessonId, list); }
       list.push(e);
     }
+    const resolvedStates = showLevels ? (states ?? replay(log)) : undefined;
     return subject.lectures.map((lecture: Lecture) => {
       const lessonEvents = byLesson.get(lecture.id) ?? [];
+      const cardIds = lecture.cards.map((c) => stableCardId(subject.id, lecture.id, c));
       const knowledge = mastery(
         lessonEvents,
         subject.id,
         lecture.id,
-        lecture.cards.map((c) => stableCardId(subject.id, lecture.id, c)),
+        cardIds,
       );
+      const tier = showLevels
+        ? deckLevel(lessonEvents, subject.id, lecture.id, cardIds, {
+            states: resolvedStates,
+            clearedBossScopes,
+          })
+        : null;
       return {
         lecture,
         knowledge,
         level: knowledge.label.toLowerCase().replace(' ', '-'),
+        tier,
         isRead: Boolean(lecture.read),
         hasOverride: Boolean(
           lecture.study &&
@@ -72,11 +90,11 @@ export const LessonRows = memo(function LessonRows({
         ),
       };
     });
-  }, [subject, log]);
+  }, [subject, log, showLevels, states, clearedBossScopes]);
 
   return (
     <>
-      {rows.map(({ lecture, knowledge, level, isRead, hasOverride }) => {
+      {rows.map(({ lecture, knowledge, level, tier, isRead, hasOverride }) => {
         const href = `#/study/${subject.id}/${lecture.id}`;
         const showReadToggle = gateOn && Boolean(onToggleLectureRead);
         const wrapItem = Boolean(onOpenLectureOptions) || showReadToggle;
@@ -110,6 +128,14 @@ export const LessonRows = memo(function LessonRows({
               {hasOverride && (
                 <span className="lesson-override-badge">
                   {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
+                </span>
+              )}
+              {tier?.label && (
+                <span
+                  className={`deck-level-badge deck-level-${tier.level}`}
+                  aria-label={`Deck level ${tier.level}`}
+                >
+                  {tier.label}
                 </span>
               )}
               <span>{knowledge.label}</span>
@@ -165,6 +191,9 @@ export function SubjectGroup({
   log,
   openIds,
   onToggle,
+  showLevels = false,
+  states,
+  clearedBossScopes,
   preloadStudy,
   onBeforeStudyNavigate,
   restoreSnapshotRef,
@@ -176,6 +205,9 @@ export function SubjectGroup({
   log: readonly ReviewEvent[];
   openIds: ReadonlySet<string>;
   onToggle: (subjectId: string) => void;
+  showLevels?: boolean;
+  states?: ReadonlyMap<string, Card>;
+  clearedBossScopes?: ReadonlySet<string>;
   preloadStudy?: () => void;
   onBeforeStudyNavigate?: (info: {
     anchorHref: string;
@@ -196,6 +228,19 @@ export function SubjectGroup({
     () => (only ? allSubjects.filter((s) => only.has(s.id)) : allSubjects),
     [allSubjects, only],
   );
+  const resolvedStates = useMemo(
+    () => (showLevels ? (states ?? replay(log)) : undefined),
+    [showLevels, states, log],
+  );
+  const subjectLevels = useMemo(() => {
+    if (!showLevels) return null;
+    const map = new Map<string, DeckLevel>();
+    for (let i = 0; i < subjects.length; i++) {
+      const s = subjects[i];
+      map.set(s.id, subjectLevel(log, s, { states: resolvedStates, clearedBossScopes }));
+    }
+    return map;
+  }, [showLevels, subjects, log, resolvedStates, clearedBossScopes]);
   const groupRef = useRef<HTMLDivElement>(null);
   // Only subjects toggled explicitly by the user during this mount animate their chevron / opacity.
   // Restored expansions render open on the first commit with zero motion.
@@ -260,6 +305,7 @@ export function SubjectGroup({
         const isOpen = openIds.has(s.id);
         const isUserToggled = userToggledIds.has(s.id);
         const panelId = `lessons-${s.id}`;
+        const subjTier = subjectLevels?.get(s.id);
         return (
           <div
             key={s.id}
@@ -278,6 +324,14 @@ export function SubjectGroup({
                 <span className="row-title">{s.name}</span>
                 <span className="row-sub">{s.collectionLabel ?? SUBJECT_DESCRIPTIONS[s.id]}</span>
               </span>
+              {subjTier?.label && (
+                <span
+                  className={`deck-level-badge deck-level-${subjTier.level}`}
+                  aria-label={`Deck level ${subjTier.level}`}
+                >
+                  {subjTier.label}
+                </span>
+              )}
               <span className="row-value tabular">{only ? `${only.get(s.id) ?? 0} due` : plural(s.total, 'card')}</span>
               <ChevronDown size={16} className="row-chevron subject-chevron" />
             </button>
@@ -303,6 +357,9 @@ export function SubjectGroup({
                     <LessonRows
                       subject={s}
                       log={log}
+                      showLevels={showLevels}
+                      states={resolvedStates}
+                      clearedBossScopes={clearedBossScopes}
                       preloadStudy={preloadStudy}
                       onBeforeStudyNavigate={onBeforeStudyNavigate}
                       onOpenLectureOptions={

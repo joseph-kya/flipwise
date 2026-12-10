@@ -1,7 +1,9 @@
+import type { CSSProperties } from 'react';
 import { STUDY_DAY_START_HOUR } from '../../calendar/dailyStats';
 import { plural } from '../../plural';
 import { Sheet } from '../../ui';
 import { itemById, SHOP_ITEMS } from '../catalog';
+import { studyLevel } from '../levels';
 import {
   DAILY_GOAL_BONUS, DAILY_GOAL_CARDS, DAILY_SOFT_CAP, FIRST_REVIEW_BONUS,
   PAWS_PER_RATING, STREAK_BONUS_MAX, STREAK_MAX_DAYS,
@@ -9,14 +11,16 @@ import {
 import { DAY_MS, FULLNESS_LOSS_PER_DAY, HUNGRY_FULLNESS, STINK_AFTER_MS } from '../state';
 import { PawGlyph } from './PawGlyph';
 
+const sv = (v: Record<string, string | number>) => v as CSSProperties;
 const kibble = itemById('kibble')!;
 const bath = itemById('bath')!;
 const food = SHOP_ITEMS.filter((item) => item.kind === 'food' && !item.cleans).map((item) => item.price);
 const wardrobe = SHOP_ITEMS.filter((item) => item.kind === 'cosmetic').map((item) => item.price);
 
-export function PawsExplainer({ balance, today, open, onClose }: {
-  balance: number; today: number; open: boolean; onClose: () => void;
+export function PawsExplainer({ balance, today, earnedTotal, open, onClose }: {
+  balance: number; today: number; earnedTotal: number; open: boolean; onClose: () => void;
 }) {
+  const level = studyLevel(earnedTotal);
   return (
     <Sheet
       band={false}
@@ -30,6 +34,28 @@ export function PawsExplainer({ balance, today, open, onClose }: {
           <div><dt>Paw balance</dt><dd>{plural(balance, 'paw')}</dd></div>
           <div><dt>Earned today</dt><dd>+{today}</dd></div>
         </dl>
+        <section className="gm-level-card" aria-label={`Study level ${level.level}`}>
+          <div className="gm-level-card-head tabular">
+            <span className="gm-level-card-title">
+              <span className="gm-level-badge">Lv {level.level}</span>
+              <span>Study level</span>
+            </span>
+            <span className="gm-level-card-next">{plural(level.remaining, 'paw')} to Lv {level.level + 1}</span>
+          </div>
+          <span
+            className="gm-meter"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={level.neededForNext}
+            aria-valuenow={level.intoLevel}
+            aria-label={`Progress to level ${level.level + 1}`}
+          >
+            <span className="gm-meter-fill gm-level-meter-fill" style={sv({ '--v': level.progress })} />
+          </span>
+          <p className="gm-level-card-sub tabular">
+            {plural(level.earnedTotal, 'lifetime paw')} earned. Spending paws never lowers your level.
+          </p>
+        </section>
         <section className="gm-paws-guide">
           <h3>Earn paws by studying</h3>
           <dl className="gm-paws-ratings tabular">
