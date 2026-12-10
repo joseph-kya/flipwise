@@ -18,6 +18,19 @@ You earn paws from recorded reviews of your study cards, including eligible revi
 - A day with 40–120 distinct Good reviews on previously studied cards earns roughly **106–124 paws** on day one or **159–186 paws** with a full streak. A bowl of kibble costs 20 paws. The current wardrobe prices range from 80 to 250 paws.
 - Practice-only answers, the sample decks, synthetic demo history, and historical reviews brought in by an Anki import earn zero paws. Anki history still counts when deciding whether you have previously reviewed a card. Undo recalculates earnings from the remaining reviews.
 
+## Levels
+
+Levels appear only in Game mode and require no extra stored state; every device derives the same level from the review log.
+
+- **Study level** comes from your lifetime earned paws (`floor(sqrt(earnedTotal / 40)) + 1`), starting at **Lv 1** (40 paws for Lv 2, 160 for Lv 3, 360 for Lv 4, and so on). Spending paws never lowers your Study level; undoing reviews recalculates it from the remaining log. It appears as a badge in the Game mode HUD and expands with progress to the next level in the paws sheet.
+- **Deck levels (Lv 1–Lv 5)** are neutral numeric tiers derived per lesson and subject from generic FSRS state (`replay(log)` stability, difficulty, and lapses), `mastery()`, and deck size:
+  - **Lv 1**: at least one card studied.
+  - **Lv 2**: at least 25% of cards studied.
+  - **Lv 3**: at least 50% of cards solid (graduated into `Review` with stability clearing lapse/difficulty penalties, matched by `mastery()`).
+  - **Lv 4**: at least 75% of cards solid.
+  - **Lv 5**: at least 90% of cards solid plus a cleared Boss round for that deck/subject (caps at Lv 4 until a Boss clear is provided).
+- Unstarted decks show no level badge. Focus (classic) mode never shows level badges.
+
 ## Caring for your puppy
 
 A new puppy starts at **100 fullness**. Fullness falls by **35 points per 24 hours**, including when the app is closed or you switch to Classic mode.

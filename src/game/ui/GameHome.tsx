@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ItemArt, PuppyStage, Room } from '../art';
 import { SHOP_ITEMS, type CosmeticItem, type ShopItem } from '../catalog';
+import { studyLevel } from '../levels';
 import { HUNGRY_FULLNESS, type PuppyCondition } from '../state';
 import type { GameApi } from '../store';
 import { Button, Segmented, Sheet } from '../../ui';
@@ -154,6 +155,7 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
   }, [toast]);
 
   if (!pup) return null;
+  const level = studyLevel(game.earnedTotal);
   const status = MOOD_LINE[mood](pup.name);
   const showGift = (itemId: string) => setGift((previous) => ({ itemId, key: (previous?.key ?? 0) + 1 }));
   const useItem = (item: ShopItem) => {
@@ -188,12 +190,13 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
           type="button"
           className="gm-paws tabular"
           aria-haspopup="dialog"
-          aria-label={`${plural(game.balance, 'paw')}. How to earn paws`}
+          aria-label={`${plural(game.balance, 'paw')}, study level ${level.level}. How paws and levels work`}
           onClick={() => setSheet('paws')}
         >
           <PawGlyph size={19} />
           <span>{game.balance}</span>
-          {game.today > 0 && <span className="gm-paws-today">+{game.today} today</span>}
+          {game.today > 0 && <span className="gm-paws-today">+{game.today}<span className="gm-paws-today-label"> today</span></span>}
+          <span className="gm-level-badge" aria-hidden="true">Lv {level.level}</span>
         </button>
         <div className="gm-hud-actions">
           <GameSoundButton />
@@ -243,7 +246,13 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
           <Button className="gm-bag-shop" variant="plain" onClick={() => setSheet('shop')}>Visit shop</Button>
         </div>
       </Sheet>
-      <PawsExplainer balance={game.balance} today={game.today} open={sheet === 'paws'} onClose={() => setSheet(null)} />
+      <PawsExplainer
+        balance={game.balance}
+        today={game.today}
+        earnedTotal={game.earnedTotal}
+        open={sheet === 'paws'}
+        onClose={() => setSheet(null)}
+      />
     </div>
   );
 }

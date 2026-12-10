@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContentContext } from './contentCatalog';
 import type { Subject } from './demoSubjects';
+import type { ReviewEvent } from './reviewLogCore';
 import { LessonRows, SubjectGroup } from './SubjectsGroup';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -99,5 +100,61 @@ describe('LessonRows lecture read toggle', () => {
     expect(onToggle).toHaveBeenCalledWith('l1', true);
     act(() => btns[1].click());
     expect(onToggle).toHaveBeenCalledWith('l2', false);
+  });
+});
+
+describe('Deck level badges (Game mode only)', () => {
+  const bioSubject: Subject = {
+    id: 'bio',
+    name: 'Biology',
+    total: 2,
+    lectures: [
+      { id: 'l1', title: 'Cells', cards: [{ id: 'a', front: 'f', back: 'b' }] },
+      { id: 'l2', title: 'Genetics', cards: [{ id: 'b', front: 'f', back: 'b' }] },
+    ],
+  };
+  const solidLog: ReviewEvent[] = [
+    { id: '1', cardId: 'bio/l1/a', subjectId: 'bio', lessonId: 'l1', rating: 'good', at: '2026-03-01T10:00:00Z', durationMs: 1000, isNew: true, fuzz: false },
+    { id: '2', cardId: 'bio/l1/a', subjectId: 'bio', lessonId: 'l1', rating: 'good', at: '2026-03-01T10:15:00Z', durationMs: 1000, isNew: false, fuzz: false },
+  ];
+
+  it('renders no level badges in Focus (classic) mode', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(
+        <ContentContext.Provider value={[bioSubject]}>
+          <SubjectGroup log={solidLog} openIds={new Set(['bio'])} onToggle={() => undefined} />
+        </ContentContext.Provider>,
+      );
+    });
+    expect(host.querySelectorAll('.deck-level-badge')).toHaveLength(0);
+  });
+
+  it('renders subtle Lv badges on started subject and lesson rows in Game mode only', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(
+        <ContentContext.Provider value={[bioSubject]}>
+          <SubjectGroup
+            log={solidLog}
+            openIds={new Set(['bio'])}
+            onToggle={() => undefined}
+            showLevels
+            clearedBossScopes={new Set(['bio/l1'])}
+          />
+        </ContentContext.Provider>,
+      );
+    });
+    const subjectBadge = host.querySelector('.subject-trigger .deck-level-badge');
+    const lessonBadges = Array.from(host.querySelectorAll('.lesson-row .deck-level-badge'));
+    // Subject has 1 of 2 cards solid (50%) -> Lv 3.
+    expect(subjectBadge?.textContent).toBe('Lv 3');
+    // Lecture 1 is 100% solid + boss cleared -> Lv 5; Lecture 2 is unstarted -> no badge.
+    expect(lessonBadges).toHaveLength(1);
+    expect(lessonBadges[0].textContent).toBe('Lv 5');
   });
 });

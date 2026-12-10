@@ -2,6 +2,7 @@ import { bulkEdit, type BulkAction } from './search/bulkCards';
 import { PracticeEntries } from './ai/AskEntry';
 import { parseChatRoute } from './ai/chatScope';
 import { openRouterReturnHash } from './ai/connect';
+import { subjectLevel } from './game/levels';
 import { useGame } from './game/store';
 import { applyModeChoice, currentChoice } from './game/ui/applyChoice';
 import { HUNGRY_FULLNESS } from './game/state';
@@ -958,6 +959,10 @@ export function App() {
   const gameLog = useMemo(() => log.filter((e) => !e.demo), [log]);
   const game = useGame(gameLog);
   const gameOn = game.state.mode === 'game' && !!game.state.puppy;
+  const routeSubjectLevel = useMemo(
+    () => (gameOn && parts[0] === 'subjects' && routeSubject ? subjectLevel(log, routeSubject, { states }) : null),
+    [gameOn, parts[0], routeSubject, log, states],
+  );
   const gameHome = isHomeRoute && gameOn;
   const puppy = gameOn ? game.state.puppy : undefined;
   const gameReward = puppy ? {
@@ -1350,6 +1355,8 @@ export function App() {
               log={log}
               openIds={openSubjectIds}
               onToggle={toggleSubjectOpen}
+              showLevels={gameOn}
+              states={states}
               preloadStudy={preloadStudy}
               onBeforeStudyNavigate={captureSubjectsBeforeNavigate}
               restoreSnapshotRef={subjectsReturnSnapshotRef}
@@ -1386,7 +1393,17 @@ export function App() {
               <div className="due-row">
                 <SubjectTile subjectId={routeSubject.id} name={routeSubject.name} size="lg" />
                 <div className="due-row-main">
-                  <div className="row-title">All lessons</div>
+                  <div className="row-title row-title-inline">
+                    <span>All lessons</span>
+                    {routeSubjectLevel?.label && (
+                      <span
+                        className={`deck-level-badge deck-level-${routeSubjectLevel.level}`}
+                        aria-label={`Deck level ${routeSubjectLevel.level}`}
+                      >
+                        {routeSubjectLevel.label}
+                      </span>
+                    )}
+                  </div>
                   <div className="row-sub tabular">
                     {subjectPageQueueCount > 0
                       ? `${plural(subjectPageQueueCount, 'card')} in queue`
@@ -1432,6 +1449,8 @@ export function App() {
                 <LessonRows
                   subject={routeSubject}
                   log={log}
+                  showLevels={gameOn}
+                  states={states}
                   preloadStudy={preloadStudy}
                   onOpenLectureOptions={(lectureId) => openStudySheet({ subjectId: routeSubject.id, lectureId })}
                   onToggleLectureRead={(lectureId, read) => saveLectureRead(routeSubject.id, lectureId, read)}
