@@ -124,6 +124,72 @@
 .gm-study .home-cta:active { background: var(--gm-cta-press); }
 .gm-study :is(.home-streak-pill, .home-secondary, .home-catchup, .home-done-mark) { background: #fff4e6; color: var(--gm-ink); }
 
+/* One-tap Boss Round chip on GameHome */
+.gm-boss-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  max-width: 280px;
+  width: 100%;
+  margin: 4px auto 0;
+  padding: 5px 12px 5px 8px;
+  border-radius: var(--radius-pill);
+  background: #fff4e6;
+  border: 1px solid #fff9f0;
+  color: var(--gm-ink);
+  box-shadow: 0 6px 16px -10px rgba(90, 40, 10, .42);
+  text-decoration: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.gm-boss-chip:active { transform: scale(.97); }
+.gm-boss-chip-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--gm-cta) 16%, transparent);
+  color: var(--gm-cta);
+  flex-shrink: 0;
+}
+.gm-boss-chip-copy {
+  display: grid;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.gm-boss-chip-title {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gm-boss-chip-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--gm-ink-2);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gm-boss-chip-arrow {
+  flex-shrink: 0;
+  color: var(--gm-ink-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .gm-boss-chip:hover {
+    border-color: color-mix(in srgb, var(--gm-orange) 50%, #fff9f0);
+  }
+}
+
 .gm-hud {
   grid-area: hud;
   display: flex;
@@ -169,11 +235,13 @@
 
 @media (max-width: 767px) {
   .gm-layout { padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 16px)); }
+  .gm-study:has(.gm-boss-chip) .home-stage { padding-block: var(--spacing-2); gap: var(--spacing-1); }
+  .gm-study:has(.gm-boss-chip) .home-actions { margin-top: var(--spacing-2); }
   .gm-home .room-rug { bottom: calc(101px + env(safe-area-inset-bottom)); left: 7%; width: 79%; }
   .gm-home .room-puppy { bottom: calc(117px + env(safe-area-inset-bottom)); left: 11%; width: min(68%, 34cqh, 310px); }
   .gm-home .room-plant { bottom: calc(118px + env(safe-area-inset-bottom)); }
-  .gm-home .room-window { bottom: 33%; }
-  .gm-home .room-print { bottom: 39%; }
+  .gm-home .room-window { bottom: 30%; }
+  .gm-home .room-print { bottom: 35%; }
 }
 
 @media (min-width: 768px) {
@@ -239,6 +307,19 @@
   .gm-study :is(.home-breakdown, .home-sub) { font-size: var(--text-base); }
   .gm-study .home-actions { margin-top: var(--spacing-4); }
   .gm-study :is(.home-cta, .home-secondary) { min-width: min(260px, 100%); max-width: 100%; }
+  .gm-boss-chip {
+    margin: var(--spacing-4) 0 0;
+    max-width: 380px;
+    background: light-dark(#faeddd, #462c21);
+    border-color: light-dark(#f2d7bc, #613d2e);
+    color: var(--gm-panel-ink);
+    box-shadow: none;
+  }
+  .gm-boss-chip-sub, .gm-boss-chip-arrow { color: var(--gm-panel-secondary); }
+  .gm-boss-chip-icon {
+    background: light-dark(rgba(201, 79, 20, .16), rgba(255, 138, 61, .22));
+    color: light-dark(var(--gm-cta), #ffad70);
+  }
   .gm-panel {
     --gm-panel-inset: clamp(18px, 2vw, 22px);
     display: flex;
@@ -278,7 +359,8 @@
 }
 .gm-panel .gm-tile-count { color: var(--gm-panel-secondary); }
 .gm-tile { cursor: pointer; transition: transform var(--dur-fast) var(--ease-out); }
-.gm-tile:active { transform: scale(.95); }
+.gm-tile.gm-tile-trophy { cursor: default; }
+.gm-tile:active:not(.gm-tile-trophy) { transform: scale(.95); }
 .gm-tile.is-on { box-shadow: inset 0 0 0 2px var(--gm-orange); }
 .gm-tile-name { font-size: var(--text-xs); font-weight: 650; line-height: 1.25; }
 .gm-tile-count { font-size: 11px; color: var(--label-secondary); font-weight: 600; }
@@ -371,11 +453,11 @@
 :root[data-motion="off"] :is(.gm-burst, .gm-modes, .gm-games, .gm-adopt, .gm-home, .gm-hud, .gm-panel, .gm-shop, .gm-inv) *,
 :root[data-motion="off"] :is(.gm-pup-status, .gm-toast, .gm-mode-game::before) { animation: none !important; }
 :root[data-motion="reduced"] :is(.gm-spark, .gm-burst-ring, .gm-mode-game::before) { animation: none; opacity: 0; }
-:root:is([data-motion="reduced"], [data-motion="off"]) :is(.gm-paws, .gm-hud-btn, .gm-meter-fill) { transition: none; }
+:root:is([data-motion="reduced"], [data-motion="off"]) :is(.gm-paws, .gm-hud-btn, .gm-meter-fill, .gm-boss-chip) { transition: none; }
 :root[data-motion="reduced"] .gm-toast { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .gm-spark, .gm-burst-ring, .gm-mode-game::before { animation: none; opacity: 0; }
-  :is(.gm-paws, .gm-hud-btn, .gm-meter-fill, .gm-toast) { transition: none; animation: none; }
+  :is(.gm-paws, .gm-hud-btn, .gm-meter-fill, .gm-toast, .gm-boss-chip) { transition: none; animation: none; }
 }
 
 .btn.gm-cta { background: var(--gm-cta); color: #fff; box-shadow: var(--gm-cta-shadow); }

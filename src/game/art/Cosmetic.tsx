@@ -1,4 +1,12 @@
-export type CosmeticId = 'bandana-red' | 'collar-gold' | 'bowtie' | 'party-hat' | 'grad-cap' | 'glasses';
+export type CosmeticId =
+  | 'bandana-red'
+  | 'collar-gold'
+  | 'bowtie'
+  | 'party-hat'
+  | 'grad-cap'
+  | 'glasses'
+  | 'boss-ribbon'
+  | 'boss-crown';
 
 export function Cosmetic({ id, paint }: { id: string; paint: string }) {
   const gradient = (name: string) => `url(#${paint}-${name})`;
@@ -54,6 +62,26 @@ export function Cosmetic({ id, paint }: { id: string; paint: string }) {
           <circle cx="72" cy="50" r="15"/>
         </g>
         <path d="M18 45q3-6 9-6m35 6q3-6 9-6" fill="none" stroke="#fff5da" strokeWidth="2" opacity=".85" strokeLinecap="round"/>
+      </g>;
+    case 'boss-ribbon':
+      return <g>
+        <path d="M12 31Q49 48 87 29L85 45Q49 66 14 47Z" fill={gradient('red')} stroke="#8f3644" strokeWidth="2"/>
+        <path d="M15 35Q49 51 84 33" fill="none" stroke="#ffd2b8" strokeWidth="1.6" opacity=".75"/>
+        <path d="M40 58 32 86l11-5 6 7 2-25Zm20 0 8 28-11-5-6 7-2-25Z" fill={gradient('red')} stroke="#8f3644" strokeWidth="1.8" strokeLinejoin="round"/>
+        <circle cx="50" cy="59" r="13" fill={gradient('gold')} stroke="#a46d38" strokeWidth="2"/>
+        <circle cx="50" cy="59" r="8.5" fill="none" stroke="#fff4c4" strokeWidth="1.4" opacity=".85"/>
+        <path d="m50 52 2 4.3 4.6.6-3.4 3.2.8 4.6-4-2.2-4 2.2.8-4.6-3.4-3.2 4.6-.6Z" fill="#a85524"/>
+      </g>;
+    case 'boss-crown':
+      return <g>
+        <path d="M18 74 14 35l20 17L50 22l16 30 20-17-4 39Q65 82 50 82Q35 82 18 74Z" fill={gradient('gold')} stroke="#9d6431" strokeWidth="2.2" strokeLinejoin="round"/>
+        <path d="M21 67Q50 76 79 67" fill="none" stroke="#fff3be" strokeWidth="2.2" strokeLinecap="round" opacity=".85"/>
+        <circle cx="50" cy="20" r="4.8" fill="#ffdf8a" stroke="#9d6431" strokeWidth="1.6"/>
+        <circle cx="14" cy="34" r="3.8" fill="#ffdf8a" stroke="#9d6431" strokeWidth="1.5"/>
+        <circle cx="86" cy="34" r="3.8" fill="#ffdf8a" stroke="#9d6431" strokeWidth="1.5"/>
+        <path d="m50 53 4.5 6.5-4.5 6.5-4.5-6.5Z" fill={gradient('red')} stroke="#8f3644" strokeWidth="1.4"/>
+        <circle cx="33" cy="61" r="3.2" fill={gradient('teal')} stroke="#2a5a60" strokeWidth="1.3"/>
+        <circle cx="67" cy="61" r="3.2" fill={gradient('teal')} stroke="#2a5a60" strokeWidth="1.3"/>
       </g>;
     default:
       return null;

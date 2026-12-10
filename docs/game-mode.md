@@ -43,6 +43,13 @@ Boss rounds (`src/game/boss.ts`) challenge you on any deck or subject with at le
 - **Boss HP & win rules:** Each selected card contributes `10` Boss HP. Correct answers chip `10` HP and build an in-round visual combo multiplier (`1.25×` at 3, `1.5×` at 5, `2×` at 10). Missed answers deal **zero self-damage** and re-queue that card **once** at the end of the round. Defeating the Boss requires clearing every card to `0` HP with at least **75% accuracy**.
 - **Zero FSRS writes & zero paws:** Answering a card in a Boss round — even a currently due or overdue card — **never** emits a `ReviewEvent`, never alters FSRS memory state, and awards **0 paws**.
 - **Cosmetic-only rewards:** Boss clears and milestone trophies/wearables (`BOSS_REWARDS` in `src/game/catalog.ts`) are persisted on the existing append-only Puppy ledger as zero-price `{ kind: 'purchase', itemId, itemKind: 'cosmetic', price: 0 }` events (`boss-clear:<scopeId>` and reward IDs). Older clients already accept and retain these events in `readGameEvent` without crashing, dropping data, or changing paw balance. No new sync collection or IndexedDB store is used.
+- **UI, entry points & controls (`src/game/ui/BossRoundPage.tsx`):**
+  - Route: `#/game/boss/:subjectId/:lessonId` (`lessonId` defaults to `all` for a whole subject). Lazy-loaded on demand.
+  - One-tap entries appear in Game mode only: a recommended **Boss round** chip on `GameHome` (prioritising uncleared decks with due or struggling cards) and a **Boss round** tile on subject/deck practice strips and lecture options sheets whenever a scope has at least 5 eligible cards.
+  - Every Boss screen is explicitly labelled **“Practice only — doesn’t affect your schedule”** and displays a subject-agnostic Boss Tier crest (`Tier 1`–`Tier 3`) with a `scaleX`-transformed HP bar.
+  - Keyboard shortcuts: `1`–`4` or `A`–`D` for multiple-choice hits, `Space` / `Enter` to reveal recall answers or continue, `1` / `←` (`Didn’t know`) and `2` / `→` (`Knew it`) after reveal, and `R` on summary screens to replay.
+  - Motion respects `full` / `reduced` / `off` + `prefers-reduced-motion`: `full` plays a brief transform-only emblem hit recoil, `scaleX` HP bar transition, and victory entrance + `ConfettiBurst`; `reduced` and `off` disable all of those beats.
+  - Unlocked Boss wearables (`Champion Ribbon`, `Mastery Crown`) can be equipped straight from the victory card or from the puppy’s Wardrobe; earned crests (`Challenger Crest`, `Grand Crest`) appear under Trophies in the puppy’s Bag.
 
 ## Integration and storage
 

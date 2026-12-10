@@ -1,11 +1,14 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ItemArt, PuppyStage, Room } from '../art';
-import { SHOP_ITEMS, type CosmeticItem, type ShopItem } from '../catalog';
+import {
+  BOSS_REWARDS, SHOP_ITEMS, type BossRewardItem, type CosmeticItem, type CosmeticSlot, type ShopItem,
+} from '../catalog';
 import { HUNGRY_FULLNESS, type PuppyCondition } from '../state';
 import type { GameApi } from '../store';
-import { Button, Segmented, Sheet } from '../../ui';
+import { Button, CheckIcon, ChevronRight, Segmented, Sheet } from '../../ui';
 import { plural } from '../../plural';
+import type { BossRecommendation } from './bossTarget';
 import { GameSoundButton } from './GameSound';
 import { PawGlyph } from './PawGlyph';
 import { PawsExplainer } from './PawsExplainer';
@@ -30,14 +33,31 @@ function FullnessBar({ value }: { value: number }) {
   );
 }
 
-/** Food counts and owned cosmetics; tapping uses / equips. */
-function Inventory({ game, onUse }: { game: GameApi; onUse: (item: ShopItem) => void }) {
+type BagItem = ShopItem | { id: string; kind: 'cosmetic'; name: string; slot: CosmeticSlot };
+
+const BossShieldGlyph = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3 19 6.5v5.2c0 4.6-3 8.1-7 9.8-4-1.7-7-5.2-7-9.8V6.5Z" />
+    <path d="m12 8.2 1.3 2.7 3 .4-2.2 2 .5 3-2.6-1.4-2.6 1.4.5-3-2.2-2 3-.4Z" />
+  </svg>
+);
+
+/** Food counts, owned cosmetics (shop + earned Boss wearables), and Boss trophies; tapping uses / equips. */
+function Inventory({ game, onUse }: { game: GameApi; onUse: (item: BagItem) => void }) {
   const { state } = game;
   const foods = SHOP_ITEMS.filter((i) => i.kind === 'food' && (state.inventory[i.id] ?? 0) > 0);
-  const cosmetics = SHOP_ITEMS.filter((i): i is CosmeticItem => i.kind === 'cosmetic' && state.owned.includes(i.id));
+  const shopCosmetics = SHOP_ITEMS.filter((i): i is CosmeticItem => i.kind === 'cosmetic' && state.owned.includes(i.id));
+  const bossWearables = BOSS_REWARDS.filter(
+    (r): r is BossRewardItem & { slot: CosmeticSlot } => Boolean(r.slot) && state.owned.includes(r.id),
+  );
+  const cosmetics: Array<{ id: string; kind: 'cosmetic'; name: string; slot: CosmeticSlot }> = [
+    ...shopCosmetics,
+    ...bossWearables,
+  ];
+  const trophies = BOSS_REWARDS.filter((r) => r.rewardKind === 'trophy' && state.owned.includes(r.id));
   const equipped = state.puppy?.equipped ?? {};
-  if (!foods.length && !cosmetics.length) {
-    return <p className="gm-empty">Your bag is empty. Study to earn paws for the shop.</p>;
+  if (!foods.length && !cosmetics.length && !trophies.length) {
+    return <p className="gm-empty">Your bag is empty. Study to earn paws for the shop, or clear a Boss round for trophies.</p>;
   }
   return (
     <div className="gm-inv">
@@ -76,6 +96,20 @@ function Inventory({ game, onUse }: { game: GameApi; onUse: (item: ShopItem) => 
                 </button>
               );
             })}
+          </div>
+        </>
+      )}
+      {trophies.length > 0 && (
+        <>
+          <p className="gm-inv-head">Trophies</p>
+          <div className="gm-grid">
+            {trophies.map((t, i) => (
+              <div key={t.id} className="gm-tile gm-tile-trophy" style={sv({ '--i': i })}>
+                <ItemArt id={t.id} size={56} />
+                <span className="gm-tile-name">{t.name}</span>
+                <span className="gm-tile-count">Earned</span>
+              </div>
+            ))}
           </div>
         </>
       )}
@@ -138,7 +172,17 @@ function Shop({ game, onBought }: { game: GameApi; onBought: (item: ShopItem) =>
   );
 }
 
-export function GameHome({ game, children }: { game: GameApi; children: ReactNode }) {
+export function GameHome({
+  game,
+  bossTarget,
+  onPreloadBoss,
+  children,
+}: {
+  game: GameApi;
+  bossTarget?: BossRecommendation | null;
+  onPreloadBoss?: () => void;
+  children: ReactNode;
+}) {
   const [sheet, setSheet] = useState<'shop' | 'bag' | 'paws' | null>(null);
   const [gift, setGift] = useState<{ itemId: string; key: number } | null>(null);
   const [toast, setToast] = useState('');
@@ -156,7 +200,7 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
   if (!pup) return null;
   const status = MOOD_LINE[mood](pup.name);
   const showGift = (itemId: string) => setGift((previous) => ({ itemId, key: (previous?.key ?? 0) + 1 }));
-  const useItem = (item: ShopItem) => {
+  const useItem = (item: BagItem) => {
     try {
       if (item.kind === 'food') {
         game.actions.feed(item.id);
@@ -206,7 +250,37 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
         <FullnessBar value={fullness} />
       </button>
 
-      <div className="gm-study">{children}</div>
+      <div className="gm-study">
+        {children}
+        {bossTarget && (
+          <a
+            className="gm-boss-chip"
+            href={bossTarget.href}
+            onPointerEnter={onPreloadBoss}
+            onPointerDown={onPreloadBoss}
+            onFocus={onPreloadBoss}
+          >
+            <span className="gm-boss-chip-icon" aria-hidden="true">
+              <BossShieldGlyph size={17} />
+            </span>
+            <span className="gm-boss-chip-copy">
+              <span className="gm-boss-chip-title">
+                Boss round · {bossTarget.title}
+              </span>
+              <span className="gm-boss-chip-sub">
+                {bossTarget.cleared ? (
+                  <>
+                    <CheckIcon size={12} /> Cleared · Practice only
+                  </>
+                ) : (
+                  'Practice only'
+                )}
+              </span>
+            </span>
+            <ChevronRight size={15} className="gm-boss-chip-arrow" />
+          </a>
+        )}
+      </div>
       <div className="gm-home">
         <Room>
           <PuppyStage

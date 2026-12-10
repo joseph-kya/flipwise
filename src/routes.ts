@@ -15,6 +15,7 @@ export type Screen =
   | 'practice'
   | 'study'
   | 'catchup'
+  | 'boss'
   | 'notes'
   | 'progress'
   | 'stats'
@@ -137,6 +138,11 @@ export function resolve(hash: string): Route {
       return route('study', null);
     case 'catchup':
       return route('catchup', null);
+    case 'game':
+      if (params[0] === 'boss' && params[1]) {
+        return route('boss', null);
+      }
+      return route('notFound', null);
     case 'notes':
       return route('notes', 'notes', none, root);
     case 'progress':

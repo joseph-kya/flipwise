@@ -79,6 +79,24 @@ describe('routes', () => {
     expect(resolve('#/add/advanced').parent('#/settings')).toEqual({ href: '#/add', label: 'Add cards' });
     expect(resolve('#/intro').parent('#/settings')).toEqual({ href: '#/settings', label: 'Settings' });
     expect(resolve('#/practice/quiz/analysis-1/all')).toMatchObject({ screen: 'practice', tab: null });
+    expect(resolve('#/game/boss/analysis-1/all')).toMatchObject({
+      screen: 'boss',
+      tab: null,
+      isTabRoot: false,
+      params: ['boss', 'analysis-1', 'all'],
+    });
+    expect(resolve('#/game/boss/analysis-1/l01')).toMatchObject({
+      screen: 'boss',
+      tab: null,
+      params: ['boss', 'analysis-1', 'l01'],
+    });
+    expect(resolve('#/game/boss/analysis-1')).toMatchObject({
+      screen: 'boss',
+      tab: null,
+      params: ['boss', 'analysis-1'],
+    });
+    expect(resolve('#/game/boss')).toMatchObject({ screen: 'notFound', tab: null });
+    expect(resolve('#/game/other')).toMatchObject({ screen: 'notFound', tab: null });
   });
 
   it('matches raw, percent-encoded, and double-encoded subject and lecture route params', () => {
