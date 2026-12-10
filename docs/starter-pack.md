@@ -7,27 +7,20 @@ set is chosen. It's never part of the JS bundle.
 
 ## Contents
 
-The source is `Semester 1.apkg`: a legacy `collection.anki2` with 2,568 notes and 2,568 cards, no
+The source is `Semester 1.apkg`: a legacy `collection.anki2` with 3,262 notes and 3,262 cards, no
 revlog and no media.
 
 | Course | Lectures | Cards | New/day cap |
 | --- | --- | --- | --- |
-| Analysis 1 | 9 | 696 | 6 |
-| Introduction to Robotics | 14 | 904 | 11 |
-| Physics 1 | 14 | 756 | 18 |
-| Programming 1 | 9 | 212 | 5 |
+| Analysis 1 | 12 | 1,046 | 6 |
+| Introduction to Robotics | 17 | 1,126 | 11 |
+| Physics 1 | 15 | 813 | 18 |
+| Programming 1 | 12 | 277 | 5 |
 
-Introduction to Robotics includes three small leftover decks whose numbers duplicate other
-lectures:
+Robotics lecture numbers 3, 4, 5, 6, 7 and 9 each occur twice. The full Anki deck names
+distinguish them and preserve the original lecture IDs.
 
-- "4 Operation, Simulation and Communication of Robots" (2 cards)
-- "5 Coordinate Transformation and Kinematics" (4 cards)
-- "11 Exam Preparation" (9 cards)
-
-They're kept as they are in Anki. If they're cleaned up in Anki, the next rebuild simply reflects
-that.
-
-Size: about 2.5 MiB raw and about 240 KiB gzip. GitHub Pages and Vite serve it compressed.
+Size: about 3.2 MiB raw and 308 KiB gzip. GitHub Pages and Vite serve it compressed.
 
 ## Regenerate
 

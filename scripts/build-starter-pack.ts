@@ -27,11 +27,11 @@ const subjects = parsed.subjects.map((s) => ({
   ...s,
   lectures: s.lectures.map((l) => ({
     ...l,
-    cards: (l.cards as ImportedCard[]).map((c) => {
-      if (!c.guid || !c.stableId) throw new Error(`Card without a stable GUID in ${s.name} › ${l.title}`);
-      // ImportedCard carries no scheduling (due/ivl/ease live in Anki's cards table and are not
-      // read); queuePosition is only the new-card order. Keep the card exactly as an import would.
-      return c;
+    cards: (l.cards as ImportedCard[]).map((imported) => {
+      const { ankiSchedule, suspended, flag, buriedUntil, ...card } = imported;
+      if (!card.guid || !card.stableId) throw new Error(`Card without a stable GUID in ${s.name} › ${l.title}`);
+      // Keep the new-card order while dropping the export's scheduling and review state.
+      return card;
     }),
   })),
 }));
