@@ -7,7 +7,7 @@ export function GameSoundSetting() {
     <Group ariaLabel="Game preferences">
       <Row
         title="Puppy sounds"
-        subtitle="Play sounds when you pet or care for your puppy."
+        subtitle="Play sounds for your puppy and study combos."
         trailing={<Switch ariaLabel="Puppy sounds" checked={on} onChange={setOn} />}
       />
     </Group>

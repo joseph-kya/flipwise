@@ -9,6 +9,9 @@ import type { EffectiveMotion } from './settings';
 import { Button, Group, PageHeader, RatingButton, Row, SectionFooter, Select, SubjectTile, Switch, type SelectOption } from './ui';
 import { AccuracyRing, AnimatedNumber, springSamples } from './motion';
 import { useAnswerTimer } from './study/answerTimer';
+import { COMBO_VISIBLE_MIN, comboInputForCatchup, INITIAL_COMBO, replayCombo } from './game/combo';
+import { playComboSound } from './game/sound';
+import { ComboPill } from './game/ui/ComboPill';
 import { SessionPaws, type GameReward } from './game/ui/SessionPaws';
 
 export type CatchupCard = QueueCard & DemoCard;
@@ -50,6 +53,13 @@ export function CatchupPage({
   const everythingId = useId();
   const [exits, setExits] = useState<Exit[]>([]);
   const exitKey = useRef(0);
+  const gameOn = Boolean(gameReward);
+  const gameOnRef = useRef(gameOn);
+  gameOnRef.current = gameOn;
+  const combo = useMemo(
+    () => (gameOn ? replayCombo(answers.map((a) => comboInputForCatchup(a.knew))) : INITIAL_COMBO),
+    [gameOn, answers],
+  );
 
   const scoped = useMemo(
     () => catalog.filter((c) => global || (c.subjectId === scope.subjectId && (scope.lessonId === 'all' || c.lessonId === scope.lessonId))),
@@ -96,6 +106,12 @@ export function CatchupPage({
     const next = [...done, { cardId: item.card.cardId, knew, eventId: event?.id ?? null }];
     answersRef.current = next;
     setAnswers(next);
+    if (gameOnRef.current) {
+      const nextCombo = replayCombo(next.map((a) => comboInputForCatchup(a.knew)));
+      if (nextCombo.lastAction === 'pass' && nextCombo.current >= COMBO_VISIBLE_MIN) {
+        playComboSound(nextCombo.current, nextCombo.milestone);
+      }
+    }
     setRevealed(false);
     if (next.length >= list.length) setPhase('summary');
   });
@@ -180,7 +196,7 @@ export function CatchupPage({
       backHref={backHref}
       onUndo={() => void undo()}
       reward={gameReward && startingPaws.current !== undefined && (
-        <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={motion} />
+        <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={motion} bestCombo={combo.best} />
       )}
     />
   );
@@ -200,7 +216,10 @@ export function CatchupPage({
         <div className="progress-track catchup-track" role="progressbar" aria-label="Catch-up progress" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={index}>
           <div className="progress-fill" style={{ transform: `scaleX(${items.length ? index / items.length : 0})` }} />
         </div>
-        <span className="catchup-count tabular">{Math.min(index + 1, items.length)} / {items.length}</span>
+        <span className="catchup-bar-end">
+          {gameOn && <ComboPill combo={combo} motion={motion} />}
+          <span className="catchup-count tabular">{Math.min(index + 1, items.length)} / {items.length}</span>
+        </span>
       </div>
       {error && <p className="inline-notice inline-notice-error" role="alert">{error}</p>}
       <div className="catchup-stage">

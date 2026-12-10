@@ -40,6 +40,9 @@ import type { CardContentEdit } from '../anki/types';
 import { Button, FlameIcon, Group, PageHeader, Row, Sheet } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
+import { COMBO_VISIBLE_MIN, comboInputForRating, INITIAL_COMBO, replayCombo, stepCombo, type ComboState } from '../game/combo';
+import { playComboSound } from '../game/sound';
+import { ComboPill } from '../game/ui/ComboPill';
 import { SessionPaws, type GameReward } from '../game/ui/SessionPaws';
 
 export type StudyCard = DemoCard & QueueCard;
@@ -99,12 +102,14 @@ function SessionStatsGroup({
   counts,
   started,
   motion,
+  combo,
   showHeader = false,
 }: {
   stats: ReturnType<typeof sessionStats>;
   counts: SessionCounts;
   started: number;
   motion: EffectiveMotion;
+  combo?: ComboState;
   showHeader?: boolean;
 }) {
   return (
@@ -124,6 +129,7 @@ function SessionStatsGroup({
           />
         </div>
       )}
+      {combo && <Row title="Combo" value={<ComboPill combo={combo} motion={motion} showIdle />} />}
       <Row title="Answered" value={<span className="tabular">{stats.done}</span>} valueStrong />
       <Row title="Correct" value={<span className="tabular">{stats.right}</span>} valueStrong />
       <Row title="Hard" value={<span className="tabular">{stats.hard}</span>} valueStrong />
@@ -211,6 +217,11 @@ export function StudySession({
   const [presentation, setPresentation] = useState(0);
   const [saving, setSaving] = useState(false);
   const [swipeHint, setSwipeHint] = useState<SwipeHint>(null);
+  const gameOn = Boolean(gameReward);
+  const combo = useMemo(
+    () => (gameOn ? replayCombo(session.map((e) => comboInputForRating(e.rating))) : INITIAL_COMBO),
+    [gameOn, session],
+  );
 
   const pendingWrite = useRef(false);
 
@@ -430,6 +441,12 @@ export function StudySession({
     pendingWrite.current = false;
     startingPaws.current ??= earnedBeforeRating;
     setSaving(false);
+    if (gameOn) {
+      const nextCombo = stepCombo(combo, comboInputForRating(rating));
+      if (nextCombo.lastAction === 'pass' && nextCombo.current >= COMBO_VISIBLE_MIN) {
+        playComboSound(nextCombo.current, nextCombo.milestone);
+      }
+    }
     setSession((events) => [...events, event]);
     setRevealedCardId(null);
     setSwipeHint(null);
@@ -766,9 +783,12 @@ export function StudySession({
                   )}
                   <RemainingCounts counts={counts} />
                 </span>
-                <span className="tabular">
-                  {stats.done > 0 && <>{stats.accuracy}% · </>}
-                  <SessionElapsed started={started} />
+                <span className="progress-meta-right">
+                  {gameOn && <ComboPill combo={combo} motion={effectiveMotion} />}
+                  <span className="tabular">
+                    {stats.done > 0 && <>{stats.accuracy}% · </>}
+                    <SessionElapsed started={started} />
+                  </span>
                 </span>
               </div>
               <div className="progress-track" aria-hidden="true">
@@ -899,6 +919,7 @@ export function StudySession({
               counts={counts}
               started={started}
               motion={effectiveMotion}
+              combo={gameOn ? combo : undefined}
               showHeader
             />
             {canUndo && (
@@ -1016,7 +1037,7 @@ export function StudySession({
           </Group>
 
           {gameReward && startingPaws.current !== undefined && (
-            <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={effectiveMotion} />
+            <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={effectiveMotion} bestCombo={combo.best} />
           )}
 
           <div className="complete-actions">
