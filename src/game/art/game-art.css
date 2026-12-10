@@ -6,6 +6,75 @@
   flex: none;
 }
 
+/* Layered 3D clay rig for golden ("Honey") */
+.pup-clay {
+  position: relative;
+  width: var(--pup-size, 320px);
+  aspect-ratio: 320 / 218;
+  overflow: visible;
+  user-select: none;
+}
+
+.pup-clay-layer,
+.pup-clay-overlay,
+.pup-clay .pup-figure,
+.pup-clay .pup-profile,
+.pup-clay .pup-clay-head-pose {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pup-clay-overlay {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pup-clay-img {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.pup-clay-eye-box {
+  position: absolute;
+  transform-origin: center center;
+  pointer-events: none;
+}
+
+.pup-clay-eye-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.pup-clay .pup-figure { transform-origin: 43.84% 89.05%; }
+.pup-clay[data-action="belly"] .pup-figure { transform-origin: 44.63% 65.13%; }
+.pup-clay .pup-ground { transform-origin: 45.3% 91.7%; }
+.pup-clay .pup-profile,
+.pup-clay .pup-front { transform-origin: 49% 89%; }
+.pup-clay .pup-body { transform-origin: 50.59% 86.72%; }
+.pup-clay .pup-tail { transform-origin: 68.08% 54.05%; }
+.pup-clay .pup-head { transform-origin: 34.3% 52.88%; }
+.pup-clay .pup-clay-head-pose { transform-origin: 34.3% 52.88%; }
+.pup-clay .pup-clay-head-pose.is-sad { transform: translateY(2.3%) rotate(-4deg); }
+.pup-clay .pup-clay-head-pose.is-starving { transform: translateY(4.1%) rotate(-4deg); }
+.pup-clay .pup-clay-head-pose.is-sleeping { transform: translate(-1.2%, 5.5%) rotate(-7deg); }
+.pup-clay .pup-clay-ear-near-pose,
+.pup-clay .pup-ear-near { transform-origin: 47.81% 24.07%; }
+.pup-clay .pup-clay-ear-near-pose.is-sad { transform: rotate(11deg); }
+.pup-clay .pup-clay-ear-far-pose,
+.pup-clay .pup-ear-far { transform-origin: 21.74% 24.07%; }
+.pup-clay .pup-clay-ear-far-pose.is-sad { transform: rotate(-10deg); }
+.pup-clay .pup-mouth { transform-origin: 31.76% 48.1%; }
+.pup-clay .pup-tongue { transform-origin: 31.12% 50.2%; }
+
 .pup-body {
   transform-origin: 194px 189px;
   animation: pup-breathe 3.6s ease-in-out infinite;
@@ -90,89 +159,31 @@
   min-height: 260px;
   overflow: hidden;
   container-type: size;
-  background: #d78c66;
+  background: #c8805d;
 }
 
 .room-scene,
-.room-wall {
+.room-backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-.room-wall {
-  background:
-    radial-gradient(ellipse at 73% 37%, #ffdea5 0, transparent 53%),
-    linear-gradient(118deg, #bc6e58, #eea777 49%, #dc9067 86%);
-}
-
-.room-window {
-  position: absolute;
-  right: 12%;
-  bottom: 40%;
-  width: min(32%, 38cqh, 300px);
-  height: auto;
-}
-
-.room-print {
-  position: absolute;
-  left: 23%;
-  bottom: 49%;
-  width: min(12%, 17cqh, 125px);
-  transform: rotate(-4deg);
-}
-
-.room-floor {
-  position: absolute;
-  inset: 71% 0 0;
-  background:
-    linear-gradient(180deg, #78463b85, transparent 37%, #f6a67836),
-    repeating-conic-gradient(from 64deg at 54% -76%, #a9654824 0deg 9deg, #6d3d343a 9.2deg 9.5deg, #f8b17c42 9.7deg 17deg, #91584048 17deg 17.4deg),
-    linear-gradient(110deg, #98563f, #d5976a 68%, #a45e45);
-}
-
-.room-baseboard {
-  position: absolute;
-  inset: auto 0 29%;
-  height: 2.3%;
-  background: linear-gradient(#ffd0a0 0 15%, #bd7658 16% 76%, #9d5a48 77% 100%);
-  box-shadow: 0 4px 10px #69433533;
-}
-
-.room-light {
-  position: absolute;
-  inset: 67% -5% -5% 29%;
-  clip-path: polygon(53% 0, 68% 0, 93% 100%, 0 100%);
-  background: linear-gradient(168deg, #ffd59724, #ffe8ac75);
-}
-
-.room-rug {
-  position: absolute;
-  width: min(61%, 720px);
-  height: min(18%, 146px);
-  left: 9%;
-  bottom: 6%;
-  border-radius: 50%;
-  background:
-    repeating-linear-gradient(5deg, #d7d1a115 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse at 55% 40%, #88a18d 0 60%, #c1bd96 61% 64%, #668376 66% 69%, #3f635e 73%);
-  border: 1px solid #6b796a;
-  box-shadow: 0 7px 10px #58393466, inset 0 -3px 1px #3e5a56;
-}
-
-.room-plant {
-  position: absolute;
-  width: min(14%, 20cqh, 164px);
-  height: auto;
-  right: 10%;
-  bottom: 17%;
+.room-backdrop-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .room-puppy {
   position: absolute;
-  left: 13%;
-  bottom: 10%;
-  width: min(48%, 48cqh, 420px);
+  left: 11%;
+  bottom: 8%;
+  width: min(56%, 56cqh, 430px);
   display: grid;
   place-items: end start;
 }
@@ -195,12 +206,7 @@
 @keyframes room-drift { to { transform: translate(-12px, -11px); opacity: .2; } }
 
 @container (max-width: 560px) {
-  /* Hang the decor low so the upper wall stays empty for the home screen's text. */
-  .room-window { right: 9%; bottom: 31%; width: min(34%, 24cqh); }
-  .room-print { left: 12%; bottom: 33%; width: 13%; }
-  .room-rug { left: 4%; width: 77%; height: 12%; bottom: 9%; }
-  .room-puppy { left: 7%; width: 69%; bottom: 11%; }
-  .room-plant { width: 23%; right: 5%; bottom: 19%; }
+  .room-puppy { left: 4%; width: 72%; bottom: 8%; }
 }
 
 /* The stage stays in place. The dog's contact shadow, body and accents can move independently. */
@@ -562,6 +568,10 @@
 
 @keyframes pup-bubble-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pup-bubble-out { from { opacity: 1; } to { opacity: 0; } }
+
+:is(.pup-art, .room-art)[data-paused="true"] :is(*, *::before, *::after) {
+  animation-play-state: paused !important;
+}
 
 :root:is([data-motion="reduced"], [data-motion="off"]) :is(.pup-art *, .room-mote) {
   animation: none !important;

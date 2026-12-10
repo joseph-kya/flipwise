@@ -118,11 +118,11 @@ describe('PuppyStage', () => {
     render({ cosmetics: { head: 'party-hat' } });
     render({ cosmetics: { head: 'grad-cap' }, gift: { itemId: 'grad-cap', key: 1 } });
     expect(incoming()?.textContent).toBe('Graduation cap');
-    expect(host.querySelector('.pup-head [transform^="translate(60 12)"]')).not.toBeNull();
+    expect(host.querySelector('.pup-head [data-cosmetic="party-hat"]')).not.toBeNull();
     advance(400);
     expect(incoming()).toBeNull();
     expect(action()).toBe('proud');
-    expect(host.querySelector('.pup-head [transform^="translate(45 27)"]')).not.toBeNull();
+    expect(host.querySelector('.pup-head [data-cosmetic="grad-cap"]')).not.toBeNull();
     render({ cosmetics: { head: 'grad-cap' }, gift: { itemId: 'grad-cap', key: 1 } });
     expect(incoming()).toBeNull();
     expect(playPuppySound).toHaveBeenCalledExactlyOnceWith('sparkle');

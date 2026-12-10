@@ -169,11 +169,8 @@
 
 @media (max-width: 767px) {
   .gm-layout { padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 16px)); }
-  .gm-home .room-rug { bottom: calc(101px + env(safe-area-inset-bottom)); left: 7%; width: 79%; }
-  .gm-home .room-puppy { bottom: calc(117px + env(safe-area-inset-bottom)); left: 11%; width: min(68%, 34cqh, 310px); }
-  .gm-home .room-plant { bottom: calc(118px + env(safe-area-inset-bottom)); }
-  .gm-home .room-window { bottom: 33%; }
-  .gm-home .room-print { bottom: 39%; }
+  .gm-home .room-backdrop-img { object-position: center bottom; }
+  .gm-home .room-puppy { bottom: calc(74px + env(safe-area-inset-bottom)); left: 1%; width: min(76%, 36cqh, 315px); }
 }
 
 @media (min-width: 768px) {
@@ -206,11 +203,8 @@
     border-radius: var(--radius-lg);
     overflow: hidden;
   }
-  .gm-home .room-window { right: 12%; bottom: 44%; width: min(39%, 39cqh, 300px); }
-  .gm-home .room-print { left: 13%; bottom: 53%; width: min(16%, 16cqh, 122px); }
-  .gm-home .room-rug { left: 8%; width: 74%; height: 16%; bottom: 9%; }
-  .gm-home .room-puppy { left: 12%; width: min(62%, 58cqh, 450px); bottom: 12%; }
-  .gm-home .room-plant { width: min(20%, 21cqh, 164px); right: 8%; bottom: 17%; }
+  .gm-home .room-backdrop-img { object-position: 62% bottom; }
+  .gm-home .room-puppy { left: 7%; width: min(62%, 58cqh, 460px); bottom: 6%; }
 
   .gm-study, .gm-panel {
     --gm-panel-ink: light-dark(var(--gm-ink), #ffe8d6);
@@ -253,8 +247,6 @@
 
 @media (min-width: 768px) and (orientation: portrait) {
   .gm-layout { min-height: min(940px, calc(100dvh - 112px)); }
-  .gm-home .room-window { bottom: 50%; width: min(43%, 300px); }
-  .gm-home .room-print { bottom: 59%; }
   .gm-home .room-puppy { width: 68%; }
   .gm-study .home-count { font-size: clamp(5rem, 11vw, 8.5rem); }
 }

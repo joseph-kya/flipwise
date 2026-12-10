@@ -18,5 +18,9 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [tailwindcss(), deckMakerAssets(), serviceWorker()],
   // mcp-auth.html: standalone sign-in hand-off page for the remote MCP Worker (mcp/worker).
-  build: { rollupOptions: { input: { main: 'index.html', mcpAuth: 'mcp-auth.html' } } },
+  build: {
+    // Keep WebP game art as external hashed files so it stays out of the precached JS bundle and lazy-loads.
+    assetsInlineLimit: (filePath) => (filePath.endsWith('.webp') ? false : undefined),
+    rollupOptions: { input: { main: 'index.html', mcpAuth: 'mcp-auth.html' } },
+  },
 });
