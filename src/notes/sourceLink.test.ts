@@ -85,11 +85,11 @@ describe('card source deep-link mapping', () => {
       }
     }
 
-    expect(total).toBe(2568);
+    expect(total).toBe(3262);
     expect(fallthrough).toBe(0);
     // 147 exercise cards + 9 excluded Task Sheet 3 cards = 156 plain text
     expect(plainText).toBe(156);
-    expect(mappedToNote).toBe(2412);
+    expect(mappedToNote).toBe(3106);
     // Heading match rate across all mapped slide cards should be >= 90%
     expect(matchedHeading / mappedToNote).toBeGreaterThanOrEqual(0.9);
   });
