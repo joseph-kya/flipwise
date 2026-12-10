@@ -17,6 +17,17 @@ You earn paws from recorded reviews of your study cards, including eligible revi
 - The first **75 base and first-review paws** in a day count in full. Additional paws earn progressively less, approaching **45 extra**. The goal bonus and streak multiplier apply afterward. The final result rounds down to a whole paw.
 - A day with 40–120 distinct Good reviews on previously studied cards earns roughly **106–124 paws** on day one or **159–186 paws** with a full streak. A bowl of kibble costs 20 paws. The current wardrobe prices range from 80 to 250 paws.
 - Practice-only answers, the sample decks, synthetic demo history, and historical reviews brought in by an Anki import earn zero paws. Anki history still counts when deciding whether you have previously reviewed a card. Undo recalculates earnings from the remaining reviews.
+- In-session combos do not award any extra paws.
+
+## In-session combos
+
+In Game mode, Study sessions and Quick Catch-up track an ephemeral in-session combo counter. Nothing is persisted or synced, FSRS scheduling is unaffected, and combos earn zero extra paws.
+
+- **Good**, **Easy**, and **Knew it** increment the combo by 1.
+- **Hard** holds the current combo steady without resetting it.
+- **Again** and **Didn’t know** calmly reset the combo to 0.
+- The compact combo pill appears once you reach **2×**, updates silently on regular steps, and celebrates milestone beats at **3×**, **5×**, **10×**, and **20×** with a subtle pop (under full motion) and ascending Web Audio cues (respecting the **Puppy sounds** toggle).
+- Undo recalculates the combo from the remaining answers in the session, and the session summary shows your best combo when you reached at least **3×**.
 
 ## Caring for your puppy
 

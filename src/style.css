@@ -851,6 +851,7 @@ textarea:focus-visible,
 .study-progress-mobile { display: flex; flex-direction: column; gap: var(--spacing-2); }
 .progress-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-2); min-height: 32px; font-size: var(--text-xs); color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 .progress-meta-left { display: inline-flex; align-items: center; gap: var(--spacing-2); }
+.progress-meta-right { display: inline-flex; align-items: center; gap: var(--spacing-2); }
 .progress-undo-btn { min-height: 44px; padding: 0 var(--spacing-2); margin-block: -6px; margin-left: calc(-1 * var(--spacing-2)); font-size: var(--text-xs); }
 /* Anki-style live counts (new + learning + review). Not animated: they change on every keypress. */
 .remaining-counts {
@@ -2571,8 +2572,9 @@ a.insight-card:active { transform: scale(var(--press-scale)); transition-duratio
 .due-row-actions { display: flex; gap: var(--spacing-2); flex-wrap: wrap; justify-content: flex-end; }
 .catchup { display: flex; flex-direction: column; gap: var(--spacing-4); max-width: 680px; margin: 0 auto; min-height: calc(100dvh - 140px); }
 .catchup-bar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--spacing-3); }
+.catchup-bar-end { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--spacing-2); }
 .catchup-track { height: 6px; }
-.catchup-count { min-width: 64px; text-align: right; font-size: var(--text-sm); font-weight: 600; color: var(--label-secondary); font-variant-numeric: tabular-nums; }
+.catchup-count { min-width: 52px; text-align: right; font-size: var(--text-sm); font-weight: 600; color: var(--label-secondary); font-variant-numeric: tabular-nums; }
 .catchup-swipe { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; }
 .catchup-card { min-height: 280px; }
 .catchup-card .card-meta { min-height: 28px; margin-bottom: var(--spacing-3); }

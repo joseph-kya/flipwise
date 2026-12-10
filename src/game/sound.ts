@@ -188,20 +188,70 @@ function synthesize(audio: AudioContext, sound: PuppySound) {
   }
 }
 
-export function playPuppySound(sound: PuppySound): void {
+// C5 pentatonic ladder up to E6 — stays warm and musical, never piercing.
+const COMBO_SCALE_HZ = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51] as const;
+
+/** Base frequency (Hz) for an in-session combo step (count >= 2), ascending up to E6. */
+export function comboToneHz(count: number): number {
+  const index = Math.min(COMBO_SCALE_HZ.length - 1, Math.max(0, Math.floor(count) - 2));
+  return COMBO_SCALE_HZ[index];
+}
+
+function synthesizeCombo(audio: AudioContext, count: number, milestone: number | null) {
+  const t = audio.currentTime + .008;
+  if (t - lastCue < .065) return;
+  lastCue = t;
+  const base = comboToneHz(count);
+  if (milestone === 20) {
+    tone(audio, t, .15, [784, 784, 784], .085, 0, 'sine');
+    tone(audio, t + .048, .17, [1047, 1047, 1047], .09, 0, 'sine');
+    tone(audio, t + .096, .19, [1319, 1319, 1319], .095, 0, 'sine');
+    tone(audio, t + .144, .26, [1568, 1568, 1568], .08, 0, 'sine');
+    return;
+  }
+  if (milestone === 10) {
+    tone(audio, t, .15, [784, 784, 784], .085, 0, 'sine');
+    tone(audio, t + .05, .17, [1047, 1047, 1047], .09, 0, 'sine');
+    tone(audio, t + .1, .23, [1319, 1319, 1319], .08, 0, 'sine');
+    return;
+  }
+  if (milestone === 5) {
+    tone(audio, t, .14, [784, 784, 784], .085, 0, 'sine');
+    tone(audio, t + .052, .2, [1047, 1047, 1047], .085, 0, 'sine');
+    return;
+  }
+  if (milestone === 3) {
+    tone(audio, t, .14, [587, 587, 587], .08, 0, 'sine');
+    tone(audio, t + .055, .19, [880, 880, 880], .08, 0, 'sine');
+    return;
+  }
+  tone(audio, t, .1, [base, base, base], .06, 0, 'sine');
+}
+
+function playCue(render: (audio: AudioContext) => void): void {
   if (typeof window === 'undefined' || !isSoundOn() || (!hasGesture && !navigator.userActivation?.isActive)) return;
   try {
     const audio = initAudio();
     if (!audio) return;
     if (audio.state === 'running') {
-      synthesize(audio, sound);
+      render(audio);
     } else {
       const cue = ++pendingCue;
       void audio.resume().then(() => {
-        if (cue === pendingCue && isSoundOn() && audio.state === 'running') synthesize(audio, sound);
+        if (cue === pendingCue && isSoundOn() && audio.state === 'running') render(audio);
       }).catch(() => {});
     }
   } catch {
     // An audio failure should never interrupt a reaction.
   }
+}
+
+export function playPuppySound(sound: PuppySound): void {
+  playCue((audio) => synthesize(audio, sound));
+}
+
+/** Play an ascending Web Audio cue for an in-session combo step (count >= 2). Respects sound toggle. */
+export function playComboSound(count: number, milestone: number | null = null): void {
+  if (count < 2) return;
+  playCue((audio) => synthesizeCombo(audio, count, milestone));
 }

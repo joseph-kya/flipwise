@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Subject } from '../demoSubjects';
 import { earnedPaws, FIRST_REVIEW_BONUS, PAWS_PER_RATING } from '../game/points';
+import * as gameSound from '../game/sound';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import { DEFAULT_LIMITS, intervalLabel, queue, replay, schedule, studyDay, type BalanceOptions } from '../scheduler';
 import { DEFAULT_EASY_DAYS } from '../settings';
@@ -1079,5 +1080,202 @@ describe('StudySession shown interval == saved interval', () => {
     expect(derived.reps).toBe(2);
     expect(intervalLabel(derived, new Date(event.at))).toBe(shownGood);
     unmountCurrent();
+  });
+});
+
+describe('StudySession in-session combos (Game mode only)', () => {
+  const T = new Date('2026-11-24T12:00:00Z');
+  const CARDS: StudyCard[] = Array.from({ length: 6 }, (_, i) => ({
+    id: `combo-${i + 1}`,
+    front: `Question ${i + 1}`,
+    back: `Answer ${i + 1}`,
+    cardId: `course-1/lec-1/combo-${i + 1}`,
+    subjectId: 'course-1',
+    lessonId: 'lec-1',
+    queuePosition: i,
+  }));
+  const COMBO_SUBJECTS: Subject[] = [
+    {
+      id: 'course-1',
+      name: 'General Course',
+      total: CARDS.length,
+      lectures: [{ id: 'lec-1', title: 'Unit 1', cards: CARDS }],
+    },
+  ];
+
+  function ComboHarness({
+    gameOn = true,
+    motion = 'full',
+  }: {
+    gameOn?: boolean;
+    motion?: 'full' | 'reduced' | 'off';
+  }) {
+    const [log, setLog] = useState<ReviewEvent[]>([]);
+    const nowMs = Date.now();
+    const cards = queue(CARDS, log, new Date(nowMs));
+    return (
+      <StudySession
+        {...baseProps({
+          subjectId: 'course-1',
+          lectureId: 'lec-1',
+          subjects: COMBO_SUBJECTS,
+          catalog: CARDS,
+          cards,
+          log,
+          studyLog: log,
+          states: replay(log),
+          queueAt: new Date(nowMs),
+          now: nowMs,
+          effectiveMotion: motion,
+          gameReward: gameOn
+            ? { name: 'Honey', hungry: false, earnedTotal: earnedPaws(log, nowMs, 'UTC').total }
+            : undefined,
+          onAppendEvent: async (e) => {
+            const next = [...log, e];
+            setLog(next);
+            return next;
+          },
+          onRemoveEvents: async (ids) => {
+            const next = log.filter((e) => !ids.includes(e.id));
+            setLog(next);
+            return next;
+          },
+        })}
+      />
+    );
+  }
+
+  const key = async (init: KeyboardEventInit) => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
+    });
+  };
+  const SPACE = { key: ' ', code: 'Space' };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('hides the combo pill and never plays combo cues in Focus (classic) mode', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const soundSpy = vi.spyOn(gameSound, 'playComboSound');
+    const host = mount(<ComboHarness gameOn={false} />);
+
+    expect(host.querySelector('.gm-combo')).toBeNull();
+    for (let i = 0; i < 3; i++) {
+      await key(SPACE);
+      await key({ key: '3' }); // Good
+    }
+    expect(host.querySelector('.gm-combo')).toBeNull();
+    expect(soundSpy).not.toHaveBeenCalled();
+  });
+
+  it('tracks Good/Easy +1, Hard holds, Again resets, Undo restores, and awards zero extra paws', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const soundSpy = vi.spyOn(gameSound, 'playComboSound');
+    const host = mount(<ComboHarness gameOn motion="full" />);
+
+    const mobilePill = () => host.querySelector<HTMLElement>('.progress-meta .gm-combo')!;
+    expect(mobilePill().dataset.active).toBe('false');
+
+    // 1st Easy -> 1x (still hidden, no sound)
+    await key(SPACE);
+    await key({ key: '4' });
+    expect(mobilePill().dataset.active).toBe('false');
+    expect(soundSpy).not.toHaveBeenCalled();
+
+    // 2nd Easy -> 2x (visible, soft ascending cue, no milestone)
+    await key(SPACE);
+    await key({ key: '4' });
+    expect(mobilePill().dataset.active).toBe('true');
+    expect(mobilePill().querySelector('.gm-combo-value')?.textContent).toBe('2×');
+    expect(mobilePill().dataset.milestone).toBeUndefined();
+    expect(soundSpy).toHaveBeenLastCalledWith(2, null);
+
+    // 3rd Easy -> 3x milestone beat
+    await key(SPACE);
+    await key({ key: '4' });
+    expect(mobilePill().querySelector('.gm-combo-value')?.textContent).toBe('3×');
+    expect(mobilePill().dataset.milestone).toBe('3');
+    expect(mobilePill().dataset.tier).toBe('1');
+    expect(soundSpy).toHaveBeenLastCalledWith(3, 3);
+
+    // 4th Hard -> holds 3x without resetting or re-triggering milestone sound
+    soundSpy.mockClear();
+    await key(SPACE);
+    await key({ key: '2' });
+    expect(mobilePill().dataset.active).toBe('true');
+    expect(mobilePill().querySelector('.gm-combo-value')?.textContent).toBe('3×');
+    expect(mobilePill().dataset.milestone).toBeUndefined();
+    expect(soundSpy).not.toHaveBeenCalled();
+
+    // 5th Again -> calmly resets to hidden, no sound
+    await key(SPACE);
+    await key({ key: '1' });
+    expect(mobilePill().dataset.active).toBe('false');
+    expect(soundSpy).not.toHaveBeenCalled();
+
+    // Undo the Again -> restores 3x cleanly without playing a sound
+    await key({ key: 'z', ctrlKey: true });
+    expect(mobilePill().dataset.active).toBe('true');
+    expect(mobilePill().querySelector('.gm-combo-value')?.textContent).toBe('3×');
+    expect(soundSpy).not.toHaveBeenCalled();
+
+    // Finish remaining cards (card 5, card 6, and card 4 returning from Hard learning step) with Easy
+    await key(SPACE);
+    await key({ key: '4' }); // 4x
+    await key(SPACE);
+    await key({ key: '4' }); // 5x milestone
+    expect(soundSpy).toHaveBeenLastCalledWith(5, 5);
+    await key(SPACE);
+    await key({ key: '4' }); // 6x -> session complete
+
+    expect(host.querySelector('.complete-title')?.textContent).toBe('Session complete');
+    // 6 distinct new cards, max rating Easy each = 6 * (3 + 1) = 24 paws — ZERO extra combo paws!
+    const expectedPaws = 6 * (PAWS_PER_RATING.easy + FIRST_REVIEW_BONUS);
+    expect(host.querySelector('.gm-reward-title .sr-only')?.textContent).toBe(`+${expectedPaws} paws for Honey`);
+    expect(host.querySelector('.gm-reward-combo')?.textContent).toBe('Best combo: 6×');
+  });
+
+  it('animates only on milestones in full motion and never under reduced or off motion', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T);
+    const animateCalls: Element[] = [];
+
+    for (const mode of ['full', 'reduced', 'off'] as const) {
+      animateCalls.length = 0;
+      const host = mount(<ComboHarness gameOn motion={mode} />);
+      const pill = host.querySelector<HTMLElement>('.progress-meta .gm-combo')!;
+      pill.getClientRects = () => [new DOMRect(0, 0, 48, 24)] as unknown as DOMRectList;
+      pill.animate = vi.fn(() => {
+        animateCalls.push(pill);
+        return { cancel: vi.fn(), finished: Promise.resolve() } as unknown as Animation;
+      });
+
+      // 1x, 2x -> never animates even in full motion
+      await key(SPACE);
+      await key({ key: '3' });
+      await key(SPACE);
+      await key({ key: '3' });
+      expect(animateCalls).toHaveLength(0);
+
+      // 3x milestone -> animates ONLY in full motion
+      await key(SPACE);
+      await key({ key: '3' });
+      expect(animateCalls).toHaveLength(mode === 'full' ? 1 : 0);
+
+      // 4x regular -> never animates
+      await key(SPACE);
+      await key({ key: '3' });
+      expect(animateCalls).toHaveLength(mode === 'full' ? 1 : 0);
+
+      act(() => root!.unmount());
+      root = null;
+      container?.remove();
+      container = null;
+    }
   });
 });
