@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { itemById } from '../catalog';
+import { bossRewardById, itemById } from '../catalog';
 import { Cosmetic, CosmeticPaint } from './Cosmetic';
 import './game-art.css';
 
@@ -20,8 +20,9 @@ const kernels = [
 export function ItemArt({ id, size = 72, className }: ItemArtProps) {
   const uid = `item${useId()}`;
   const paint = (name: string) => `url(#${uid}-${name})`;
-  const item = itemById(id);
+  const item = itemById(id) ?? bossRewardById(id);
   if (!item) return null;
+  const isTrophy = 'rewardKind' in item && item.rewardKind === 'trophy';
 
   return <svg className={['item-art', className].filter(Boolean).join(' ')} role="img"
     aria-labelledby={`${uid}-title`} width={size} height={size} viewBox="0 0 100 100">
@@ -49,8 +50,21 @@ export function ItemArt({ id, size = 72, className }: ItemArtProps) {
     </defs>
 
     <ellipse cx="50" cy={item.kind === 'cosmetic' ? 87 : 82} rx="37" ry="7" fill={paint('shadow')}/>
-    {item.kind === 'cosmetic' && <g transform={id === 'glasses' ? 'translate(-4 -5) scale(1.08)' : undefined}>
+    {item.kind === 'cosmetic' && !isTrophy && <g transform={id === 'glasses' ? 'translate(-4 -5) scale(1.08)' : undefined}>
       <Cosmetic id={id} paint={uid}/>
+    </g>}
+    {id === 'boss-trophy-spark' && <g>
+      <path d="M50 13 78 26v23c0 17-12 29-28 36-16-7-28-19-28-36V26Z" fill={paint('gold')} stroke="#9d6431" strokeWidth="2.2" strokeLinejoin="round"/>
+      <path d="M50 20 71 30v19c0 13-9 22-21 28-12-6-21-15-21-28V30Z" fill={paint('red')} stroke="#8f3644" strokeWidth="1.6" strokeLinejoin="round"/>
+      <path d="m50 31 4.2 9.4 10.2 1.2-7.6 6.8 2.1 10-8.9-5-8.9 5 2.1-10-7.6-6.8 10.2-1.2Z" fill="#fff3c4" stroke="#9d6431" strokeWidth="1.5" strokeLinejoin="round"/>
+      <path d="M33 27 50 19l17 8" fill="none" stroke="#fff5ca" strokeWidth="1.8" strokeLinecap="round" opacity=".75"/>
+    </g>}
+    {id === 'boss-trophy-grand' && <g>
+      <path d="M22 46c-7-4-10-12-8-21 7 2 13 7 15 15M78 46c7-4 10-12 8-21-7 2-13 7-15 15" fill={paint('gold')} stroke="#9d6431" strokeWidth="1.8" strokeLinejoin="round"/>
+      <path d="M50 12 76 24l4 24-13 24-17 11-17-11-13-24 4-24Z" fill={paint('gold')} stroke="#9d6431" strokeWidth="2.2" strokeLinejoin="round"/>
+      <path d="M50 20 69 29l3 18-10 18-12 8-12-8-10-18 3-18Z" fill={paint('teal')} stroke="#2a5a60" strokeWidth="1.7" strokeLinejoin="round"/>
+      <path d="m50 28 5 11 12 1.5-9 8 2.4 11.5L50 54l-10.4 6L42 48.5l-9-8L45 39Z" fill="#fff3c4" stroke="#9d6431" strokeWidth="1.5" strokeLinejoin="round"/>
+      <circle cx="50" cy="45" r="3.4" fill={paint('red')}/>
     </g>}
 
     {id === 'treat' && <g transform="translate(12 40) rotate(-17 37 15)">

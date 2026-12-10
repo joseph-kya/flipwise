@@ -1,4 +1,8 @@
-import { itemById, PUPPY_BREEDS, type CosmeticSlot, type GameKind, type ItemKind, type PuppyBreed, type PuppyMood } from './catalog';
+import {
+  BOSS_REWARDS, bossClearItemId, bossRewardById, itemById, parseBossClearScope, PUPPY_BREEDS,
+  wearableCosmeticById, type BossRewardItem, type CosmeticSlot, type GameKind, type ItemKind,
+  type PuppyBreed, type PuppyMood,
+} from './catalog';
 
 export const DAY_MS = 86_400_000;
 export const FULLNESS_LOSS_PER_DAY = 35;
@@ -231,8 +235,8 @@ export function feed(state: GameState, itemId: string, now: number, id: string):
 
 export function equip(state: GameState, itemId: string, now: number, id: string): GameResult {
   if (!state.puppy) return reject(state, 'no-puppy');
-  const item = itemById(itemId);
-  if (item?.kind !== 'cosmetic') return reject(state, 'unknown-item');
+  const item = wearableCosmeticById(itemId);
+  if (!item) return reject(state, 'unknown-item');
   if (!state.owned.includes(itemId)) return reject(state, 'not-owned');
   if (state.puppy.equipped[item.slot] === itemId) return unchanged(state);
   return record(state, { kind: 'equip', slot: item.slot, itemId }, now, id);
@@ -243,4 +247,61 @@ export function unequip(state: GameState, slot: CosmeticSlot, now: number, id: s
   if (!isSlot(slot)) return reject(state, 'invalid-action');
   if (!state.puppy.equipped[slot]) return unchanged(state);
   return record(state, { kind: 'equip', slot, itemId: null }, now, id);
+}
+
+/** All deck/subject scopes whose Boss round has been cleared in this Puppy ledger. */
+export function clearedBossScopes(state: GameState): Set<string> {
+  const scopes = new Set<string>();
+  for (const itemId of state.owned) {
+    const scope = parseBossClearScope(itemId);
+    if (scope) scopes.add(scope);
+  }
+  return scopes;
+}
+
+export function hasClearedBoss(state: GameState, scopeId: string): boolean {
+  const trimmed = scopeId.trim();
+  return trimmed.length > 0 && state.owned.includes(bossClearItemId(trimmed));
+}
+
+export function bossClearCount(state: GameState): number {
+  return clearedBossScopes(state).size;
+}
+
+/** Boss trophies and wearable cosmetics already unlocked in this ledger. */
+export function ownedBossRewards(state: GameState): BossRewardItem[] {
+  return BOSS_REWARDS.filter((reward) => state.owned.includes(reward.id));
+}
+
+/** Boss trophies and wearable cosmetics whose clear milestone is met but not yet recorded. */
+export function eligibleBossRewards(state: GameState): BossRewardItem[] {
+  const clears = bossClearCount(state);
+  return BOSS_REWARDS.filter((reward) => clears >= reward.requiredClears && !state.owned.includes(reward.id));
+}
+
+/**
+ * Record a cleared Boss round as a zero-price cosmetic event on the existing Puppy ledger.
+ * Older clients accept and retain `purchase` events with `itemKind: 'cosmetic'` and `price: 0`
+ * without altering paw balance. Idempotent for an already-cleared scope.
+ */
+export function recordBossClear(state: GameState, scopeId: string, now: number, id: string): GameResult {
+  if (!state.puppy) return reject(state, 'no-puppy');
+  const trimmed = scopeId.trim();
+  if (!trimmed) return reject(state, 'invalid-action');
+  const itemId = bossClearItemId(trimmed);
+  if (state.owned.includes(itemId)) return unchanged(state);
+  return record(state, { kind: 'purchase', itemId, itemKind: 'cosmetic', price: 0 }, now, id);
+}
+
+/**
+ * Unlock a Boss trophy or wearable cosmetic on the existing Puppy ledger at zero paw cost.
+ * Requires the puppy and enough cleared Boss rounds to satisfy the reward's milestone.
+ */
+export function unlockBossReward(state: GameState, rewardId: string, now: number, id: string): GameResult {
+  if (!state.puppy) return reject(state, 'no-puppy');
+  const reward = bossRewardById(rewardId);
+  if (!reward) return reject(state, 'unknown-item');
+  if (state.owned.includes(reward.id)) return unchanged(state);
+  if (bossClearCount(state) < reward.requiredClears) return reject(state, 'invalid-action');
+  return record(state, { kind: 'purchase', itemId: reward.id, itemKind: 'cosmetic', price: 0 }, now, id);
 }

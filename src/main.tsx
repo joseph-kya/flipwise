@@ -4,7 +4,14 @@ import { parseChatRoute } from './ai/chatScope';
 import { openRouterReturnHash } from './ai/connect';
 import { useGame } from './game/store';
 import { applyModeChoice, currentChoice } from './game/ui/applyChoice';
-import { HUNGRY_FULLNESS } from './game/state';
+import { bossScopeId } from './game/catalog';
+import { clearedBossScopes, HUNGRY_FULLNESS } from './game/state';
+import {
+  bossHref,
+  canLaunchLectureBoss,
+  canLaunchSubjectBoss,
+  recommendBossTarget,
+} from './game/ui/bossTarget';
 
 /** The warm, orange-leaning palette game mode switches gradients to. */
 const GAME_PALETTE = 'ember';
@@ -123,6 +130,7 @@ const loadAiImportSheet = () => import('./ai-import/AiImportSheet');
 const loadAiImportFlow = () => import('./ai-import/AiImportFlow');
 const loadHowItWorksPage = () => import('./onboarding/HowItWorksPage');
 const loadGameHome = () => import('./game/ui/GameHome');
+const loadBossRoundPage = () => import('./game/ui/BossRoundPage');
 const loadModePicker = () => import('./game/ui/ModePicker');
 const loadChatPage = () => import('./ai/ChatPage');
 const loadPracticePage = () => import('./quiz/PracticePage');
@@ -171,6 +179,7 @@ const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ d
 const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ default: m.AiImportFlow })));
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 const GameHome = preloadableLazy(() => loadGameHome().then((m) => ({ default: m.GameHome })));
+const BossRoundPage = preloadableLazy(() => loadBossRoundPage().then((m) => ({ default: m.BossRoundPage })));
 const GameSoundSetting = lazy(() => import('./game/ui/GameSound').then((m) => ({ default: m.GameSoundSetting })));
 const ModePicker = preloadableLazy(() => loadModePicker().then((m) => ({ default: m.ModePicker })));
 const ChatPage = preloadableLazy(() => loadChatPage().then((m) => ({ default: m.ChatPage })));
@@ -187,6 +196,9 @@ function formatTodayLabel(): string {
 
 const preloadStudy = () => {
   void StudySession.preload();
+};
+const preloadBoss = () => {
+  void BossRoundPage.preload();
 };
 
 const noSubscribe = () => () => undefined;
@@ -965,6 +977,28 @@ export function App() {
     hungry: (game.condition?.fullness ?? Infinity) < HUNGRY_FULLNESS,
     earnedTotal: game.earnedTotal,
   } : undefined;
+  const clearedBosses = useMemo(
+    () => (gameOn ? clearedBossScopes(game.state) : new Set<string>()),
+    [gameOn, game.state],
+  );
+  const bossTarget = useMemo(
+    () => (gameHome && dataReady ? recommendBossTarget(subjects, states, clearedBosses, queueAt) : null),
+    [gameHome, dataReady, subjects, states, clearedBosses, queueAt],
+  );
+  const isBossRoute = route.screen === 'boss';
+  const bossSubject = useMemo(
+    () => (isBossRoute ? findByRouteParam(subjects, route.params[1]) : undefined),
+    [isBossRoute, subjects, route.params],
+  );
+  const bossLecture = useMemo(
+    () =>
+      isBossRoute && route.params[2] && route.params[2] !== 'all'
+        ? findByRouteParam(bossSubject?.lectures, route.params[2])
+        : undefined,
+    [isBossRoute, bossSubject, route.params],
+  );
+  const bossSubjectId = bossSubject?.id ?? (route.params[1] ? safeDecodeParam(route.params[1]) : '');
+  const bossLectureId = bossLecture?.id ?? (route.params[2] ? safeDecodeParam(route.params[2]) : 'all');
 
   // Game mode wears a warm palette and orange accent everywhere (sheets, heroes, practice) without touching the
   // saved choice: switching back to Focus restores the user's own palette.
@@ -1027,16 +1061,18 @@ export function App() {
   const washColor = washSubject ? subjectColor(washSubject.id, washSubject.name) : notesWashColor;
   // Quiz, Test me and chat are full-screen: no tab bar, no desktop top bar (the back link is the way out).
   const immersive = isImmersivePractice(parts);
-  const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !noteOverlay && !immersive;
+  const showTabBar = !studyActiveOrLoading && !(catchupActive && parts[0] === 'catchup') && !isBossRoute && !noteOverlay && !immersive;
   const isTopTabRoute = route.isTabRoot;
   const routeScreenKey =
     parts[0] === 'notes'
       ? `notes:${notesRoute.courseSlug ?? ''}:${notesRoute.noteSlug ?? ''}`
       : isStudyRoute
         ? `study:${studySessionKey}`
-        : route.screen === 'add'
-          ? 'add'
-          : parts.slice(0, 3).join('/') || 'today';
+        : isBossRoute
+          ? `boss:${bossSubjectId}/${bossLectureId}`
+          : route.screen === 'add'
+            ? 'add'
+            : parts.slice(0, 3).join('/') || 'today';
 
   if (!storageReady && likelyOnboarding) {
     return <div className="onboarding" aria-busy="true" />;
@@ -1329,7 +1365,7 @@ export function App() {
           {parts[0] === '' ? (
           gameHome ? (
             <Suspense fallback={homeStage}>
-              <GameHome game={game}>{homeStage}</GameHome>
+              <GameHome game={game} bossTarget={bossTarget} onPreloadBoss={preloadBoss}>{homeStage}</GameHome>
             </Suspense>
           ) : homeStage
         ) : parts[0] === 'subjects' && !parts[1] ? (
@@ -1356,6 +1392,10 @@ export function App() {
               onOpenAiImport={openAiSheet}
               onOpenLectureOptions={(subjectId, lectureId) => openStudySheet({ subjectId, lectureId })}
               onToggleLectureRead={saveLectureRead}
+              gameOn={gameOn}
+              clearedBosses={clearedBosses}
+              preloadBoss={preloadBoss}
+              today={queueAt}
             />
           </div>
         ) : parts[0] === 'subjects' && !routeSubject && !dataReady ? (
@@ -1414,7 +1454,12 @@ export function App() {
 
             <section aria-label="Practice">
               <SectionHeader title="Practice" />
-              <PracticeEntries subjectId={routeSubject.id} />
+              <PracticeEntries
+                subjectId={routeSubject.id}
+                bossHref={gameOn && canLaunchSubjectBoss(routeSubject, queueAt) ? bossHref(routeSubject.id, 'all') : undefined}
+                bossCleared={clearedBosses.has(bossScopeId(routeSubject.id))}
+                onPreloadBoss={preloadBoss}
+              />
             </section>
 
             <section aria-label="Lessons">
@@ -1588,6 +1633,25 @@ export function App() {
               motion={effectiveMotion}
               onRangeChange={setInsightsRange}
               onSubjectChange={setInsightsSubject}
+            />
+          </Suspense>
+        ) : isBossRoute && !dataReady ? (
+          <div className="section-stack" aria-busy="true">
+            <PageHeader backHref="#/subjects" backLabel="Subjects" title="Loading Boss round…" />
+          </div>
+        ) : isBossRoute ? (
+          <Suspense fallback={<div className="section-stack" aria-busy="true"><PageHeader backHref="#/subjects" backLabel="Subjects" title="Boss round" /></div>}>
+            <BossRoundPage
+              key={`${bossSubjectId}/${bossLectureId}`}
+              subject={bossSubject}
+              lecture={bossLecture}
+              subjectId={bossSubjectId}
+              lessonId={bossLectureId}
+              log={log}
+              states={states}
+              media={media}
+              motion={effectiveMotion}
+              game={game}
             />
           </Suspense>
         ) : parts[0] === 'catchup' && !dataReady ? (
@@ -1842,6 +1906,19 @@ export function App() {
             onSaveLecture={saveLectureStudy}
             onSaveCourseReadGate={saveCourseReadGate}
             onToggleLectureRead={saveLectureRead}
+            bossHref={
+              gameOn
+                ? sheetLecture
+                  ? canLaunchLectureBoss(sheetSubject.id, sheetLecture, queueAt)
+                    ? bossHref(sheetSubject.id, sheetLecture.id)
+                    : undefined
+                  : canLaunchSubjectBoss(sheetSubject, queueAt)
+                    ? bossHref(sheetSubject.id, 'all')
+                    : undefined
+                : undefined
+            }
+            bossCleared={clearedBosses.has(bossScopeId(sheetSubject.id, sheetLecture?.id))}
+            onPreloadBoss={preloadBoss}
           />
         </Suspense>
       </ErrorBoundary>

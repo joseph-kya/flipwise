@@ -46,6 +46,22 @@ export interface CosmeticItem {
 }
 export type ShopItem = FoodItem | CosmeticItem;
 
+export type BossRewardKind = 'trophy' | 'wearable';
+
+export interface BossRewardItem {
+  id: string;
+  kind: 'cosmetic';
+  rewardKind: BossRewardKind;
+  name: string;
+  blurb: string;
+  /** Always 0: Boss rewards are cosmetic-only and never cost or award paws. */
+  price: 0;
+  /** Minimum distinct Boss clears required to unlock this reward. */
+  requiredClears: number;
+  /** Present for wearable Boss cosmetics that equip on an existing Puppy slot. */
+  slot?: CosmeticSlot;
+}
+
 export const SHOP_ITEMS: readonly ShopItem[] = [
   // Food: cheapest first. A full day of studying (~100–150 paws) feeds the puppy for several days.
   { id: 'treat', kind: 'food', name: 'Biscuit treat', blurb: 'A crunchy little snack', price: 8, fullness: 10 },
@@ -62,4 +78,75 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   { id: 'glasses', kind: 'cosmetic', name: 'Round glasses', blurb: 'Looks extra clever', price: 150, slot: 'face' },
 ];
 
+/** Subject-agnostic trophies and wearable cosmetics earned exclusively from Boss rounds (zero paws). */
+export const BOSS_REWARDS: readonly BossRewardItem[] = [
+  {
+    id: 'boss-trophy-spark',
+    kind: 'cosmetic',
+    rewardKind: 'trophy',
+    name: 'Challenger Crest',
+    blurb: 'Cleared your first Boss round',
+    price: 0,
+    requiredClears: 1,
+  },
+  {
+    id: 'boss-ribbon',
+    kind: 'cosmetic',
+    rewardKind: 'wearable',
+    name: 'Champion Ribbon',
+    blurb: 'Earned after clearing 3 Boss rounds',
+    price: 0,
+    requiredClears: 3,
+    slot: 'neck',
+  },
+  {
+    id: 'boss-crown',
+    kind: 'cosmetic',
+    rewardKind: 'wearable',
+    name: 'Mastery Crown',
+    blurb: 'Earned after clearing 5 Boss rounds',
+    price: 0,
+    requiredClears: 5,
+    slot: 'head',
+  },
+  {
+    id: 'boss-trophy-grand',
+    kind: 'cosmetic',
+    rewardKind: 'trophy',
+    name: 'Grand Crest',
+    blurb: 'Cleared 10 different Boss rounds',
+    price: 0,
+    requiredClears: 10,
+  },
+];
+
+export const BOSS_CLEAR_PREFIX = 'boss-clear:';
+
+/** Canonical scope ID for a subject (`subjectId`) or lesson deck (`subjectId/lessonId`). */
+export function bossScopeId(subjectId: string, lessonId?: string): string {
+  return lessonId ? `${subjectId}/${lessonId}` : subjectId;
+}
+
+/** Zero-price ledger itemId recording a cleared Boss round for `scopeId`. */
+export function bossClearItemId(scopeId: string): string {
+  return `${BOSS_CLEAR_PREFIX}${scopeId.trim()}`;
+}
+
+/** Extract `<scopeId>` from a boss-clear ledger itemId, or null for any other itemId. */
+export function parseBossClearScope(itemId: string): string | null {
+  if (!itemId.startsWith(BOSS_CLEAR_PREFIX)) return null;
+  const scope = itemId.slice(BOSS_CLEAR_PREFIX.length).trim();
+  return scope ? scope : null;
+}
+
 export const itemById = (id: string): ShopItem | undefined => SHOP_ITEMS.find((i) => i.id === id);
+
+export const bossRewardById = (id: string): BossRewardItem | undefined => BOSS_REWARDS.find((i) => i.id === id);
+
+/** Look up any wearable cosmetic (either a paid shop item or an earned Boss wearable). */
+export const wearableCosmeticById = (id: string): { id: string; slot: CosmeticSlot; name: string } | undefined => {
+  const shop = itemById(id);
+  if (shop?.kind === 'cosmetic') return shop;
+  const reward = bossRewardById(id);
+  return reward?.slot ? { id: reward.id, slot: reward.slot, name: reward.name } : undefined;
+};

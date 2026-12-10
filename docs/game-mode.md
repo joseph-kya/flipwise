@@ -34,6 +34,23 @@ A full puppy becomes hungry after about **41 hours** and reaches zero after abou
 
 After **72 hours** without a meal or bath, the puppy gets stinky. Meals before that point restart the timer. A bubble bath clears the stink and restarts the timer. Your puppy is always there when you get back, even after a long break.
 
+## Boss rounds (practice only)
+
+Boss rounds (`src/game/boss.ts`) challenge you on any deck or subject with at least **5 eligible cards** (non-suspended, non-buried). They are strictly **practice only** and **subject-agnostic**:
+
+- **Generic card selection (5–10 cards):** Round length scales with deck size (`min(10, max(5, eligibleCount))`). Cards are prioritized solely from generic FSRS and review-history signals: leeches (`lapses >= 8`) and repeat failures (`Again`/lapses), high-difficulty or low-stability studied cards, currently due and most-overdue cards, and remaining studied/new cards.
+- **Hybrid card format:** Clean, short, non-table answers appear as multiple-choice quick hits via `src/quiz/local.ts` using distractors from the deck's eligible siblings. Table-formatted, long, or multi-step answers fall back to tap-to-reveal / swipe recall (`Knew it` / `Didn’t know`).
+- **Boss HP & win rules:** Each selected card contributes `10` Boss HP. Correct answers chip `10` HP and build an in-round visual combo multiplier (`1.25×` at 3, `1.5×` at 5, `2×` at 10). Missed answers deal **zero self-damage** and re-queue that card **once** at the end of the round. Defeating the Boss requires clearing every card to `0` HP with at least **75% accuracy**.
+- **Zero FSRS writes & zero paws:** Answering a card in a Boss round — even a currently due or overdue card — **never** emits a `ReviewEvent`, never alters FSRS memory state, and awards **0 paws**.
+- **Cosmetic-only rewards:** Boss clears and milestone trophies/wearables (`BOSS_REWARDS` in `src/game/catalog.ts`) are persisted on the existing append-only Puppy ledger as zero-price `{ kind: 'purchase', itemId, itemKind: 'cosmetic', price: 0 }` events (`boss-clear:<scopeId>` and reward IDs). Older clients already accept and retain these events in `readGameEvent` without crashing, dropping data, or changing paw balance. No new sync collection or IndexedDB store is used.
+- **UI, entry points & controls (`src/game/ui/BossRoundPage.tsx`):**
+  - Route: `#/game/boss/:subjectId/:lessonId` (`lessonId` defaults to `all` for a whole subject). Lazy-loaded on demand.
+  - One-tap entries appear in Game mode only: a recommended **Boss round** chip on `GameHome` (prioritising uncleared decks with due or struggling cards) and a **Boss round** tile on subject/deck practice strips and lecture options sheets whenever a scope has at least 5 eligible cards.
+  - Every Boss screen is explicitly labelled **“Practice only — doesn’t affect your schedule”** and displays a subject-agnostic Boss Tier crest (`Tier 1`–`Tier 3`) with a `scaleX`-transformed HP bar.
+  - Keyboard shortcuts: `1`–`4` or `A`–`D` for multiple-choice hits, `Space` / `Enter` to reveal recall answers or continue, `1` / `←` (`Didn’t know`) and `2` / `→` (`Knew it`) after reveal, and `R` on summary screens to replay.
+  - Motion respects `full` / `reduced` / `off` + `prefers-reduced-motion`: `full` plays a brief transform-only emblem hit recoil, `scaleX` HP bar transition, and victory entrance + `ConfettiBurst`; `reduced` and `off` disable all of those beats.
+  - Unlocked Boss wearables (`Champion Ribbon`, `Mastery Crown`) can be equipped straight from the victory card or from the puppy’s Wardrobe; earned crests (`Challenger Crest`, `Grand Crest`) appear under Trophies in the puppy’s Bag.
+
 ## Integration and storage
 
 - Call `useGame(log, timeZone?)` with the app’s current live review log, including the new array after an answer, undo, or sync. The hook returns `state`, `balance`, `today`, `condition`, and `actions`. `condition` is `null` before adoption. Hook actions are synchronous and throw `GameActionError` on rejected operations. Use `pawsForReview(logBeforeAnswer, review, now?, timeZone?)` for a toast after the app successfully saves an answer. Skip a zero award.

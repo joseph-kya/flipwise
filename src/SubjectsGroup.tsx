@@ -1,6 +1,8 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { stableCardId } from './anki/types';
 import { PracticeEntries } from './ai/AskEntry';
+import { bossScopeId } from './game/catalog';
+import { bossHref, canLaunchSubjectBoss } from './game/ui/bossTarget';
 import { useSubjects } from './contentCatalog';
 import type { Lecture, Subject } from './demoSubjects';
 import { Ambient } from './gradient/Ambient';
@@ -171,6 +173,10 @@ export function SubjectGroup({
   onOpenAiImport,
   onOpenLectureOptions,
   onToggleLectureRead,
+  gameOn,
+  clearedBosses,
+  preloadBoss,
+  today,
   only,
 }: {
   log: readonly ReviewEvent[];
@@ -188,6 +194,11 @@ export function SubjectGroup({
   onOpenLectureOptions?: (subjectId: string, lectureId: string) => void;
   /** Toggle whether a lecture deck is marked read (used when the subject's reading gate is enabled). */
   onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
+  /** Game mode: show one-tap Boss round entry on subjects with ≥ 5 eligible cards. */
+  gameOn?: boolean;
+  clearedBosses?: ReadonlySet<string>;
+  preloadBoss?: () => void;
+  today?: Date;
   /** Today: show only these subjects, each with its due count (empty map: render nothing). */
   only?: ReadonlyMap<string, number>;
 }) {
@@ -296,7 +307,12 @@ export function SubjectGroup({
                           <ChevronRight size={14} />
                         </a>
                       </div>
-                      <PracticeEntries subjectId={s.id} />
+                      <PracticeEntries
+                        subjectId={s.id}
+                        bossHref={gameOn && canLaunchSubjectBoss(s, today) ? bossHref(s.id, 'all') : undefined}
+                        bossCleared={Boolean(clearedBosses?.has(bossScopeId(s.id)))}
+                        onPreloadBoss={preloadBoss}
+                      />
                     </div>
                   )}
                   <div className="lesson-list">

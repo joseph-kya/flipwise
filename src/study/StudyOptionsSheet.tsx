@@ -50,6 +50,9 @@ export function StudyOptionsSheet({
   onSaveLecture,
   onSaveCourseReadGate,
   onToggleLectureRead,
+  bossHref,
+  bossCleared,
+  onPreloadBoss,
 }: {
   open: boolean;
   onClose: () => void;
@@ -66,6 +69,9 @@ export function StudyOptionsSheet({
   onSaveLecture: (subjectId: string, lectureId: string, next: StudyLimits | undefined) => void;
   onSaveCourseReadGate?: (subjectId: string, enabled: boolean) => void;
   onToggleLectureRead?: (subjectId: string, lectureId: string, read: boolean) => void;
+  bossHref?: string;
+  bossCleared?: boolean;
+  onPreloadBoss?: () => void;
 }) {
   const isLecture = Boolean(lecture);
   const initialStudy = lecture ? lecture.study : subject.study;
@@ -262,7 +268,14 @@ export function StudyOptionsSheet({
     >
       <div className="pace-sheet-grid" style={{ '--subject': color } as CSSProperties}>
         <div className="pace-controls">
-          <PracticeEntries subjectId={subject.id} lectureId={lecture?.id} onNavigate={onClose} />
+          <PracticeEntries
+            subjectId={subject.id}
+            lectureId={lecture?.id}
+            bossHref={bossHref}
+            bossCleared={bossCleared}
+            onPreloadBoss={onPreloadBoss}
+            onNavigate={onClose}
+          />
           {!isLecture && (
             <Group ariaLabel="Pace preset">
               <div className="pace-block">

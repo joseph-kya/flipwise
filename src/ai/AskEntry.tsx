@@ -30,6 +30,13 @@ const QuizIcon = () =>
   svg(<><rect x="4" y="4" width="16" height="16" rx="4" /><path d="m8.5 12.2 2.4 2.4 4.6-5" /></>);
 const PenIcon = () =>
   svg(<><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>);
+const BossIcon = () =>
+  svg(
+    <>
+      <path d="M12 3 19 6.5v5.2c0 4.6-3 8.1-7 9.8-4-1.7-7-5.2-7-9.8V6.5Z" />
+      <path d="m12 8.2 1.3 2.7 3 .4-2.2 2 .5 3-2.6-1.4-2.6 1.4.5-3-2.2-2 3-.4Z" />
+    </>,
+  );
 
 function Entry({
   href,
@@ -37,20 +44,27 @@ function Entry({
   label,
   note,
   locked,
+  boss,
   onNavigate,
+  onPreload,
 }: {
   href: string;
   icon: ReactNode;
   label: string;
   note?: string;
   locked?: boolean;
+  boss?: boolean;
   onNavigate?: () => void;
+  onPreload?: () => void;
 }) {
   return (
     <a
-      className={`practice-entry${locked ? ' is-locked' : ''}`}
+      className={`practice-entry${locked ? ' is-locked' : ''}${boss ? ' is-boss' : ''}`}
       href={href}
       onClick={onNavigate}
+      onPointerEnter={onPreload}
+      onPointerDown={onPreload}
+      onFocus={onPreload}
       aria-label={locked ? `${label}: needs the AI power-up. Set it up` : undefined}
     >
       <span className="practice-entry-icon">{icon}</span>
@@ -67,20 +81,26 @@ function Entry({
   );
 }
 
-/** Quick quiz · Test me · Ask, for a course or one lecture. Ask is softly locked without the power-up. */
+/** Quick quiz · Test me · Ask (+ Boss round in Game mode), for a course or one lecture. */
 export function PracticeEntries({
   subjectId,
   lectureId,
+  bossHref,
+  bossCleared,
+  onPreloadBoss,
   onNavigate,
 }: {
   subjectId: string;
   lectureId?: string;
+  bossHref?: string;
+  bossCleared?: boolean;
+  onPreloadBoss?: () => void;
   onNavigate?: () => void;
 }) {
   const ready = useAiReady();
   const scope = `${encodeURIComponent(subjectId)}/${encodeURIComponent(lectureId ?? 'all')}`;
   return (
-    <nav className="practice-entries" aria-label="Practise">
+    <nav className={`practice-entries${bossHref ? ' has-boss' : ''}`} aria-label="Practise">
       <Entry href={`#/practice/quiz/${scope}`} icon={<QuizIcon />} label="Quick quiz" onNavigate={onNavigate} />
       <Entry href={`#/practice/test/${scope}`} icon={<PenIcon />} label="Test me" onNavigate={onNavigate} />
       <Entry
@@ -91,6 +111,17 @@ export function PracticeEntries({
         locked={!ready}
         onNavigate={onNavigate}
       />
+      {bossHref && (
+        <Entry
+          href={bossHref}
+          icon={<BossIcon />}
+          label="Boss round"
+          note={bossCleared ? 'Cleared · Practice' : 'Practice only'}
+          boss
+          onNavigate={onNavigate}
+          onPreload={onPreloadBoss}
+        />
+      )}
     </nav>
   );
 }

@@ -428,6 +428,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+.practice-entries.has-boss {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .practice-entry {
   display: flex;
   flex-direction: column;
@@ -483,11 +486,24 @@
   color: var(--accent);
   font-weight: 600;
 }
+.practice-entry.is-boss {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--separator));
+}
+.practice-entry.is-boss .practice-entry-icon {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
 .pace-controls > .practice-entries .practice-entry {
   background: var(--surface-subtle);
   border-color: transparent;
 }
 @media (min-width: 640px) {
+  .practice-entries.has-boss {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .pace-controls > .practice-entries.has-boss {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .practice-entry {
     flex-direction: row;
     align-items: center;
