@@ -50,15 +50,21 @@ export interface GoldenRigSelection {
   cheerful: boolean;
 }
 
-type LayerRect = { left: number; top: number; width: number; height: number; src: string };
+export type LayerRect = { left: number; top: number; width: number; height: number; src: string };
+export type PivotPoint = readonly [xPct: number, yPct: number];
 
-const PARTS = {
-  'body-full': { left: 12.204, top: 46.001, width: 61.597, height: 47.367, src: bodyFullUrl },
-  'body-thin': { left: 12.124, top: 46.351, width: 61.676, height: 47.017, src: bodyThinUrl },
-  'body-starving': { left: 12.124, top: 46.001, width: 61.756, height: 47.367, src: bodyStarvingUrl },
-  tail: { left: 63.627, top: 29.201, width: 15.419, height: 33.134, src: tailUrl },
+/**
+ * Percentage bounding rects (in stage coordinates) for every Honey clay layer.
+ * Bodies include upward neck-ruff overlap padding behind the head, head includes
+ * rounded temple backing behind both ears, and tail includes an extended rump root.
+ */
+export const GOLDEN_RIG_PARTS = {
+  'body-full': { left: 12.204, top: 39.542, width: 61.597, height: 53.826, src: bodyFullUrl },
+  'body-thin': { left: 12.124, top: 39.891, width: 61.676, height: 53.477, src: bodyThinUrl },
+  'body-starving': { left: 12.124, top: 39.542, width: 61.756, height: 53.826, src: bodyStarvingUrl },
+  tail: { left: 60.445, top: 29.201, width: 18.601, height: 37.074, src: tailUrl },
   'ear-far': { left: 13.634, top: 18.001, width: 12.717, height: 30.45, src: earFarUrl },
-  head: { left: 18.96, top: 13.101, width: 31.553, height: 49.35, src: headUrl },
+  head: { left: 18.226, top: 13.101, width: 33.999, height: 49.35, src: headUrl },
   'ear-near': { left: 43.439, top: 18.235, width: 13.671, height: 35.7, src: earNearUrl },
   'eye-far-happy': { left: 22.457, top: 26.635, width: 7.948, height: 12.483, src: eyeFarHappyUrl },
   'eye-near-happy': { left: 35.332, top: 28.151, width: 8.743, height: 13.067, src: eyeNearHappyUrl },
@@ -73,8 +79,92 @@ const PARTS = {
   'mouth-happy': { left: 23.251, top: 43.901, width: 18.439, height: 15.867, src: mouthHappyUrl },
   'mouth-sad': { left: 21.105, top: 40.518, width: 24.082, height: 22.634, src: mouthSadUrl },
   'tongue-lick': { left: 25.318, top: 46.585, width: 11.604, height: 15.167, src: tongueLickUrl },
-  front: { left: 27.103, top: 11.468, width: 45.795, height: 83.301, src: frontUrl },
+  // Centered on the exact same horizontal center (44.5%) and ground baseline (93.4%) as the profile pose
+  front: { left: 21.602, top: 11.4, width: 45.795, height: 82.0, src: frontUrl },
 } as const satisfies Record<string, LayerRect>;
+
+export type GoldenPartName = keyof typeof GOLDEN_RIG_PARTS;
+
+/**
+ * Explicit back-to-front paint order for Honey's profile rig layers.
+ * Used as the specification verified by tests so limbs, ears, and cosmetics never interleave wrongly.
+ */
+export const GOLDEN_LAYER_ORDER = [
+  'tail',
+  'body',
+  'ear-far',
+  'head',
+  'cosmetic-neck',
+  'mouth',
+  'tongue',
+  'brows',
+  'eyes',
+  'ear-near',
+  'cosmetic-head',
+  'cosmetic-face',
+] as const;
+
+/**
+ * Percentage transform-origin anchors (single source of truth for Honey's clay rig).
+ * Every pivot stays resolution-independent across phone (390px) and desktop (1440px) viewports.
+ */
+export const GOLDEN_RIG_PIVOTS = {
+  figure: [44.5, 90.0],
+  figureBelly: [44.5, 58.0],
+  ground: [44.5, 91.7],
+  profile: [44.5, 89.0],
+  front: [44.5, 89.0],
+  body: [46.0, 88.5],
+  tail: [65.5, 57.5],
+  head: [34.5, 56.0],
+  earNear: [47.5, 24.8],
+  earFar: [22.0, 24.5],
+  mouth: [31.7, 47.6],
+  tongue: [30.6, 49.8],
+} as const satisfies Record<string, PivotPoint>;
+
+export interface JointOverlapSpec {
+  child: GoldenPartName;
+  parent: GoldenPartName;
+  pivot: keyof typeof GOLDEN_RIG_PIVOTS;
+  minWidthPct: number;
+  minHeightPct: number;
+}
+
+/**
+ * Articulated joint overlap definitions: every rotating limb/feature must overlap
+ * its parent layer by at least the minimum padding and keep its pivot inside the overlap zone.
+ */
+export const GOLDEN_JOINT_OVERLAPS: readonly JointOverlapSpec[] = [
+  { child: 'tail', parent: 'body-full', pivot: 'tail', minWidthPct: 10, minHeightPct: 20 },
+  { child: 'tail', parent: 'body-thin', pivot: 'tail', minWidthPct: 10, minHeightPct: 20 },
+  { child: 'tail', parent: 'body-starving', pivot: 'tail', minWidthPct: 10, minHeightPct: 20 },
+  { child: 'head', parent: 'body-full', pivot: 'head', minWidthPct: 30, minHeightPct: 20 },
+  { child: 'head', parent: 'body-thin', pivot: 'head', minWidthPct: 30, minHeightPct: 20 },
+  { child: 'head', parent: 'body-starving', pivot: 'head', minWidthPct: 30, minHeightPct: 20 },
+  { child: 'ear-far', parent: 'head', pivot: 'earFar', minWidthPct: 7, minHeightPct: 25 },
+  { child: 'ear-near', parent: 'head', pivot: 'earNear', minWidthPct: 8, minHeightPct: 30 },
+  { child: 'mouth-happy', parent: 'head', pivot: 'mouth', minWidthPct: 16, minHeightPct: 14 },
+  { child: 'tongue-lick', parent: 'mouth-happy', pivot: 'tongue', minWidthPct: 10, minHeightPct: 12 },
+];
+
+export function computeRectOverlap(
+  a: Pick<LayerRect, 'left' | 'top' | 'width' | 'height'>,
+  b: Pick<LayerRect, 'left' | 'top' | 'width' | 'height'>,
+): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const right = Math.min(a.left + a.width, b.left + b.width);
+  const bottom = Math.min(a.top + a.height, b.top + b.height);
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  };
+}
 
 /**
  * Cosmetic anchor transforms in the 320x218 stage viewBox for Honey's clay rig,
@@ -88,25 +178,25 @@ export const GOLDEN_COSMETIC_ANCHORS = {
       bowtie: 'translate(74 96) scale(.66 .65)',
     },
     head: {
-      'party-hat': 'translate(71 -22) rotate(-6 50 78) scale(.76 .76)',
-      'grad-cap': 'translate(61 -18) rotate(-5 50 68) scale(.96 .84)',
+      'party-hat': 'translate(71 -21) rotate(-6 50 78) scale(.76 .76)',
+      'grad-cap': 'translate(61 -17) rotate(-5 50 68) scale(.96 .84)',
     },
     face: {
-      glasses: 'translate(57.5 25.4) rotate(4.4 50 50) scale(.97 .97)',
+      glasses: 'translate(60 26.4) rotate(6.2 50 50) scale(.92 .92)',
     },
   },
   front: {
     neck: {
-      'bandana-red': 'translate(112 101) scale(.96 .68)',
-      'collar-gold': 'translate(112 101) scale(.96 .68)',
-      bowtie: 'translate(127 95) scale(.66 .65)',
+      'bandana-red': 'translate(97 96) scale(.92 .66)',
+      'collar-gold': 'translate(97 96) scale(.92 .66)',
+      bowtie: 'translate(111 90) scale(.64 .63)',
     },
     head: {
-      'party-hat': 'translate(122 -21) scale(.76 .76)',
-      'grad-cap': 'translate(112 -17) scale(.96 .84)',
+      'party-hat': 'translate(105 -24) scale(.74 .74)',
+      'grad-cap': 'translate(96 -20) scale(.92 .82)',
     },
     face: {
-      glasses: 'translate(112.5 24.3) scale(.955 .955)',
+      glasses: 'translate(100 34.2) scale(.84 .84)',
     },
   },
 } as const;
@@ -123,9 +213,9 @@ export function resolveGoldenRig(mood: PuppyMood, action: PuppyAction = 'idle'):
     || action === 'spin' || action === 'celebrate' || action === 'proud' || (mood === 'happy' && !sleeping);
 
   const body: GoldenBodyKey = mood === 'starving' ? 'starving' : mood === 'thin' ? 'thin' : 'full';
-  const bodySrc = body === 'starving' ? PARTS['body-starving'].src
-    : body === 'thin' ? PARTS['body-thin'].src
-      : PARTS['body-full'].src;
+  const bodySrc = body === 'starving' ? GOLDEN_RIG_PARTS['body-starving'].src
+    : body === 'thin' ? GOLDEN_RIG_PARTS['body-thin'].src
+      : GOLDEN_RIG_PARTS['body-full'].src;
 
   let eyes: GoldenEyeKey;
   if (sleeping) eyes = 'sleeping';
@@ -144,26 +234,26 @@ export function resolveGoldenRig(mood: PuppyMood, action: PuppyAction = 'idle'):
     body,
     bodySrc,
     eyes,
-    eyeFarSrc: eyes === 'happy' ? PARTS['eye-far-happy'].src
-      : eyes === 'sad' ? PARTS['eye-far-sad'].src
-        : eyes === 'hopeful' ? PARTS['eye-far-hopeful'].src
+    eyeFarSrc: eyes === 'happy' ? GOLDEN_RIG_PARTS['eye-far-happy'].src
+      : eyes === 'sad' ? GOLDEN_RIG_PARTS['eye-far-sad'].src
+        : eyes === 'hopeful' ? GOLDEN_RIG_PARTS['eye-far-hopeful'].src
           : undefined,
-    eyeNearSrc: eyes === 'happy' ? PARTS['eye-near-happy'].src
-      : eyes === 'sad' ? PARTS['eye-near-sad'].src
-        : eyes === 'hopeful' ? PARTS['eye-near-hopeful'].src
+    eyeNearSrc: eyes === 'happy' ? GOLDEN_RIG_PARTS['eye-near-happy'].src
+      : eyes === 'sad' ? GOLDEN_RIG_PARTS['eye-near-sad'].src
+        : eyes === 'hopeful' ? GOLDEN_RIG_PARTS['eye-near-hopeful'].src
           : undefined,
-    browsSrc: eyes === 'sad' ? PARTS['brows-sad'].src
-      : eyes === 'hopeful' ? PARTS['brows-hopeful'].src
+    browsSrc: eyes === 'sad' ? GOLDEN_RIG_PARTS['brows-sad'].src
+      : eyes === 'hopeful' ? GOLDEN_RIG_PARTS['brows-hopeful'].src
         : undefined,
-    closedEyesSrc: eyes === 'closed' ? PARTS['eyes-closed'].src
-      : eyes === 'sleeping' ? PARTS['eyes-sleeping'].src
+    closedEyesSrc: eyes === 'closed' ? GOLDEN_RIG_PARTS['eyes-closed'].src
+      : eyes === 'sleeping' ? GOLDEN_RIG_PARTS['eyes-sleeping'].src
         : undefined,
     mouth,
-    mouthSrc: mouth === 'happy' || mouth === 'lick' ? PARTS['mouth-happy'].src
-      : mouth === 'sad' ? PARTS['mouth-sad'].src
+    mouthSrc: mouth === 'happy' || mouth === 'lick' ? GOLDEN_RIG_PARTS['mouth-happy'].src
+      : mouth === 'sad' ? GOLDEN_RIG_PARTS['mouth-sad'].src
         : undefined,
-    tongueSrc: mouth === 'lick' ? PARTS['tongue-lick'].src : undefined,
-    frontSrc: turning ? PARTS.front.src : undefined,
+    tongueSrc: mouth === 'lick' ? GOLDEN_RIG_PARTS['tongue-lick'].src : undefined,
+    frontSrc: turning ? GOLDEN_RIG_PARTS.front.src : undefined,
     sad,
     turning,
     sleeping,
@@ -182,15 +272,21 @@ function rectStyle(part: LayerRect): CSSProperties {
   };
 }
 
+function pivotStyle(pivot: PivotPoint): CSSProperties {
+  return { transformOrigin: `${pivot[0]}% ${pivot[1]}%` };
+}
+
 function ClayPart({
   part,
   className,
   partName,
+  layerKey,
   eager = false,
 }: {
   part: LayerRect;
   className?: string;
   partName: string;
+  layerKey?: string;
   eager?: boolean;
 }) {
   return (
@@ -202,6 +298,7 @@ function ClayPart({
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       data-clay-part={partName}
+      data-layer={layerKey}
       className={['pup-clay-img', className].filter(Boolean).join(' ')}
       style={rectStyle(part)}
     />
@@ -238,7 +335,12 @@ function CosmeticOverlay({
   if (!entries.length) return null;
 
   return (
-    <svg className="pup-clay-overlay" viewBox="0 0 320 218" aria-hidden="true">
+    <svg
+      className="pup-clay-overlay"
+      viewBox="0 0 320 218"
+      aria-hidden="true"
+      data-layer={slotFilter ? `cosmetic-${slotFilter}` : undefined}
+    >
       <defs>
         <CosmeticPaint id={paintId} />
       </defs>
@@ -276,25 +378,25 @@ export function GoldenClayPuppy({
   const paused = useOffscreenPause(rootRef);
   const rig = resolveGoldenRig(mood, action);
 
-  const bodyPart = rig.body === 'starving' ? PARTS['body-starving']
-    : rig.body === 'thin' ? PARTS['body-thin']
-      : PARTS['body-full'];
-  const eyeFarPart = rig.eyes === 'happy' ? PARTS['eye-far-happy']
-    : rig.eyes === 'sad' ? PARTS['eye-far-sad']
-      : rig.eyes === 'hopeful' ? PARTS['eye-far-hopeful']
+  const bodyPart = rig.body === 'starving' ? GOLDEN_RIG_PARTS['body-starving']
+    : rig.body === 'thin' ? GOLDEN_RIG_PARTS['body-thin']
+      : GOLDEN_RIG_PARTS['body-full'];
+  const eyeFarPart = rig.eyes === 'happy' ? GOLDEN_RIG_PARTS['eye-far-happy']
+    : rig.eyes === 'sad' ? GOLDEN_RIG_PARTS['eye-far-sad']
+      : rig.eyes === 'hopeful' ? GOLDEN_RIG_PARTS['eye-far-hopeful']
         : null;
-  const eyeNearPart = rig.eyes === 'happy' ? PARTS['eye-near-happy']
-    : rig.eyes === 'sad' ? PARTS['eye-near-sad']
-      : rig.eyes === 'hopeful' ? PARTS['eye-near-hopeful']
+  const eyeNearPart = rig.eyes === 'happy' ? GOLDEN_RIG_PARTS['eye-near-happy']
+    : rig.eyes === 'sad' ? GOLDEN_RIG_PARTS['eye-near-sad']
+      : rig.eyes === 'hopeful' ? GOLDEN_RIG_PARTS['eye-near-hopeful']
         : null;
-  const browsPart = rig.eyes === 'sad' ? PARTS['brows-sad']
-    : rig.eyes === 'hopeful' ? PARTS['brows-hopeful']
+  const browsPart = rig.eyes === 'sad' ? GOLDEN_RIG_PARTS['brows-sad']
+    : rig.eyes === 'hopeful' ? GOLDEN_RIG_PARTS['brows-hopeful']
       : null;
-  const closedPart = rig.eyes === 'closed' ? PARTS['eyes-closed']
-    : rig.eyes === 'sleeping' ? PARTS['eyes-sleeping']
+  const closedPart = rig.eyes === 'closed' ? GOLDEN_RIG_PARTS['eyes-closed']
+    : rig.eyes === 'sleeping' ? GOLDEN_RIG_PARTS['eyes-sleeping']
       : null;
-  const mouthPart = rig.mouth === 'happy' || rig.mouth === 'lick' ? PARTS['mouth-happy']
-    : rig.mouth === 'sad' ? PARTS['mouth-sad']
+  const mouthPart = rig.mouth === 'happy' || rig.mouth === 'lick' ? GOLDEN_RIG_PARTS['mouth-happy']
+    : rig.mouth === 'sad' ? GOLDEN_RIG_PARTS['mouth-sad']
       : null;
 
   const headPoseClass = rig.sad
@@ -322,63 +424,62 @@ export function GoldenClayPuppy({
       aria-label={title || undefined}
     >
       {/* Contact shadow scales & fades during jump / leap / celebrate / spin */}
-      <svg className="pup-clay-overlay pup-ground" viewBox="0 0 320 218" aria-hidden="true">
+      <svg
+        className="pup-clay-overlay pup-ground"
+        viewBox="0 0 320 218"
+        aria-hidden="true"
+        style={pivotStyle(GOLDEN_RIG_PIVOTS.ground)}
+      >
         <defs>
           <radialGradient id={`${id}-shadow`}>
             <stop stopColor="#5c3332" stopOpacity=".34" />
             <stop offset="1" stopColor="#5c3332" stopOpacity="0" />
           </radialGradient>
         </defs>
-        <ellipse cx="145" cy="200" rx="112" ry="14" fill={`url(#${id}-shadow)`} />
+        <ellipse cx="143" cy="200" rx="112" ry="14" fill={`url(#${id}-shadow)`} />
         <ellipse cx="141" cy="199" rx="76" ry="6.5" fill={`url(#${id}-shadow)`} />
       </svg>
 
-      <div className="pup-figure">
-        <div className="pup-profile">
-          {/* Tail sits behind rump */}
-          <div className="pup-clay-layer pup-tail">
-            <ClayPart part={PARTS.tail} partName="tail" eager />
+      <div
+        className="pup-figure"
+        style={pivotStyle(action === 'belly' ? GOLDEN_RIG_PIVOTS.figureBelly : GOLDEN_RIG_PIVOTS.figure)}
+      >
+        <div className="pup-profile" style={pivotStyle(GOLDEN_RIG_PIVOTS.profile)}>
+          {/* 1. Tail sits behind rump with extended root overlap */}
+          <div className="pup-clay-layer pup-tail" data-layer="tail" style={pivotStyle(GOLDEN_RIG_PIVOTS.tail)}>
+            <ClayPart part={GOLDEN_RIG_PARTS.tail} partName="tail" eager />
           </div>
 
-          {/* Torso + paws (swaps full / thin / starving cleanly) */}
-          <div className="pup-clay-layer pup-body">
+          {/* 2. Torso + paws (swaps full / thin / starving cleanly, with upward neck-ruff overlap) */}
+          <div className="pup-clay-layer pup-body" data-layer="body" style={pivotStyle(GOLDEN_RIG_PIVOTS.body)}>
             <ClayPart part={bodyPart} partName={`body-${rig.body}`} eager={rig.body === 'full'} />
           </div>
 
-          {/* Belly rub soft paw-pad highlight overlay */}
-          {action === 'belly' && (
-            <svg className="pup-clay-overlay pup-belly-details" viewBox="0 0 320 218" aria-hidden="true">
-              <g fill="#c97d7e" opacity=".76">
-                <path d="M120 185Q126 179 132 185Q136 190 131 192Q123 195 119 191Q117 188 120 185Z" />
-                <ellipse cx="115" cy="186" rx="2.3" ry="2.7" />
-                <ellipse cx="119" cy="181" rx="2.3" ry="2.5" />
-                <ellipse cx="125" cy="179" rx="2.1" ry="2.4" />
-                <path d="M196 183Q202 178 208 183Q213 188 207 191Q200 193 195 190Q192 187 196 183Z" />
-                <ellipse cx="191" cy="184" rx="2.1" ry="2.5" />
-                <ellipse cx="195" cy="178" rx="2" ry="2.4" />
-                <ellipse cx="201" cy="176" rx="2.1" ry="2.5" />
-              </g>
-            </svg>
-          )}
-
-          {/* Head group: pivots on neck center, inherits --pet-lean + head tilts + sad droop */}
-          <div className="pup-clay-layer pup-head">
-            <div className={headPoseClass}>
-              {/* Far ear sits behind cranium */}
-              <div className={`pup-clay-layer pup-clay-ear-far-pose ${earSadClass}`}>
-                <div className="pup-clay-layer pup-ear-far">
-                  <ClayPart part={PARTS['ear-far']} partName="ear-far" eager />
+          {/* 3. Head group: pivots deep in neck ruff, inherits --pet-lean + head tilts + sad droop */}
+          <div className="pup-clay-layer pup-head" style={pivotStyle(GOLDEN_RIG_PIVOTS.head)}>
+            <div className={headPoseClass} style={pivotStyle(GOLDEN_RIG_PIVOTS.head)}>
+              {/* 3a. Far ear sits behind cranium */}
+              <div
+                className={`pup-clay-layer pup-clay-ear-far-pose ${earSadClass}`}
+                style={pivotStyle(GOLDEN_RIG_PIVOTS.earFar)}
+              >
+                <div
+                  className="pup-clay-layer pup-ear-far"
+                  data-layer="ear-far"
+                  style={pivotStyle(GOLDEN_RIG_PIVOTS.earFar)}
+                >
+                  <ClayPart part={GOLDEN_RIG_PARTS['ear-far']} partName="ear-far" eager />
                 </div>
               </div>
 
-              {/* Sculpted clay head + nose + closed content smile + clean fur eyelids */}
-              <ClayPart part={PARTS.head} partName="head" eager />
+              {/* 3b. Sculpted clay head + rounded temple backing behind ears */}
+              <ClayPart part={GOLDEN_RIG_PARTS.head} partName="head" layerKey="head" eager />
 
-              {/* Neck cosmetic sits cleanly on the fluffy neck ruff below the chin */}
+              {/* 3c. Neck cosmetic sits cleanly on the fluffy neck ruff below the chin */}
               <CosmeticOverlay pose="profile" cosmetics={cosmetics} paintId={`${id}-neck`} slotFilter="neck" />
 
-              {/* Mouth & lick tongue */}
-              <div className="pup-clay-layer pup-mouth">
+              {/* 3d. Mouth & lick tongue */}
+              <div className="pup-clay-layer pup-mouth" data-layer="mouth" style={pivotStyle(GOLDEN_RIG_PIVOTS.mouth)}>
                 {mouthPart && (
                   <ClayPart
                     part={mouthPart}
@@ -387,21 +488,25 @@ export function GoldenClayPuppy({
                   />
                 )}
                 {rig.mouth === 'lick' && (
-                  <div className="pup-clay-layer pup-tongue">
-                    <ClayPart part={PARTS['tongue-lick']} partName="tongue-lick" />
+                  <div
+                    className="pup-clay-layer pup-tongue"
+                    data-layer="tongue"
+                    style={pivotStyle(GOLDEN_RIG_PIVOTS.tongue)}
+                  >
+                    <ClayPart part={GOLDEN_RIG_PARTS['tongue-lick']} partName="tongue-lick" />
                   </div>
                 )}
               </div>
 
-              {/* Eyes (open blinkable eyes + optional brows, or closed/sleeping clay eyelids) */}
+              {/* 3e. Brows & eyes (open blinkable eyes + optional brows, or closed/sleeping clay eyelids) */}
               <div className="pup-clay-layer pup-eyes">
                 {browsPart && (
-                  <ClayPart part={browsPart} partName={`brows-${rig.eyes}`} />
+                  <ClayPart part={browsPart} partName={`brows-${rig.eyes}`} layerKey="brows" />
                 )}
                 {closedPart ? (
-                  <ClayPart part={closedPart} partName={`eyes-${rig.eyes}`} />
+                  <ClayPart part={closedPart} partName={`eyes-${rig.eyes}`} layerKey="eyes" />
                 ) : (
-                  <>
+                  <div className="pup-clay-layer" data-layer="eyes">
                     {eyeFarPart && (
                       <div
                         className="pup-clay-eye-box pup-eye pup-eye-far"
@@ -436,36 +541,51 @@ export function GoldenClayPuppy({
                         />
                       </div>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
 
-              {/* Near ear sits above cheek */}
-              <div className={`pup-clay-layer pup-clay-ear-near-pose ${earSadClass}`}>
-                <div className="pup-clay-layer pup-ear-near">
-                  <ClayPart part={PARTS['ear-near']} partName="ear-near" eager />
+              {/* 3f. Near ear sits above cheek */}
+              <div
+                className={`pup-clay-layer pup-clay-ear-near-pose ${earSadClass}`}
+                style={pivotStyle(GOLDEN_RIG_PIVOTS.earNear)}
+              >
+                <div
+                  className="pup-clay-layer pup-ear-near"
+                  data-layer="ear-near"
+                  style={pivotStyle(GOLDEN_RIG_PIVOTS.earNear)}
+                >
+                  <ClayPart part={GOLDEN_RIG_PARTS['ear-near']} partName="ear-near" eager />
                 </div>
               </div>
 
-              {/* Head (party-hat / grad-cap) & face (glasses) cosmetics */}
+              {/* 3g. Head (party-hat / grad-cap) & face (glasses) cosmetics */}
               <CosmeticOverlay pose="profile" cosmetics={cosmetics} paintId={`${id}-head`} slotFilter="head" />
               <CosmeticOverlay pose="profile" cosmetics={cosmetics} paintId={`${id}-face`} slotFilter="face" />
+
+              {/* Head soap lather rides with the head during bathe & shake */}
+              {showSoap && (
+                <svg className="pup-clay-overlay" viewBox="0 0 320 218" aria-hidden="true">
+                  <g className="pup-soap" fill="#edfff8" stroke="#b6dcd0" strokeWidth="1.25">
+                    <path transform="translate(12 -32)" d="M73 80Q67 76 72 71Q76 67 81 70Q81 62 88 61Q94 59 98 65Q104 60 110 64Q116 66 116 71Q125 70 127 77Q118 82 110 78Q103 84 96 79Q88 83 82 79Q76 83 73 80Z" />
+                    <path transform="translate(12 -32)" d="M84 70q2-6 7-5m14 4q4-3 7 0" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
+                  </g>
+                </svg>
+              )}
             </div>
           </div>
 
-          {/* Hungry tummy rumble & bath soap foam overlays */}
+          {/* Hungry tummy rumble & back soap lather overlays */}
           {(showRumble || showSoap) && (
             <svg className="pup-clay-overlay" viewBox="0 0 320 218" aria-hidden="true">
               {showRumble && (
-                <g className="pup-rumble" transform="translate(8 -2)" fill="none" stroke="#8e5745" strokeWidth="2.1" strokeLinecap="round">
+                <g className="pup-rumble" transform="translate(-4 24)" fill="none" stroke="#8e5745" strokeWidth="2.1" strokeLinecap="round">
                   <path d="M185 104q8-8 16-2m-13-6q6-6 12-4m-9 2 2-6" />
                 </g>
               )}
               {showSoap && (
                 <g className="pup-soap" fill="#edfff8" stroke="#b6dcd0" strokeWidth="1.25">
-                  <path transform="translate(12 -32)" d="M73 80Q67 76 72 71Q76 67 81 70Q81 62 88 61Q94 59 98 65Q104 60 110 64Q116 66 116 71Q125 70 127 77Q118 82 110 78Q103 84 96 79Q88 83 82 79Q76 83 73 80Z" />
-                  <path transform="translate(8 -14)" d="M174 120Q168 116 175 112Q180 109 184 112Q185 106 192 106Q198 104 202 111Q213 109 214 115Q214 120 205 119Q199 124 192 119Q184 123 180 119Z" opacity=".92" />
-                  <path transform="translate(12 -32)" d="M84 70q2-6 7-5m14 4q4-3 7 0" stroke="#fff" strokeWidth="2" fill="none" strokeLinecap="round" />
+                  <path transform="translate(2 -6)" d="M174 120Q168 116 175 112Q180 109 184 112Q185 106 192 106Q198 104 202 111Q213 109 214 115Q214 120 205 119Q199 124 192 119Q184 123 180 119Z" opacity=".92" />
                 </g>
               )}
             </svg>
@@ -474,8 +594,8 @@ export function GoldenClayPuppy({
 
         {/* Front turnaround view (lazy-loaded only during spin & celebrate) */}
         {rig.turning && (
-          <div className="pup-clay-layer pup-front">
-            <ClayPart part={PARTS.front} partName="front" />
+          <div className="pup-clay-layer pup-front" style={pivotStyle(GOLDEN_RIG_PIVOTS.front)}>
+            <ClayPart part={GOLDEN_RIG_PARTS.front} partName="front" />
             <CosmeticOverlay pose="front" cosmetics={cosmetics} paintId={`${id}-front`} />
           </div>
         )}

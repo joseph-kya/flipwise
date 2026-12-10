@@ -3,7 +3,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CosmeticSlot, PuppyMood } from '../catalog';
-import { GOLDEN_COSMETIC_ANCHORS, resolveGoldenRig } from './GoldenClayPuppy';
+import {
+  computeRectOverlap,
+  GOLDEN_COSMETIC_ANCHORS,
+  GOLDEN_JOINT_OVERLAPS,
+  GOLDEN_LAYER_ORDER,
+  GOLDEN_RIG_PARTS,
+  GOLDEN_RIG_PIVOTS,
+  resolveGoldenRig,
+} from './GoldenClayPuppy';
 import { Puppy, type PuppyAction, type PuppyProps } from './Puppy';
 import { Room } from './Room';
 
@@ -163,5 +171,76 @@ describe('Golden clay puppy rig', () => {
     } finally {
       globalThis.IntersectionObserver = origIO;
     }
+  });
+
+  it('renders profile clay layers in strict back-to-front anatomical z-order', () => {
+    // Render with hungry+lick (mouth + tongue) and all cosmetics, plus separate sad check for brows
+    const cosmetics = { neck: 'bandana-red', head: 'party-hat', face: 'glasses' } as const;
+    renderPuppy({ breed: 'golden', mood: 'happy', action: 'lick', cosmetics });
+    const lickOrder = Array.from(host.querySelectorAll('.pup-profile [data-layer]'))
+      .map((el) => el.getAttribute('data-layer'));
+    const expectedLickOrder = GOLDEN_LAYER_ORDER.filter((k) => k !== 'brows');
+    expect(lickOrder).toEqual(expectedLickOrder);
+
+    renderPuppy({ breed: 'golden', mood: 'hungry', action: 'idle', cosmetics });
+    const sadOrder = Array.from(host.querySelectorAll('.pup-profile [data-layer]'))
+      .map((el) => el.getAttribute('data-layer'));
+    const expectedSadOrder = GOLDEN_LAYER_ORDER.filter((k) => k !== 'tongue');
+    expect(sadOrder).toEqual(expectedSadOrder);
+  });
+
+  it('keeps every articulated joint overlap-padded with its pivot inside the overlap zone', () => {
+    for (const [name, [px, py]] of Object.entries(GOLDEN_RIG_PIVOTS)) {
+      expect(px, `${name} pivot X`).toBeGreaterThan(0);
+      expect(px, `${name} pivot X`).toBeLessThan(100);
+      expect(py, `${name} pivot Y`).toBeGreaterThan(0);
+      expect(py, `${name} pivot Y`).toBeLessThan(100);
+    }
+
+    for (const spec of GOLDEN_JOINT_OVERLAPS) {
+      const child = GOLDEN_RIG_PARTS[spec.child];
+      const parent = GOLDEN_RIG_PARTS[spec.parent];
+      const overlap = computeRectOverlap(child, parent);
+      expect(overlap.width, `${spec.child}∩${spec.parent} width`).toBeGreaterThanOrEqual(spec.minWidthPct);
+      expect(overlap.height, `${spec.child}∩${spec.parent} height`).toBeGreaterThanOrEqual(spec.minHeightPct);
+      const [px, py] = GOLDEN_RIG_PIVOTS[spec.pivot];
+      expect(px, `${spec.pivot} pivot X inside ${spec.child}∩${spec.parent}`).toBeGreaterThanOrEqual(overlap.left);
+      expect(px, `${spec.pivot} pivot X inside ${spec.child}∩${spec.parent}`).toBeLessThanOrEqual(overlap.right);
+      expect(py, `${spec.pivot} pivot Y inside ${spec.child}∩${spec.parent}`).toBeGreaterThanOrEqual(overlap.top);
+      expect(py, `${spec.pivot} pivot Y inside ${spec.child}∩${spec.parent}`).toBeLessThanOrEqual(overlap.bottom);
+    }
+
+    // Front turnaround shares the exact same horizontal center and ground baseline as profile
+    const frontCenterX = GOLDEN_RIG_PARTS.front.left + GOLDEN_RIG_PARTS.front.width / 2;
+    const frontBottomY = GOLDEN_RIG_PARTS.front.top + GOLDEN_RIG_PARTS.front.height;
+    const bodyBottomY = GOLDEN_RIG_PARTS['body-full'].top + GOLDEN_RIG_PARTS['body-full'].height;
+    expect(frontCenterX).toBeCloseTo(GOLDEN_RIG_PIVOTS.profile[0], 1);
+    expect(GOLDEN_RIG_PIVOTS.front).toEqual(GOLDEN_RIG_PIVOTS.profile);
+    expect(Math.abs(frontBottomY - bodyBottomY)).toBeLessThan(0.5);
+  });
+
+  it('applies percentage transform-origins (never hardcoded px) and anchors head soap inside .pup-head', () => {
+    const checkPercentOrigin = (sel: string, expected: readonly [number, number]) => {
+      const el = host.querySelector<HTMLElement | SVGElement>(sel);
+      expect(el, `missing ${sel}`).not.toBeNull();
+      expect(el!.style.transformOrigin).toBe(`${expected[0]}% ${expected[1]}%`);
+    };
+
+    renderPuppy({ breed: 'golden', mood: 'happy', action: 'belly' });
+    checkPercentOrigin('.pup-figure', GOLDEN_RIG_PIVOTS.figureBelly);
+    expect(host.querySelector('.pup-belly-details')).toBeNull();
+
+    renderPuppy({ breed: 'golden', mood: 'happy', action: 'spin' });
+    checkPercentOrigin('.pup-figure', GOLDEN_RIG_PIVOTS.figure);
+    checkPercentOrigin('.pup-profile', GOLDEN_RIG_PIVOTS.profile);
+    checkPercentOrigin('.pup-front', GOLDEN_RIG_PIVOTS.front);
+
+    renderPuppy({ breed: 'golden', mood: 'happy', action: 'lick' });
+    checkPercentOrigin('.pup-mouth', GOLDEN_RIG_PIVOTS.mouth);
+    checkPercentOrigin('.pup-tongue', GOLDEN_RIG_PIVOTS.tongue);
+
+    renderPuppy({ breed: 'golden', mood: 'happy', action: 'bathe' });
+    expect(host.querySelector('.pup-head .pup-soap')).not.toBeNull();
+    expect(host.querySelectorAll('.pup-soap')).toHaveLength(2);
   });
 });
