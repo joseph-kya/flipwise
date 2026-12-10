@@ -200,46 +200,48 @@ Why this wins for Flipwise (React 19, TS, Vite, raw IndexedDB, GitHub Pages, mob
 
 ### 4.1 Design Philosophy (General + Steve Jobs simplicity)
 
-Flipwise is a calm, fast spaced-repetition tool first. Game mode must follow two hard product rules:
+Flipwise is a calm, fast spaced-repetition tool first. Game mode extends the existing **Game mode › Puppy** (no separate second mode) under two hard product rules:
 
 - **Strictly general (subject- and major-agnostic):** Game mode works identically on **any** deck a user studies — regardless of discipline, major, or language. There must be **no robotics-, course-, or subject-specific themes, characters, level names, or bosses**. Every level, boss encounter, and reward tier is derived solely from generic deck and FSRS data: card `difficulty` and `stability`, `lapses` and leech-like repeat failures, due and overdue cards, and deck size.
-- **Steve Jobs simplicity — build on what exists, cut the rest:** Keep **one** currency (**Paws**), **one** home companion (**Puppy**), and **existing study/catch-up/quiz engines** (`StudySession`, `CatchupPage`, `src/quiz/local.ts`).
+- **Steve Jobs simplicity — build on what exists, cut the rest:** Keep **one** currency (**Paws**, earned only from real study reviews), **one** home companion (**Puppy**), and **existing study/catch-up/quiz engines** (`StudySession`, `CatchupPage`, `src/quiz/local.ts`).
 - **What we deliberately cut:**
+  - No separate game mode alongside Puppy.
   - No energy bars / hearts / lives that punish mistakes or block studying.
   - No countdown timers on flashcards (hurts deep recall and complex cards).
   - No second currency (gems/coins), loot boxes, gacha RNG, or purchasable streak freezes.
+  - No bonus paws from combos or Boss rounds (paws stay tied 100% to real FSRS study).
   - No leaderboards or social feeds (preserves offline-first privacy and Firebase Spark quota).
   - No runtime 3D WebGL in v1.
 
 ### 4.2 Core Loop: Levels, Streaks, Combos, Boss Rounds, Rewards
 
 1. **Levels (100% derived from generic FSRS & deck data — zero drift, zero extra sync conflicts)**
-   - **Study Level (Player):** Derived deterministically from lifetime `earnedTotal` paws (reviews + capped boss clears), e.g., `level = Math.floor(Math.sqrt(totalPaws / 40)) + 1`. Because it is derived from synced logs/records, every device computes the exact same level offline and online. Milestone levels (Lv 2, 4, 7, 10…) unlock subject-neutral room backdrops and wardrobe items.
+   - **Study Level (Player):** Derived deterministically from lifetime `earnedTotal` paws (from real study reviews in `src/game/points.ts`), e.g., `level = Math.floor(Math.sqrt(earnedTotal / 40)) + 1`. Because it is derived from the synced `ReviewEvent[]` log, every device computes the exact same level offline and online. Milestone levels (Lv 2, 4, 7, 10…) unlock subject-neutral room backdrops and wardrobe items.
    - **Deck Levels (1–5 per Deck/Subject/Lecture):** Derived strictly from generic FSRS `replay(log)` state (`stability`, `difficulty`, `lapses`), `mastery()` (`src/mastery.ts`), and deck size: Lv 1 (started), Lv 2 (≥25% studied), Lv 3 (≥50% solid stability/mastery), Lv 4 (≥75% solid), Lv 5 (`Aced`, ≥90% solid + at least one Boss clear). Uses neutral numeric tiers (`Lv 1`–`Lv 5`), never subject-themed titles, and appears only when `game.state.mode === 'game'`.
 
 2. **Streaks (unified — zero duplication)**
    - Keep `src/calendar/dailyStats.ts` (`04:00` local study-day cutoff, `MIN_STREAK = 2`) and `src/game/points.ts` (7-day streak multiplier up to 1.5×) as the single streak engine. No second streak counter that can disagree with Calendar or Progress.
 
-3. **In-Session Combos (ephemeral, zero persistence, honesty-preserving)**
+3. **In-Session Combos (ephemeral, zero persistence, zero extra paws)**
    - Active in `StudySession`, `CatchupPage`, and **Boss Rounds** when `mode === 'game'`.
    - Consecutive passes increment a session-only combo counter (`3`, `5`, `10`, `20` milestone beats):
      - `Good` / `Easy` (Study), `Knew it` (Catch-up), or correct Boss answer → `combo + 1`.
      - `Hard` (Study) → **holds combo steady** without resetting (matches `sessionStats.ts` pass semantics and preserves Flipwise's *"honest ratings never punish you"* rule).
      - `Again` / missed → gently resets combo to `0` (calm fade, no harsh red shake).
-   - **Anti-farming rule:** Combos drive tactile juice (subtle spring scale on the combo pill, ascending Web Audio chime pitch in `sound.ts`, puppy cheer on summary) and Boss damage multipliers — **never** uncapped per-card paw inflation, so students are never incentivized to spam `Easy`.
+   - **Zero paw inflation:** Combos award **no extra paws**. They drive tactile juice only (subtle spring scale on the combo pill, ascending Web Audio chime pitch in `sound.ts`, puppy cheer on summary, and visual Boss damage multipliers), so learners are never incentivized to spam `Easy`.
 
-4. **Boss Rounds (general across any deck; built directly on `src/catchup.ts` + `src/quiz/local.ts`)**
+4. **Boss Rounds (general, 100% practice-only; built on `src/catchup.ts` + `src/quiz/local.ts`)**
    - **Entry:** One tap (`Boss round`) on any deck/subject/lecture header or from a recommended "Next Boss" chip on `GameHome` (when a deck has ≥5 eligible cards).
-   - **Generic deck-data selection (scaled to deck size, 6–10 cards):** Pure selector works on any deck using only generic FSRS and deck signals: (1) leech-like repeat failures and high-`lapses` / high-`difficulty` / low-`stability` cards from `replay(log)` + `weakSpots()`, (2) currently due and most-overdue cards (`isDueState`), and (3) remaining eligible cards in that deck. Round length scales naturally with deck size (e.g., `min(10, max(5, eligibleCount))`).
-   - **Hybrid card format (reuses existing code):**
-     - Cards with clean short backs (`makeQuestion()` returns non-null in `src/quiz/local.ts`) can appear as **4-choice quick hits** (practice-only);
-     - Long, multi-step, or table-formatted cards — and due cards selected for active recall — use the **tap-to-reveal + swipe/2-button flow** from `src/catchup.ts` (`Knew it` / `Didn't know`).
+   - **Generic deck-data selection (scaled to deck size, 5–10 cards):** Pure selector works on any deck using only generic FSRS and deck signals: (1) leech-like repeat failures and high-`lapses` / high-`difficulty` / low-`stability` cards from `replay(log)` + `weakSpots()`, (2) currently due and most-overdue cards (`isDueState`), and (3) remaining eligible cards in that deck. Round length scales with deck size (`min(10, max(5, eligibleCount))`).
+   - **Hybrid card format (reuses existing code, strictly practice-only):**
+     - Cards with clean short backs (`makeQuestion()` returns non-null in `src/quiz/local.ts`) appear as **4-choice quick hits**;
+     - Long, multi-step, or table-formatted cards fall back to the **tap-to-reveal + swipe/2-button flow** (`Knew it` / `Didn't know`, borrowing the gesture/UI from `CatchupPage` without calling `onAppend`).
    - **Boss encounter presentation:** A compact, **subject-neutral** 2.5D layered stage header at the top of the phone screen (generic boss tier emblem scaled by deck size / lapse pressure + clean `scaleX` HP bar — never tied to a specific subject or major). Correct answers chip Boss HP (`transform` knockback + hit chime); misses deal no self-damage and re-queue that card once at the end of the round so the learner reinforces it.
-   - **Win condition:** Defeat the Boss (reach 0 HP / ≥75% accuracy) → `ConfettiBurst` (`motion === 'full'`), Boss Cleared trophy for that deck, and a **capped weekly Paw bonus** (`+25 paws`, awarded at most once per `(scopeId, isoWeek)` so it complements daily FSRS study rather than replacing it).
+   - **Win condition & rewards (cosmetics only, zero paws):** Defeat the Boss (reach 0 HP / ≥75% accuracy) → `ConfettiBurst` (`motion === 'full'`), records the deck's Boss Clear, and unlocks **cosmetics only** (trophies, exclusive wardrobe items, or unlockable room themes) in your Puppy's bag/wardrobe — **never extra paws**.
 
-5. **Rewards (integrated with Puppy Shop & Wardrobe)**
-   - Paws from daily FSRS study + capped weekly Boss clears flow into the single Paw balance.
-   - Expand `src/game/catalog.ts` with subject-neutral **Room Stage Themes** (e.g., Cozy Room [default], Sunset Balcony, Starry Loft) rendered as 2.5D layered WebP/SVG stages unlocked by Study Level or Boss clears.
+5. **Rewards (integrated with Puppy Wardrobe & Shop)**
+   - **Paws** come strictly from real FSRS study reviews (`src/game/points.ts`) and buy food, baths, and standard shop cosmetics.
+   - **Boss clears & Study Levels** unlock **cosmetic-only rewards** (trophies, exclusive Puppy wardrobe pieces across `neck`/`head`/`face`, and subject-neutral 2.5D **Room Stage Themes** such as Cozy Room [default], Sunset Balcony, and Starry Loft).
 
 ### 4.3 FSRS (`ts-fsrs`) Protection Rules (Strict Contract)
 
@@ -247,69 +249,65 @@ Flipwise is a calm, fast spaced-repetition tool first. Game mode must follow two
 
 | Flow | Card state at answer time | Writes `ReviewEvent` (affects FSRS)? | Rating logged | Earns Paws? |
 | --- | --- | --- | --- | --- |
-| **StudySession** | Due or New in queue | **YES** (existing) | `again` / `hard` / `good` / `easy` | **YES** (`points.ts`) |
-| **Quick Catch-up** | **Due** (`isDueState(state, at)`) | **YES** (`catchupAnswer()`) | `knew → good`, `missed → again` | **YES** (`points.ts`) |
-| **Quick Catch-up** | **Not due** (new / future-due) | **NO** (`null`) | Practice only | No review paws (builds combo) |
-| **Boss Round — Active-Recall card** | **Due** at answer time | **YES** via `catchupAnswer()` (badged `Due`; undoable) | `knew → good`, `missed → again` | **YES** (review paws + boss bonus) |
-| **Boss Round — Active-Recall card** | **Not due** at answer time | **NO** (`null`, badged `Practice`) | Practice only | Boss clear bonus only (capped) |
-| **Boss Round — MCQ card (`local.ts`)** | **Any (even if due!)** | **NO — ALWAYS PRACTICE-ONLY** | None | Boss clear bonus only (capped) |
+| **StudySession** | Due or New in queue | **YES** (existing) | `again` / `hard` / `good` / `easy` | **YES** (`points.ts`; combos add 0) |
+| **Quick Catch-up** | **Due** (`isDueState(state, at)`) | **YES** (`catchupAnswer()`) | `knew → good`, `missed → again` | **YES** (`points.ts`; combos add 0) |
+| **Quick Catch-up** | **Not due** (new / future-due) | **NO** (`null`) | Practice only | No (builds session combo only) |
+| **Boss Round — Active-Recall card** | **Any (even if due!)** | **NO — PRACTICE ONLY** | None | **NO** (cosmetics/trophies only) |
+| **Boss Round — MCQ card (`local.ts`)** | **Any (even if due!)** | **NO — PRACTICE ONLY** | None | **NO** (cosmetics/trophies only) |
 | **Quick Quiz (`#/practice/quiz`)** | Any | **NO** (existing) | None | No |
 | **Demo / Sample cards** | Any | Local only (`demo: true`), never synced | Existing | No (`isSyncableReview` = false) |
 
-**Why MCQ is strictly practice-only:** Recognition (picking 1 of 4 options) is dramatically easier than free recall. Logging an MCQ hit as FSRS `Good` would artificially inflate stability and cause cards to be forgotten before exams. Only genuine active-recall answers on **due** cards write to `ReviewEvent[]`, verified at answer time against `logRef.current` (preventing double-counting if another device already reviewed the card). Undoing a due Boss recall answer removes the review via `onRemove([id])` (tombstone) just like Catch-up.
+**Why Boss Rounds are 100% practice-only:** Keeping Boss Rounds strictly decoupled from `ReviewEvent[]` guarantees that playing or replaying a Boss Round can never inflate stability, reset intervals, or create accidental review/undo side effects — even when a card happens to be due. Real due reviews happen in `StudySession` and `CatchupPage`.
 
-### 4.4 Offline Storage, Sync Compatibility (`docs/sync-model.md`) & Migration
+### 4.4 Offline Storage & Sync Compatibility (Reuses Puppy Ledger — No New Collection or IDB Store)
 
-Flipwise currently has two sync paths:
-1. **Per-record LWW (`users/{uid}/records/{collection}~{encodedId}`)** in `src/sync/merge.ts` (`RecordCollection = 'subject' | 'deck' | 'card' | 'settings' | 'media'`), ordered lexicographically by `(u, dev, h)` with hybrid clock `u = max(Date.now(), prev.u + 1)` and hash change detection.
-2. **Puppy append-only event ledger (`users/{uid}/puppy/{eventId}`)** in `src/game/sync.ts` and `localStorage` (`flipwise.puppy.v1.*`).
+Because Boss Rounds are **practice-only** and award **cosmetics/trophies only** (and combos earn zero paws), **no new `RecordCollection` (`game~*`) in `src/sync/merge.ts` and no new IndexedDB object store in `src/reviewStorage.ts` are needed.** The existing append-only Puppy ledger (`users/{uid}/puppy/{eventId}` via `src/game/state.ts`, `src/game/persistence.ts`, `src/game/sync.ts`) already handles offline storage, cross-tab `storage` updates, per-account isolation, guest carry-over, and Firestore sync under existing owner-only `firestore.rules`.
 
-#### How new persisted Game Mode data syncs safely under `docs/sync-model.md`
-- **Add one new `RecordCollection`: `'game'`** → Firestore docs at `users/{uid}/records/game~{encodedId}` (covered by existing owner-only `firestore.rules`, zero rule changes needed).
-- **Record granularity (per-record LWW, zero cross-deck clobbering):**
-  - `game~profile`: `{ v: 1, roomThemeId: string, bestCombo: number, updatedMode?: GameMode }` — mutable preferences/high-water marks.
-  - `game~boss:{scopeId}:{yyyy-Www}`: `{ v: 1, scopeId: string, week: string, clearedAt: number, bestAccuracy: number, bonusPaws: number }` — one small record per cleared deck-boss per ISO week. Clearing a Deck A boss on Phone and a Deck B boss on Laptop offline writes two distinct records, so **both survive** LWW merge. Even clearing the same deck in different weeks uses distinct keys; clearing the same deck in the same week offline resolves deterministically via `(u, dev, h)` with at most one weekly `+25` bonus (`bonusPaws` summed across live `game~boss:*` records and added to `earnedPaws(log).total` for Paw balance).
-  - Existing Puppy ledger (`users/{uid}/puppy/{eventId}`) stays intact and untouched so already-adopted puppies never break or lose history.
-- **Older clients never break or drop fields:**
-  - In `src/sync/merge.ts`, `parseRecordKey()` explicitly allowlists `['subject', 'deck', 'card', 'settings', 'media']` and returns `null` for any other collection. Therefore, **older clients ignore `game~*` documents completely** on pull and never overwrite or tombstone them.
-  - Within `game~*` records, readers/writers preserve unknown fields (`{ ...existing, ...patch }`) and apply read-time defaults for missing optional fields (matching the `cardStatus.ts` pattern in `docs/sync-model.md`).
-  - No new required fields are added to `subject`, `deck`, `card`, or `settings` records, so older clients editing cards/decks cannot strip game fields.
-- **Local IndexedDB schema & migration (`src/reviewStorage.ts`):**
-  - Bump the `flipwise` IndexedDB database version (`onupgradeneeded`) to add an object store `game` (keyed by record `id`, e.g., `profile`, `boss:<scopeId>:<week>`) without touching existing `decks`, `events`, or `sync` stores.
-  - Mutations to `game` run in the **same IndexedDB transaction** as `sync` (`meta.records['game~...']` + `meta.rev++`), preserving the atomic outbox and optimistic concurrency check (`expectedRev`).
-  - **Migration for existing users:**
-    1. On first open after upgrade, existing `decks`/`events`/`sync` records require **zero destructive migration**.
-    2. Player Study Level and Deck Mastery Levels compute retroactively on read from the existing `ReviewEvent[]` log (consistent with `earnedPaws`).
-    3. `game~profile` starts unstamped (`BASELINE_U = 0`, never uploaded until the user actively changes a room theme or clears a boss) so a freshly updated device never clobbers a newer cloud `game~profile`. If local pre-sync data is ever seeded, stamp `LEGACY_U = 1` per `docs/sync-model.md`.
-    4. Wire `game` store into `prepareAccount(uid)` (`stash:<uid>` swap on account switch) and into `src/anki/backup.ts` (`flipwise-backup` JSON export/restore, additive optional `gameRecords?: Record<string, unknown>` field so older backups still import cleanly).
+#### Code-verified check: how older clients handle new Puppy ledger data
+Inspecting `src/game/state.ts` (`readGameEvent`, `replayEvent`), `src/game/sync.ts` (`cycle`), `src/game/art/Cosmetic.tsx`, and `src/game/art/ItemArt.tsx` reveals two critical facts:
+
+1. **Zero-price `purchase` events are 100% compatible with older clients today:**
+   - `readGameEvent()` (`src/game/state.ts:91–94`) accepts `{ id, at, kind: 'purchase', itemId: <any string>, itemKind: 'cosmetic', price: 0 }` (`validTime(0)` is `true`, and `itemId` is deliberately **not** allowlisted against `SHOP_ITEMS` so retired/unknown items are preserved).
+   - `replayEvent()` (`src/game/state.ts:144–150`) adds `price` (`0`) to `state.spent` and pushes `itemId` onto `state.owned`.
+   - `GameHome.tsx` (`SHOP_ITEMS.filter(...)`), `ItemArt.tsx` (`if (!item) return null`), and `Cosmetic.tsx` (`default: return null`) all ignore unknown `itemId`s without throwing.
+   - `equip` events on existing slots (`neck`, `head`, `face`) also validate and render safely (`Cosmetic.tsx` returns `null` for unknown IDs).
+   - **Consequence:** Encoding unlocked Boss/level cosmetics, trophies, and even per-deck boss clear markers (`itemId: 'boss-clear:<scopeId>'` or dedicated catalog IDs with `price: 0`) as `{ kind: 'purchase', itemId, itemKind: 'cosmetic', price: 0 }` means **older clients persist them locally, never break, never drop them, and never spend paws.**
+
+2. **Subtle cursor hazard if a brand-new action `kind` or new `equip` slot (`'room'`) is introduced:**
+   - In `src/game/state.ts:79–103`, `readGameEvent()` returns `null` for any unrecognized `kind` (e.g., `'boss-clear'`) or unrecognized `slot` (e.g., `'room'` outside `['neck', 'head', 'face']`). Older clients **do not crash** and **do not overwrite or delete** the Firestore document.
+   - **However**, in `src/game/sync.ts:14–20`, `cycle()` advances `flipwise.puppy.v1.cursor.<uid>` to `max(doc.srv)` across *all* pulled docs — including ones where `readGameEvent()` returned `null`. If that older device later upgrades to the new app version, its saved `v1` cursor is already past those earlier docs, so incremental pull (`srv > cursor - 2 min`) would skip them.
+   - **Safe path:**
+     - **Use `{ kind: 'purchase', itemId, itemKind: 'cosmetic', price: 0 }`** for all cosmetic/trophy unlocks and deck boss-clear unlocks (`boss-clear:<scopeId>`), avoiding any new `kind` for unlocks entirely.
+     - **If PR 5 adds a new `'room'` slot to `equip` (or if any future PR adds a new `kind`):** bump the local pull cursor key once from `flipwise.puppy.v1.cursor.<uid>` to `flipwise.puppy.v2.cursor.<uid>` (defaulting to `0` on upgraded devices). Because `users/{uid}/puppy/*` is an idempotent append-only union of tiny immutable docs, a single one-time full pull per upgraded device safely backfills any events skipped while the device ran an older build — with zero migration of existing `localStorage` keys, IndexedDB stores, or Firestore docs.
 
 ### 4.5 Phone-First UX, Touch Targets & Reduced Motion
 
 - **Phone-first (`390×844` baseline):** All primary actions (swipe zone, 2-button recall, 4-button MCQ options) sit in the lower thumb zone with `env(safe-area-inset-bottom)` clearance; no hover-dependent controls (`@media (hover: hover) and (pointer: fine)` only).
-- **44px minimum touch targets:** Every button, MCQ option, undo control, sound button, and Boss entry chip enforces `min-height: 44px; min-width: 44px` (using invisible `::before` hit expansion where visual chips are tighter).
+- **44px minimum touch targets:** Every button, MCQ option, sound button, and Boss entry chip enforces `min-height: 44px; min-width: 44px` (using invisible `::before` hit expansion where visual chips are tighter).
 - **3-tier motion compliance (`full` / `reduced` / `off` via `resolveMotion` + `prefers-reduced-motion`):**
   - `full`: 2.5D transform-only stage reactions, HP bar `scaleX` transition (`--ease-out`), combo pill spring pop, `ConfettiBurst` on victory.
   - `reduced`: No parallax travel, shake, bounce, or particle/confetti bursts; ≤100ms opacity-only transitions; swipe tracking remains 1:1 (direct manipulation) with instant snap settle on release.
   - `off`: Zero animation/transition durations; immediate numeric/state swaps; progression never waits on `animationend`.
 - **Perf budget:** Every UI PR must pass `scripts/perf-bench.cjs` (390×844, 4× CPU throttle) with no regression to rating/card-advance frame times (median 16.8ms, no >50ms long tasks) and offscreen 2.5D layers unmounted or paused via `IntersectionObserver` + `visibilitychange`.
 
-### 4.6 Phased PR Breakdown (one branch, one PR per feature)
+### 4.6 Minimal PR Breakdown (build order, one feature per PR)
 
-| PR | Branch | Scope | Done Criteria | Tests |
-| --- | --- | --- | --- | --- |
-| **PR 1** | `feat/game-records-sync` | Add `'game'` `RecordCollection` to `src/sync/merge.ts`, add `game` store + IDB migration in `src/reviewStorage.ts`, wire `stash:<uid>` & optional `gameRecords` in `src/anki/backup.ts`. | Per-record LWW merge works offline/online; older-client simulation ignores `game~*`; backup round-trip lossless; zero changes to existing `puppy/*` sync. | Unit tests in `src/sync/merge.test.ts`, `src/sync/sync.test.ts`, `src/reviewStorage.test.ts`, and emulator round-trip (`npm run test:emulator`). |
-| **PR 2** | `feat/game-levels-derived` | Add pure `src/game/levels.ts` (Study Level from total paws + generic Deck Levels 1–5 from `replay(log)` stability/difficulty/lapses, `mastery()`, and deck size), display subtle badges in `GameHome` and deck/subject rows (game mode only). | Zero new persisted state; subject-agnostic across any deck; levels match across devices from same log; Focus (`classic`) mode UI completely unchanged. | Pure unit tests (`src/game/levels.test.ts`) covering empty log, varied deck sizes, demo filtering, undo recalculation, and boundary thresholds. |
-| **PR 3** | `feat/game-session-combos` | Add pure ephemeral combo tracker (`src/game/combo.ts`), compact HUD pill, and ascending Web Audio cues in `src/game/sound.ts`; wire into `StudySession` and `CatchupPage` (game mode only). | `Hard` holds combo, `Again` resets cleanly; zero FSRS writes; respects `full`/`reduced`/`off` motion; no rating-next perf regression. | Unit tests (`src/game/combo.test.ts`), component tests in `StudySession.test.tsx` & `CatchupPage`, plus `perf:bench` check. |
-| **PR 4** | `feat/game-boss-engine` | Add pure `src/game/boss.ts`: generic deck-data selector (leeches/repeat failures, difficulty/stability, due/overdue, scaled to deck size), hybrid MCQ (`local.ts`) + recall (`catchup.ts`) step reducer, Boss HP logic, strict FSRS guardrails, and weekly `+25` paw bonus helper. | Zero subject-specific logic; MCQ answers **never** emit `ReviewEvent`; due recall answers emit real `ReviewEvent` via `catchupAnswer()`; non-due recall returns `null`; weekly cap enforced per `(scopeId, isoWeek)`. | Thorough unit tests (`src/game/boss.test.ts`) proving FSRS non-corruption, undo safety, generic deck-size scaling, table-card fallback to recall, and weekly cap idempotency. |
-| **PR 5** | `feat/game-boss-ui` | Add lazy-loaded `src/game/ui/BossRoundPage.tsx`, route `#/game/boss/:subjectId/:lessonId` in `src/routes.ts`, entry button on deck/`GameHome`, generic Boss HP header, 44px touch targets, keyboard shortcuts, and victory summary. | Works 100% offline on 390×844 on any deck; clear `Due` vs `Practice` badges; undo works on due recall cards; passes `full`/`reduced`/`off` motion checks. | Component/integration tests (`BossRoundPage.test.tsx`, `routes.test.ts`) + manual mobile viewport check. |
-| **PR 6** | `feat/game-25d-stage-art` | Add 2–3 unlockable subject-neutral 2.5D room themes & generic Boss stage emblems (Nano Banana 3 transparent WebP cutouts + SVG chrome under `public/game/`), route `public/game/*.webp` to `RUNTIME_CACHE` in `build/serviceWorker.ts`, add `IntersectionObserver`/`visibilitychange` pause, and unlock hooks in `GameHome`/Shop. | Zero precache bloat; no subject-specific art; works offline after first visit; strictly `transform` + `opacity` animations; offscreen layers hidden/paused; `perf:bench` clean. | `src/pwa/pwa.test.ts` (SW routing/precache exclusion), `GameHome` unlock/equip tests, and `scripts/perf-bench.cjs` before/after comparison. |
+Old `feat/game-records-sync` is **dropped** (reuses existing Puppy ledger instead).
+
+| # | Branch | Base | Scope | Done Criteria | Tests |
+| --- | --- | --- | --- | --- | --- |
+| **1** | `feat/game-levels` | `main` | Add pure `src/game/levels.ts` (Study Level from `earnedTotal` paws + generic Deck Levels 1–5 from `replay(log)` stability/difficulty/lapses, `mastery()`, deck size, and optional cleared boss set); render subtle level badges in `GameHome` and deck/subject rows (Game mode only). | Zero new persisted state; subject-agnostic across any deck; Focus (`classic`) mode unchanged; identical results across devices from the same log. | Unit tests in `src/game/levels.test.ts` covering empty log, varied deck sizes, demo filtering, undo recalculation, and boundary thresholds. |
+| **2** | `feat/game-session-combos` | `main` | Add pure ephemeral combo tracker (`src/game/combo.ts`, `Hard` holds, `Again` resets, **0 extra paws**), compact HUD pill, and ascending Web Audio cues in `src/game/sound.ts`; wire into `StudySession` and `CatchupPage` (Game mode only). | Zero FSRS writes and zero extra paws; respects `full`/`reduced`/`off` motion; no rating-next perf regression. | Unit tests (`src/game/combo.test.ts`), `StudySession.test.tsx` & `CatchupPage` tests, plus `scripts/perf-bench.cjs` check. |
+| **3** | `feat/game-boss-engine` | `main` | Add pure practice-only Boss Round engine (`src/game/boss.ts`: generic deck-data selector from lapses/leeches, difficulty/stability, due/overdue, scaled to deck size; hybrid `local.ts` MCQ + reveal/swipe step reducer; Boss HP logic) and cosmetic/trophy unlock helpers on the existing Puppy ledger (`src/game/catalog.ts`, `src/game/state.ts`, `src/game/store.ts` using zero-price `purchase` events). | **Zero `ReviewEvent` writes** (even on due cards); **zero paws** awarded; subject-agnostic across any deck; older-client compatibility proven for `price: 0` cosmetic/boss-clear events. | Unit tests in `src/game/boss.test.ts`, `src/game/state.test.ts`, and `src/game/store.test.ts` proving FSRS non-corruption, generic deck-size scaling, table-card fallback to recall, and older-client ledger replay safety. |
+| **4** | `feat/game-boss-ui` | `feat/game-boss-engine` | Add lazy-loaded `src/game/ui/BossRoundPage.tsx`, route `#/game/boss/:subjectId/:lessonId` in `src/routes.ts`, one-tap Boss entry on deck/`GameHome`, generic Boss HP header, 44px touch targets, keyboard shortcuts, and victory cosmetic/trophy reveal (also passes cleared boss set into PR 1's Deck Lv 5 once merged). | Works 100% offline on 390×844 on any deck; clearly labelled `Practice only`; respects `full`/`reduced`/`off` motion; never calls `onAppend`. | Component & routing tests (`BossRoundPage.test.tsx`, `routes.test.ts`) + mobile viewport check. |
+| **5** | `feat/game-25d-stage-art` | `feat/game-boss-ui` | Add 2–3 unlockable subject-neutral 2.5D room themes & generic Boss stage emblems (Nano Banana 3 transparent WebP cutouts + SVG chrome under `public/game/`), add `'room'` equip slot with one-time `v2` Puppy cursor backfill in `src/game/persistence.ts`, route `public/game/*.webp` to `RUNTIME_CACHE` in `build/serviceWorker.ts`, and add `IntersectionObserver`/`visibilitychange` offscreen pause. | Zero precache bloat; no subject-specific art; works offline after first visit; strictly `transform` + `opacity` animations; offscreen layers hidden/paused; upgraded devices recover prior `'room'` events cleanly; `perf:bench` clean. | `src/pwa/pwa.test.ts` (SW runtime-cache routing), `src/game/persistence.test.ts` (v2 cursor backfill), `GameHome` room-theme equip tests, and `scripts/perf-bench.cjs` before/after comparison. |
 
 ---
 
-## 5. Open questions for Joseph
+## 5. Decisions (Joseph, 10 Dec 2026)
 
-1. **Extend Puppy or add a second game mode?** `Game mode › Puppy` is already live on `main` (with Garden & Aquarium shown as "Coming soon" in `ModePicker.tsx`). Should levels, combos, and boss rounds enhance the **Puppy** loop directly (boss clears feed your Paw balance and unlock puppy room themes), or live under a separate selectable game mode?
-2. **Boss Round FSRS default for due recall cards:** Should due active-recall cards inside a Boss Round log real FSRS reviews by default (matching Quick Catch-up, badged `Due` with undo, while MCQ cards remain strictly practice-only), or should Boss Rounds be **100% practice-only**?
-3. **Art style unity (SVG vs. 2.5D WebP cutouts):** Existing puppy and room art (`src/game/art/`) is 100% crisp inline SVG with zero image downloads. Do you want to mix painterly Nano Banana 3 WebP cutouts (for boss emblems / unlockable rooms) alongside the inline SVG puppy, keep everything unified as inline SVG, or eventually restyle the puppy/room with 2.5D WebP cutouts too?
-4. **Boss reward tuning:** Does a capped weekly bonus of **`+25 paws` per subject/lecture boss** (complementing daily FSRS review earnings without letting Boss grinding out-earn daily studying) feel right, or should Boss clears grant **cosmetics/trophies only** (0 extra paws)?
-5. **Storage convergence (`localStorage` vs. IndexedDB):** Existing Puppy events live in `localStorage` (`flipwise.puppy.v1.*`) and sync via `users/{uid}/puppy/*`. Are you happy keeping `puppy/*` untouched while putting new Boss/Room progression in IndexedDB per-record LWW (`users/{uid}/records/game~*`), or should we also plan a follow-up PR to migrate Puppy's local store into IndexedDB?
+1. **Extend Puppy only:** Build levels, combos, and boss rounds into the existing **Game mode › Puppy** — no separate second game mode.
+2. **Boss Rounds are strictly practice-only:** Boss Rounds never write FSRS `ReviewEvent` entries, not even for due cards.
+3. **Cosmetic-only rewards, zero bonus paws:** Boss clears unlock cosmetics/trophies/room themes only (no paws). In-session combos also give zero extra paws; paws stay earned exclusively from real study reviews.
+4. **General across any deck:** Strictly subject- and major-agnostic — no robotics-, course-, or subject-specific themes, characters, level names, or bosses. Levels and Boss Rounds derive solely from generic deck and FSRS data (`difficulty`, `stability`, `lapses`, repeat failures/leeches, due/overdue cards, deck size).
+5. **Reuse existing Puppy sync ledger:** Persist cosmetic/trophy unlocks and room themes via `users/{uid}/puppy/{eventId}` (`src/game/state.ts` + `src/game/sync.ts`) — no new `RecordCollection` and no new IndexedDB store.
