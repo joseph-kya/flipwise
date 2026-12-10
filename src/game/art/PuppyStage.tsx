@@ -131,7 +131,7 @@ type GiftScene = {
 };
 type Feedback = { key: number; action: Action; text: string; caption: string; duration: number };
 type Stroke = {
-  id: number; rect: DOMRect; head: SVGGElement | null; last: Point;
+  id: number; rect: DOMRect; head: HTMLElement | SVGElement | null; last: Point;
   distance: number; lastEffect: number; petting: boolean;
 };
 
@@ -251,7 +251,7 @@ export function PuppyStage({ breed, mood, gift, onPet, className, title, cosmeti
     skipClick.current = false;
     stroke.current = {
       id: event.pointerId, rect, last: { x: event.clientX, y: event.clientY },
-      head: event.currentTarget.querySelector<SVGGElement>('.pup-head'),
+      head: event.currentTarget.querySelector<HTMLElement | SVGElement>('.pup-head'),
       distance: 0, lastEffect: -Infinity, petting: false,
     };
   }

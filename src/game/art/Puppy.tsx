@@ -1,26 +1,31 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { CosmeticSlot, PuppyBreed, PuppyMood } from '../catalog';
 import { Cosmetic, CosmeticPaint } from './Cosmetic';
+import { GoldenClayPuppy } from './GoldenClayPuppy';
+import { useOffscreenPause } from './useOffscreenPause';
 import './game-art.css';
+
+export type PuppyAction = 'idle' | 'eating' | 'happy' | 'sleeping' | 'wiggle' | 'jump' | 'tilt'
+  | 'belly' | 'spin' | 'lick' | 'sneeze' | 'hopeful' | 'nuzzle' | 'petting'
+  | 'leap' | 'celebrate' | 'bathe' | 'shake' | 'proud';
 
 export interface PuppyProps {
   breed: PuppyBreed;
   mood: PuppyMood;
   stinky?: boolean;
   cosmetics?: Partial<Record<CosmeticSlot, string>>;
-  action?: 'idle' | 'eating' | 'happy' | 'sleeping' | 'wiggle' | 'jump' | 'tilt'
-    | 'belly' | 'spin' | 'lick' | 'sneeze' | 'hopeful' | 'nuzzle' | 'petting'
-    | 'leap' | 'celebrate' | 'bathe' | 'shake' | 'proud';
+  action?: PuppyAction;
   size?: number;
   className?: string;
   title?: string;
 }
 
-const coats = {
-  golden: {
-    light: '#ffe6ad', mid: '#edb76e', dark: '#bf773f', line: '#925632',
-    earLight: '#e9ac67', earDark: '#a55935', muzzle: '#fff0cc', muzzleShade: '#e7aa72',
-  },
+type SvgBreed = Exclude<PuppyBreed, 'golden'>;
+
+const coats: Record<SvgBreed, {
+  light: string; mid: string; dark: string; line: string;
+  earLight: string; earDark: string; muzzle: string; muzzleShade: string;
+}> = {
   cocoa: {
     light: '#c99473', mid: '#a36a50', dark: '#704333', line: '#57342e',
     earLight: '#9e664f', earDark: '#522f2a', muzzle: '#ebba98', muzzleShade: '#a86c53',
@@ -37,10 +42,20 @@ const torsos = {
   starving: 'M129 154C154 142 184 151 211 132C235 119 257 128 258 151C260 173 240 180 214 179L139 188C115 190 109 168 129 154Z',
 };
 
-export function Puppy({
+export function Puppy(props: PuppyProps) {
+  if (props.breed === 'golden') {
+    const { breed: _breed, ...rest } = props;
+    return <GoldenClayPuppy {...rest} />;
+  }
+  return <SvgPuppy {...props} breed={props.breed} />;
+}
+
+function SvgPuppy({
   breed, mood, stinky = false, cosmetics, action = 'idle', size = 320, className, title,
-}: PuppyProps) {
+}: Omit<PuppyProps, 'breed'> & { breed: SvgBreed }) {
   const id = `pup${useId()}`;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const paused = useOffscreenPause(svgRef);
   const paint = (name: string) => `url(#${id}-${name})`;
   const coat = coats[breed];
   const lean = mood === 'thin' || mood === 'starving';
@@ -58,15 +73,15 @@ export function Puppy({
     : 'M73 83C51 72 35 89 29 111C25 127 32 138 43 138C55 138 56 123 67 114L83 97Z';
   const nearEar = breed === 'cocoa'
     ? 'M127 76C153 75 171 99 172 123C175 152 160 170 145 165C131 161 141 140 134 125C130 113 114 92 127 76Z'
-    : breed === 'spotty'
-      ? 'M127 76C148 75 165 91 169 111C173 130 163 149 151 148C136 146 141 129 133 117C124 103 116 85 127 76Z'
-      : 'M127 75C149 76 164 94 165 112C168 124 164 135 155 140L153 145L149 140C139 140 143 123 134 115C123 105 116 84 127 75Z';
+    : 'M127 76C148 75 165 91 169 111C173 130 163 149 151 148C136 146 141 129 133 117C124 103 116 85 127 76Z';
   const neck = cosmetics?.neck;
   const head = cosmetics?.head;
 
   return <svg
+    ref={svgRef}
     className={['pup-art', className].filter(Boolean).join(' ')}
     data-breed={breed} data-mood={mood} data-action={action} data-sad={sad}
+    data-paused={paused ? 'true' : undefined}
     viewBox="0 0 320 218" width={size} height={size * 218 / 320}
     role={title ? 'img' : undefined} aria-hidden={title ? undefined : true} aria-labelledby={title ? `${id}-title` : undefined}
   >
@@ -145,7 +160,7 @@ export function Puppy({
 
     <g className="pup-head">
       <g transform={sad ? `translate(0 ${mood === 'starving' ? 9 : 5}) rotate(-4 100 149)` : sleeping ? 'translate(-4 12) rotate(-7 100 149)' : undefined}>
-        <g transform={neck === 'bowtie' ? 'translate(94 127) scale(.73 .72)' : 'translate(63 131) scale(1.02 .69)'}>
+        <g data-cosmetic-slot={neck ? 'neck' : undefined} data-cosmetic={neck} transform={neck === 'bowtie' ? 'translate(94 127) scale(.73 .72)' : 'translate(63 131) scale(1.02 .69)'}>
           {(neck === 'bandana-red' || neck === 'collar-gold' || neck === 'bowtie') && <Cosmetic id={neck} paint={id}/>}
         </g>
         <g transform={sad ? 'rotate(-10 68 90)' : undefined}>
@@ -168,8 +183,8 @@ export function Puppy({
             </g>
           </g>
         </g>
-        {head === 'party-hat' && <g transform="translate(60 12) rotate(-9 44 66) scale(.89 .87)"><Cosmetic id={head} paint={id}/></g>}
-        {head === 'grad-cap' && <g transform="translate(45 27) rotate(-7 54 48) scale(1.04 .88)"><Cosmetic id={head} paint={id}/></g>}
+        {head === 'party-hat' && <g data-cosmetic-slot="head" data-cosmetic={head} transform="translate(60 12) rotate(-9 44 66) scale(.89 .87)"><Cosmetic id={head} paint={id}/></g>}
+        {head === 'grad-cap' && <g data-cosmetic-slot="head" data-cosmetic={head} transform="translate(45 27) rotate(-7 54 48) scale(1.04 .88)"><Cosmetic id={head} paint={id}/></g>}
 
         <ellipse cx="53" cy="137" rx="13" ry="10" fill={paint('blush')}/>
         <ellipse cx="124" cy="139" rx="17" ry="11" fill={paint('blush')}/>
@@ -207,7 +222,7 @@ export function Puppy({
           <path d="m81 140 0 6" stroke="#755052" strokeWidth="1.7" strokeLinecap="round"/>
           <path d="M59 139h.01m5-2h.01m-2 7h.01m38-7h.01m6 2h.01m-4 4h.01" stroke={coat.line} opacity=".53" strokeWidth="1.9" strokeLinecap="round"/>
         </g>
-        {cosmetics?.face === 'glasses' && <g transform="translate(34 66)"><Cosmetic id="glasses" paint={id}/></g>}
+        {cosmetics?.face === 'glasses' && <g data-cosmetic-slot="face" data-cosmetic="glasses" transform="translate(34 66)"><Cosmetic id="glasses" paint={id}/></g>}
       </g>
     </g>
 
