@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReviewEvent } from '../reviewLogCore';
-import type { CosmeticSlot, PuppyBreed } from './catalog';
+import type { BossRewardItem, CosmeticSlot, PuppyBreed } from './catalog';
 import { gameRepository, type GameSnapshot } from './persistence';
 import { earnedPaws } from './points';
 import {
-  adopt, buy, createGameState, equip, feed, pawBalance, puppyCondition, setMode, unequip,
+  adopt, buy, createGameState, eligibleBossRewards, equip, feed, hasClearedBoss, pawBalance,
+  puppyCondition, recordBossClear, setMode, unequip, unlockBossReward,
   type GameMode, type GameRejection, type GameResult, type GameState, type PuppyCondition,
 } from './state';
 
@@ -30,6 +31,13 @@ export class GameActionError extends Error {
   }
 }
 
+export interface BossClearResult {
+  state: GameState;
+  scopeId: string;
+  firstClear: boolean;
+  unlockedRewards: BossRewardItem[];
+}
+
 export interface GameActions {
   adopt(breed: PuppyBreed, name?: string): GameState;
   setMode(mode: GameMode): GameState;
@@ -37,6 +45,8 @@ export interface GameActions {
   feed(itemId: string): GameState;
   equip(itemId: string): GameState;
   unequip(slot: CosmeticSlot): GameState;
+  recordBossClear(scopeId: string): BossClearResult;
+  unlockBossReward(rewardId: string): GameState;
 }
 
 export interface GameApi {
@@ -92,6 +102,21 @@ export function useGame(log: readonly ReviewEvent[] = emptyLog, timeZone?: strin
       feed: itemId => act((current, at, id) => feed(current, itemId, at, id)),
       equip: itemId => act((current, at, id) => equip(current, itemId, at, id)),
       unequip: slot => act((current, at, id) => unequip(current, slot, at, id)),
+      recordBossClear: (scopeId) => {
+        const trimmed = scopeId.trim();
+        let firstClear = false;
+        let currentState = act((current, at, id) => {
+          firstClear = !hasClearedBoss(current, trimmed);
+          return recordBossClear(current, trimmed, at, id);
+        });
+        const unlockedRewards: BossRewardItem[] = [];
+        for (const reward of eligibleBossRewards(currentState)) {
+          currentState = act((current, at, id) => unlockBossReward(current, reward.id, at, id));
+          unlockedRewards.push(reward);
+        }
+        return { state: currentState, scopeId: trimmed, firstClear, unlockedRewards };
+      },
+      unlockBossReward: rewardId => act((current, at, id) => unlockBossReward(current, rewardId, at, id)),
     };
   }, [studyLog, snapshot, timeZone]);
 

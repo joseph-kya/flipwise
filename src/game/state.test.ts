@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  adopt, buy, createGameState, DAY_MS, equip, feed, mergeGameStates, pawBalance,
-  puppyCondition, setMode, unequip, type GameResult, type GameState,
+  BOSS_REWARDS, bossClearItemId, bossScopeId, parseBossClearScope, SHOP_ITEMS,
+} from './catalog';
+import {
+  adopt, bossClearCount, buy, clearedBossScopes, createGameState, DAY_MS, eligibleBossRewards,
+  equip, feed, gameStateFromLedger, hasClearedBoss, mergeGameStates, ownedBossRewards, pawBalance,
+  puppyCondition, readGameEvent, recordBossClear, setMode, unequip, unlockBossReward,
+  type GameEvent, type GameResult, type GameState,
 } from './state';
 
 const START = Date.parse('2026-01-01T10:00:00Z');
@@ -135,5 +140,130 @@ describe('ledger merging', () => {
     expect(merged.puppy?.name).toBe('Dot');
     const back = unwrap(setMode(merged, 'classic', START - DAY_MS, '0'));
     expect(mergeGameStates(back, b).mode).toBe('classic');
+  });
+});
+
+describe('boss clears and cosmetic-only rewards on the Puppy ledger', () => {
+  it('records boss clears and unlocks cosmetic trophies/wearables at zero paw cost without affecting balance', () => {
+    const base = puppy();
+    const earned = 120;
+    expect(pawBalance(base, earned)).toBe(120);
+
+    // Requires a puppy and a non-empty scope
+    expect(recordBossClear(createGameState(), 'law/contracts', START, 'no-pup')).toMatchObject({ ok: false, reason: 'no-puppy' });
+    expect(recordBossClear(base, '   ', START, 'blank')).toMatchObject({ ok: false, reason: 'invalid-action' });
+    // Cannot buy Boss rewards with paws
+    expect(buy(base, 'boss-crown', 500, START, 'try-buy')).toMatchObject({ ok: false, reason: 'unknown-item' });
+    expect(SHOP_ITEMS.some((item) => item.id.startsWith('boss-'))).toBe(false);
+    expect(BOSS_REWARDS.every((reward) => reward.price === 0 && reward.kind === 'cosmetic')).toBe(true);
+
+    // First clear unlocks boss-trophy-spark (requiredClears = 1), leaves spent and balance untouched
+    const scope1 = bossScopeId('art-history', 'baroque');
+    expect(parseBossClearScope(bossClearItemId(scope1))).toBe('art-history/baroque');
+    expect(parseBossClearScope('bandana-red')).toBeNull();
+
+    let state = unwrap(recordBossClear(base, scope1, START + 1, 'clear-1'));
+    expect(hasClearedBoss(state, scope1)).toBe(true);
+    expect(bossClearCount(state)).toBe(1);
+    expect([...clearedBossScopes(state)]).toEqual(['art-history/baroque']);
+    expect(state.spent).toBe(0);
+    expect(pawBalance(state, earned)).toBe(120);
+
+    // Re-clearing the same scope is idempotent (writes no duplicate event)
+    const repeat = unwrap(recordBossClear(state, scope1, START + 2, 'clear-1-again'));
+    expect(repeat).toBe(state);
+    expect(repeat.ledger).toHaveLength(state.ledger.length);
+
+    // Milestone check: trophy 1 is eligible now; 3-clear ribbon is not yet eligible
+    expect(eligibleBossRewards(state).map((r) => r.id)).toEqual(['boss-trophy-spark']);
+    expect(unlockBossReward(state, 'boss-ribbon', START + 3, 'too-early')).toMatchObject({ ok: false, reason: 'invalid-action' });
+
+    state = unwrap(unlockBossReward(state, 'boss-trophy-spark', START + 4, 'unlock-trophy-1'));
+    expect(ownedBossRewards(state).map((r) => r.id)).toEqual(['boss-trophy-spark']);
+    expect(eligibleBossRewards(state)).toEqual([]);
+    expect(state.spent).toBe(0);
+    expect(pawBalance(state, earned)).toBe(120);
+
+    // Pure trophies cannot be equipped on puppy slots
+    expect(equip(state, 'boss-trophy-spark', START + 5, 'equip-trophy')).toMatchObject({ ok: false, reason: 'unknown-item' });
+
+    // Clear 2 more decks -> 3 total clears -> Champion Ribbon (neck wearable) becomes eligible and equippable
+    state = unwrap(recordBossClear(state, 'biology/genetics', START + 6, 'clear-2'));
+    state = unwrap(recordBossClear(state, 'economics/micro', START + 7, 'clear-3'));
+    expect(bossClearCount(state)).toBe(3);
+    expect(eligibleBossRewards(state).map((r) => r.id)).toEqual(['boss-ribbon']);
+
+    // Cannot equip before unlocking
+    expect(equip(state, 'boss-ribbon', START + 8, 'equip-unowned')).toMatchObject({ ok: false, reason: 'not-owned' });
+    state = unwrap(unlockBossReward(state, 'boss-ribbon', START + 9, 'unlock-ribbon'));
+    state = unwrap(equip(state, 'boss-ribbon', START + 10, 'equip-ribbon'));
+    expect(state.puppy?.equipped.neck).toBe('boss-ribbon');
+    expect(state.spent).toBe(0);
+    expect(pawBalance(state, earned)).toBe(120);
+  });
+
+  it('remains 100% replay-compatible with older clients that only know the original 5 event kinds and 3 slots', () => {
+    // Build a ledger with boss clears, trophy unlock, wearable boss cosmetic, and equip.
+    let modern = puppy();
+    modern = unwrap(recordBossClear(modern, 'history/antiquity', START + 1, 'b1'));
+    modern = unwrap(unlockBossReward(modern, 'boss-trophy-spark', START + 2, 't1'));
+    modern = unwrap(recordBossClear(modern, 'law/torts', START + 3, 'b2'));
+    modern = unwrap(recordBossClear(modern, 'music/harmony', START + 4, 'b3'));
+    modern = unwrap(unlockBossReward(modern, 'boss-ribbon', START + 5, 'r1'));
+    modern = unwrap(equip(modern, 'boss-ribbon', START + 6, 'e1'));
+
+    // Serialize through JSON as Firestore/localStorage would deliver to an older client.
+    const wireEvents = JSON.parse(JSON.stringify(modern.ledger)) as unknown[];
+
+    // Simulate a strict pre-PR-3 older client reader & replayer (only original 5 kinds, 3 slots, original SHOP_ITEMS).
+    const legacySlots = new Set(['neck', 'head', 'face']);
+    const legacyValidTime = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+    const legacyRead = (raw: unknown): GameEvent | null => {
+      if (!raw || typeof raw !== 'object') return null;
+      const e = raw as Record<string, unknown>;
+      if (typeof e.id !== 'string' || !e.id || e.id.includes('/') || !legacyValidTime(e.at)) return null;
+      if (e.kind === 'adopt' && typeof e.breed === 'string' && typeof e.name === 'string') {
+        return { id: e.id, at: e.at, kind: 'adopt', breed: e.breed as 'cocoa', name: e.name };
+      }
+      if (e.kind === 'mode' && (e.mode === 'classic' || e.mode === 'game')) {
+        return { id: e.id, at: e.at, kind: 'mode', mode: e.mode };
+      }
+      if (e.kind === 'purchase' && typeof e.itemId === 'string' && legacyValidTime(e.price) &&
+        (e.itemKind === 'food' || e.itemKind === 'cosmetic')) {
+        return { id: e.id, at: e.at, kind: 'purchase', itemId: e.itemId, itemKind: e.itemKind, price: e.price };
+      }
+      if (e.kind === 'equip' && typeof e.slot === 'string' && legacySlots.has(e.slot) &&
+        (typeof e.itemId === 'string' || e.itemId === null)) {
+        return { id: e.id, at: e.at, kind: 'equip', slot: e.slot as 'neck' | 'head' | 'face', itemId: e.itemId };
+      }
+      return null;
+    };
+
+    const parsedByOlderClient = wireEvents.map(legacyRead);
+    expect(parsedByOlderClient.every((event) => event !== null)).toBe(true);
+    // Current readGameEvent agrees with the legacy parser on every event.
+    expect(wireEvents.map(readGameEvent)).toEqual(parsedByOlderClient);
+
+    const olderState = gameStateFromLedger(parsedByOlderClient as GameEvent[]);
+    expect(olderState.spent).toBe(0);
+    expect(pawBalance(olderState, 75)).toBe(75);
+    expect(olderState.owned).toEqual([
+      'boss-clear:history/antiquity',
+      'boss-trophy-spark',
+      'boss-clear:law/torts',
+      'boss-clear:music/harmony',
+      'boss-ribbon',
+    ]);
+    expect(olderState.puppy?.equipped.neck).toBe('boss-ribbon');
+
+    // Older client buys kibble offline and merges back with the newer device: nothing is lost and spent stays 20.
+    const olderOfflineBuy = unwrap(buy(olderState, 'kibble', 75, START + 10, 'legacy-kibble'));
+    const converged = mergeGameStates(modern, olderOfflineBuy);
+    expect(converged.spent).toBe(20);
+    expect(pawBalance(converged, 75)).toBe(55);
+    expect(converged.inventory.kibble).toBe(1);
+    expect(bossClearCount(converged)).toBe(3);
+    expect(ownedBossRewards(converged).map((r) => r.id)).toEqual(['boss-trophy-spark', 'boss-ribbon']);
+    expect(mergeGameStates(olderOfflineBuy, modern)).toEqual(converged);
   });
 });
