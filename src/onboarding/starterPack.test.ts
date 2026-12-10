@@ -36,6 +36,25 @@ describe('AI & Robotics starter set', () => {
     expect(data.media).toEqual({});
   });
 
+  it('orders lectures by unit number, with subunits after their unit and unnumbered titles last', () => {
+    const units = pack.subjects.map((subject) =>
+      subject.lectures.map((lecture) => lecture.title.match(/^\d+(?:\.\d+)?(?=\s)/)?.[0] ?? null),
+    );
+    expect(units).toEqual([
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
+      ['1', '2', '3', '3', '4', '4', '5', '5', '6', '6', '7', '7', '8', '9', '9', '10', '11'],
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15'],
+      ['1', '2', '3', '4', '5', '5.1', '5.2', '6', '7', '8', '9', null],
+    ]);
+    const robotics = pack.subjects.find((subject) => subject.name === 'Introduction to Robotics')!;
+    expect(robotics.lectures.slice(2, 6).map((lecture) => lecture.title)).toEqual([
+      '3 Actuators',
+      '3 Actuators (26W)',
+      '4 Operation, Simulation and Communication of Robots',
+      '4 Measurement Algorithms',
+    ]);
+  });
+
   it('adding the pack twice upserts: same card count, no duplicates', async () => {
     const dev = await makeDevice('starter-twice');
     const once = await addStarter(dev);
