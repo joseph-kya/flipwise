@@ -106,6 +106,8 @@
 @media (prefers-reduced-motion: no-preference) {
   :root[data-motion="full"] .pup-stage {
     .pup-lean { transition: transform 180ms var(--ease-out); animation: pup-breathe 4s ease-in-out infinite; }
+    .pup-lean, .pup-body { transform-style: preserve-3d; }
+    .pup-accessory { translate: 0 0 4px; }
     .pup-body { transition: transform 240ms var(--ease-out); }
     &[data-paused] .pup-lean { animation-play-state: paused; }
 

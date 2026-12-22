@@ -22,6 +22,12 @@
 
 :root[data-game="on"] .topbar { background: var(--gm-paper); }
 :root[data-game="on"] .topbar-inner { max-width: 1280px; }
+:root[data-game="on"] .safety-banner-actions > * {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+:root[data-game="on"] .safety-banner-title { color: var(--gm-ink); }
 :root[data-game="on"] .tabbar {
   --tabbar-bg: light-dark(rgb(255 249 240 / 88%), rgb(32 24 20 / 90%));
   --tabbar-fg-active: var(--gm-accent);
@@ -129,6 +135,7 @@
 
 @media (max-width: 374px) {
   .gm-tools button { font-size: var(--text-xs); padding: 0 9px; gap: 4px; }
+  .gm-tools .item-art { display: none; }
   .gm-tools .gm-buddy { padding: 0; font-size: var(--text-base); }
 }
 
@@ -188,6 +195,7 @@
   .gm-study .home-count { font-size: 3.75rem; }
   .gm-study .home-actions { margin-top: 8px; }
   .gm-layout .room-art picture img { object-fit: fill; }
+  .gm-layout .room-puppy { bottom: max(11%, 80px); }
   .gm-layout .room-art::after {
     background: linear-gradient(var(--gm-paper) 32%, transparent 56%);
   }

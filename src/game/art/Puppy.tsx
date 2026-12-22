@@ -34,7 +34,7 @@ export interface PuppyProps {
 // accessory images, including their transparent margins.
 const fit: Record<string, [left: number, top: number, width: number, angle: number]> = {
   'scarf-knit': [24, 41, 40, 4],
-  'bandana-star': [26, 42, 35, 4],
+  'bandana-star': [28, 43, 32, 4],
   bowtie: [32, 43, 21, 6],
   goggles: [23.5, 8.5, 40, -5],
   beret: [26, -5, 37, 4],
