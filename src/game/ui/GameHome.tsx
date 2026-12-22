@@ -178,7 +178,7 @@ function CareSheetContent({
       {tab === 'buddy' && (
         <div className="gm-buddy-panel">
           <div className="gm-adopt-stage" aria-hidden="true">
-            <Puppy key={breed} breed={breed} mood="happy" action="happy" cosmetics={pup.equipped} size={184} />
+            <Puppy key={breed} breed={breed} expression="happy" cosmetics={pup.equipped} size={184} />
           </div>
           <div className="gm-breeds" role="radiogroup" aria-label="Choose companion">
             {PUPPY_BREEDS.map((b) => (
@@ -194,7 +194,7 @@ function CareSheetContent({
                   if (!name.trim() || name.trim() === prevDefault) setName(b.name);
                 }}
               >
-                <Puppy breed={b.id} mood="happy" size={64} />
+                <Puppy breed={b.id} size={64} />
                 <span className="gm-breed-name">{b.name}</span>
               </button>
             ))}
@@ -309,11 +309,9 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
         <Room>
           <PuppyStage
             breed={pup.breed}
-            mood={mood}
             cosmetics={pup.equipped}
             title={pup.name}
-            gift={gift}
-            className="gm-home-pup"
+            treat={gift?.key ?? 0}
           />
         </Room>
       </div>
@@ -394,7 +392,6 @@ export function GameHome({ game, children }: { game: GameApi; children: ReactNod
           }}
           onEquip={(item) => {
             setSheet(null);
-            showGift(item.id);
           }}
           onBuddySaved={(savedName) => {
             setSheet(null);

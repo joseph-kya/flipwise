@@ -17,7 +17,7 @@ export interface ItemArtProps {
   className?: string;
 }
 
-const ITEM_SPRITES: Readonly<Record<string, string>> = {
+export const ITEM_SPRITES: Readonly<Record<string, string>> = {
   treat: itemTreatUrl,
   kibble: itemKibbleUrl,
   steak: itemSteakUrl,

@@ -220,12 +220,12 @@
   z-index: -1;
 }
 
-.gm-home .gm-home-pup {
+.gm-home .pup-stage {
   width: 100%;
   pointer-events: auto;
 }
 
-.gm-home-pup:focus-visible {
+.gm-home .pup-stage:focus-visible {
   outline-offset: -6px;
 }
 
@@ -433,7 +433,7 @@
     left: 50%;
     bottom: calc(108px + env(safe-area-inset-bottom));
     width: min(62%, 34cqh, 250px);
-    transform: translateX(-50%);
+    translate: -50% 0;
   }
 }
 
@@ -504,7 +504,7 @@
     left: 43%;
     bottom: 8.5%;
     width: min(46%, 52cqh, 336px);
-    transform: translateX(-50%);
+    translate: -50% 0;
   }
 
   .gm-study,

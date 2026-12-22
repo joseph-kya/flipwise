@@ -1,486 +1,146 @@
-/* ---------- 3D Soft-Clay Puppy Diorama Art & Motion ----------
-   Hardware-accelerated transform/opacity animations only.
-   Custom curves aligned with Flipwise tokens (--ease-out, --ease-spring-pop).
-   Full prefers-reduced-motion & data-motion="reduced"|"off" support. */
-
-.pup-art,
-.item-art {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  flex: none;
-  user-select: none;
-  -webkit-user-drag: none;
-}
-
-.item-art {
-  object-fit: contain;
-  filter: drop-shadow(0 6px 10px rgba(48, 22, 8, 0.22));
-}
-
-/* Unified 3D soft-clay whole-pose puppy stage */
-.pup-clay {
-  position: relative;
-  width: var(--pup-size, 320px);
-  aspect-ratio: 1 / 1;
-  overflow: visible;
-}
-
-.pup-tilt-shell {
-  width: 100%;
-  transition: transform 280ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-  transform-style: preserve-3d;
-}
-
-/* Soft grounded contact shadow anchoring all four paws onto the braided rug */
-.pup-ground {
-  position: absolute;
-  left: 18%;
-  right: 14%;
-  bottom: 7.5%;
-  height: 11%;
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse at center,
-    rgba(46, 22, 12, 0.42) 0%,
-    rgba(46, 22, 12, 0.20) 52%,
-    rgba(46, 22, 12, 0) 78%
-  );
-  transform-origin: center center;
-  transition: transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    opacity 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-  pointer-events: none;
-}
-
-.pup-figure {
-  position: absolute;
-  inset: 0;
-  transform-origin: 48% 88%;
-  transition: transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-  pointer-events: none;
-}
-
-.pup-body {
-  position: absolute;
-  inset: 0;
-  transform-origin: 48% 88%;
-  animation: pup-breathe 3.8s ease-in-out infinite;
-  pointer-events: none;
-}
-
-.pup-clay[data-mood="cozy"] .pup-body,
-.pup-clay[data-action="cozy"] .pup-body {
-  animation-duration: 5.2s;
-}
-
-.pup-pose-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  opacity: 0;
-  transition: opacity 190ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-  pointer-events: none;
-  filter: drop-shadow(0 8px 16px rgba(38, 18, 8, 0.14));
-}
-
-.pup-pose-img.is-active {
-  opacity: 1;
-}
-
-.pup-acc-img {
-  position: absolute;
-  height: auto;
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-drag: none;
-  filter: drop-shadow(0 4px 6px rgba(38, 18, 8, 0.26));
-  transition: transform 220ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
-    opacity 180ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-/* Gentle breathing + alive micro-sway */
-@keyframes pup-breathe {
-  0%, 100% { transform: scale(1, 1) rotate(0deg); }
-  50% { transform: scale(1.016, 1.028) translateY(-0.6%) rotate(0.45deg); }
-}
-
-/* Tactile press squash before spring bounce */
-.pup-stage:active .pup-figure {
-  transform: scale(1.035, 0.945) translateY(1.2%);
-  transition: transform 95ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
-
-/* Expressive action choreographies (whole-figure spring squash & stretch — zero seams!) */
-.pup-clay[data-action="wiggle"] .pup-figure {
-  animation: pup-wiggle 640ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-
-.pup-clay[data-action="hop"] .pup-figure {
-  animation: pup-hop 640ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-.pup-clay[data-action="hop"] .pup-ground {
-  animation: pup-air-shadow 640ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-
-.pup-clay[data-action="joy"] .pup-figure {
-  animation: pup-joy 820ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-.pup-clay[data-action="joy"] .pup-ground {
-  animation: pup-air-shadow 820ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-
-.pup-clay[data-action="eating"] .pup-figure {
-  animation: pup-munch 340ms ease-in-out 2;
-}
-
-.pup-clay[data-action="proud"] .pup-figure {
-  animation: pup-proud 740ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-
-.pup-clay[data-action="happy"] .pup-figure {
-  animation: pup-happy-pop 520ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-
-.pup-clay[data-action="hopeful"] .pup-figure {
-  animation: pup-hopeful 760ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) both;
-}
-
-.pup-clay[data-action="petting"] .pup-figure {
-  transform: scale(1.03, 0.97) translateY(0.8%) rotate(-1.5deg);
-}
-
-@keyframes pup-wiggle {
-  0%, 100% { transform: none; }
-  16% { transform: scale(1.045, 0.94) rotate(-2.5deg); }
-  38% { transform: translateY(-4.5%) scale(0.97, 1.045) rotate(3.2deg); }
-  60% { transform: translateY(-1.5%) scale(1.02, 0.985) rotate(-2.4deg); }
-  80% { transform: rotate(1.1deg); }
-}
-
-@keyframes pup-hop {
-  0%, 100% { transform: none; }
-  14% { transform: translateY(1.5%) scale(1.06, 0.91); }
-  42% { transform: translateY(-12%) rotate(-3.5deg) scale(0.96, 1.055); }
-  68% { transform: translateY(1.8%) rotate(1.2deg) scale(1.05, 0.935); }
-  84% { transform: translateY(-2%) scale(0.99, 1.015); }
-}
-
-@keyframes pup-joy {
-  0%, 100% { transform: none; }
-  12% { transform: translateY(1.5%) scale(1.065, 0.905); }
-  34% { transform: translateY(-14%) rotate(-5deg) scale(0.96, 1.06); }
-  54% { transform: translateY(-9%) rotate(5deg) scale(0.98, 1.03); }
-  74% { transform: translateY(2%) scale(1.055, 0.93); }
-  88% { transform: translateY(-2.5%) rotate(-1deg); }
-}
-
-@keyframes pup-munch {
-  0%, 100% { transform: none; }
-  38% { transform: translateY(1.5%) scale(1.035, 0.96) rotate(-1.6deg); }
-  72% { transform: translateY(-2.2%) scale(0.985, 1.025) rotate(1.2deg); }
-}
-
-@keyframes pup-proud {
-  0%, 100% { transform: none; }
-  24% { transform: translateY(-4%) rotate(-3deg) scale(1.03, 1.04); }
-  56% { transform: translateY(-6%) rotate(3deg) scale(1.035, 1.03); }
-  82% { transform: translateY(0.8%) scale(1.02, 0.98); }
-}
-
-@keyframes pup-happy-pop {
-  0%, 100% { transform: none; }
-  22% { transform: scale(1.04, 0.95); }
-  55% { transform: translateY(-4.5%) scale(0.985, 1.035); }
-  82% { transform: translateY(0.5%) scale(1.015, 0.988); }
-}
-
-@keyframes pup-hopeful {
-  0%, 100% { transform: none; }
-  32% { transform: translateY(-2.5%) rotate(4deg) scale(1.02, 1.02); }
-  68% { transform: translateY(-2%) rotate(3deg) scale(1.015, 1.015); }
-}
-
-@keyframes pup-air-shadow {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  42% { transform: scale(0.74, 0.80); opacity: 0.44; }
-}
-
-/* ---------- Dual-Atmosphere 3D Soft-Clay Room ---------- */
+/* Room and puppy share a coordinate system, including the floor on short phones. */
 .room-art {
   position: relative;
   isolation: isolate;
-  width: 100%;
-  height: 100%;
-  min-height: 260px;
-  overflow: hidden;
   container-type: size;
-  background: light-dark(#cfa083, #231814);
+  overflow: hidden;
+  background: light-dark(#eac4a1, #271912);
 }
 
-.room-scene,
-.room-backdrop {
+.room-art picture,
+.room-art picture img {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-}
-
-.room-backdrop-img {
-  display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
   object-fit: cover;
   object-position: center bottom;
-  user-select: none;
-  -webkit-user-drag: none;
 }
 
-.room-layer-day {
-  opacity: 1;
-}
-
-.room-layer-night {
-  opacity: 0;
-  transition: opacity 320ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
-}
+.room-night { opacity: 0; }
+:root:is([data-theme="dark"], [data-theme="black"]) .room-night { opacity: 1; }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .room-layer-night {
-    opacity: 1;
-  }
-}
-
-:root[data-theme="dark"] .room-layer-night,
-:root[data-theme="black"] .room-layer-night {
-  opacity: 1;
-}
-
-/* Subtle top atmospheric scrim on mobile so Study hero typography hits >= 7:1 contrast */
-.room-top-scrim {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 54%;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 244, 232, 0.86) 0%,
-    rgba(255, 239, 222, 0.72) 48%,
-    rgba(255, 234, 214, 0.22) 82%,
-    transparent 100%
-  );
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .room-top-scrim {
-    background: linear-gradient(
-      180deg,
-      rgba(22, 14, 11, 0.72) 0%,
-      rgba(26, 17, 13, 0.48) 54%,
-      rgba(26, 17, 13, 0.14) 84%,
-      transparent 100%
-    );
-  }
-}
-
-:root[data-theme="dark"] .room-top-scrim,
-:root[data-theme="black"] .room-top-scrim {
-  background: linear-gradient(
-    180deg,
-    rgba(22, 14, 11, 0.72) 0%,
-    rgba(26, 17, 13, 0.48) 54%,
-    rgba(26, 17, 13, 0.14) 84%,
-    transparent 100%
-  );
-}
-
-@media (min-width: 768px) {
-  .room-top-scrim {
-    display: none;
-  }
+  :root:not([data-theme="light"]) .room-night { opacity: 1; }
 }
 
 .room-puppy {
   position: absolute;
-  left: 50%;
-  bottom: 9%;
-  width: min(56%, 56cqh, 390px);
-  transform: translateX(-56%);
-  display: grid;
-  place-items: end center;
+  width: min(78cqw, 39cqh, 360px);
+  bottom: 12%;
+  left: 49%;
+  translate: -50% 0;
 }
 
-.room-puppy > .pup-art,
-.room-puppy > .pup-stage {
-  width: 100%;
+@media (min-width: 768px) {
+  .room-puppy {
+    left: 44%;
+    bottom: 6%;
+    width: 52%;
+  }
 }
 
-/* ---------- Interactive Puppy Stage ---------- */
-.pup-stage {
+.pup-stage,
+.pup-art {
   display: block;
   position: relative;
-  padding: 0;
-  border: 0;
-  border-radius: 36%;
+  aspect-ratio: 1;
   max-width: 100%;
-  min-width: 0;
-  background: transparent;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: none;
   user-select: none;
+}
+
+.pup-stage {
+  width: 100%;
+  border-radius: 40%;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  --pup-ease: var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
 .pup-stage:focus-visible {
-  outline: 2px solid #fff4d5;
-  outline-offset: -4px;
-  box-shadow: 0 0 0 5px rgba(196, 86, 26, 0.45);
+  outline: 3px solid white;
+  box-shadow: 0 0 0 6px #542e16;
 }
 
-.pup-stage .pup-art {
-  width: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
+.pup-stage > * { pointer-events: none; }
 
-.pup-stage-effects {
+.pup-lean,
+.pup-body,
+.pup-pose {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
-  pointer-events: none;
+  transform-origin: 48% 88%;
 }
 
-.pup-stage-gift,
-.pup-stage-bubble {
-  pointer-events: none;
-}
-
-.pup-stage-announcement {
+.pup-ground {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  left: 24%;
+  bottom: 10%;
+  width: 54%;
+  height: 10%;
+  background: #29130885;
+  border-radius: 50%;
+  filter: blur(5px);
 }
 
-.pup-stage-gift {
+.pup-pose { filter: drop-shadow(0 2px 2px #32180340); }
+.pup-accessory { position: absolute; filter: drop-shadow(0 2px 2px #30140152); }
+[data-cosmetic="crown-gold"] { clip-path: polygon(0 0, 100% 0, 100% 66%, 80% 70%, 60% 72%, 40% 73%, 20% 73%, 0 72%); }
+.item-art { object-fit: contain; }
+
+.pup-heart {
   position: absolute;
-  width: 24%;
-  transform: translate(-50%, -50%);
-  z-index: 8;
+  top: 10%;
+  left: 76%;
+  color: #d23349;
+  font: 700 clamp(24px, 5cqw, 36px)/1 system-ui;
+  text-shadow: 0 1px 3px #fff2dd;
+  opacity: 0;
 }
 
-.pup-stage-gift .item-art {
-  width: 100%;
-  height: auto;
-  animation: pup-gift-flight 360ms var(--pup-ease) both;
+.pup-stage:not([data-expression="idle"]) .pup-heart { opacity: 1; }
+.pup-biscuit { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="full"] .pup-stage {
+    .pup-lean { transition: transform 180ms var(--ease-out); animation: pup-breathe 4s ease-in-out infinite; }
+    .pup-body { transition: transform 240ms var(--ease-out); }
+    &[data-paused] .pup-lean { animation-play-state: paused; }
+
+    &[data-expression="happy"] .pup-body { transform: scale(1.015, 1.035) rotate(-1.5deg); }
+    &:active .pup-body {
+      transform: scale(1.035, 0.95);
+      transition-duration: 100ms;
+    }
+
+    .pup-heart { transform: translateY(28%) scale(0.94); transition: opacity 140ms ease, transform 220ms var(--ease-out); }
+    &:not([data-expression="idle"]) .pup-heart { transform: none; }
+
+    .pup-biscuit {
+      display: block;
+      position: absolute;
+      width: 19%;
+      top: 35%;
+      left: 31%;
+      animation: pup-treat 360ms var(--ease-out) both;
+    }
+  }
 }
 
-@keyframes pup-gift-flight {
-  0% { transform: translate(92%, -46%) rotate(18deg) scale(0.86); opacity: 0; }
-  18% { opacity: 1; }
-  52% { transform: translate(38%, -92%) rotate(-10deg) scale(1.06); }
-  88% { opacity: 1; }
-  100% { transform: translate(0, 0) rotate(0deg) scale(0.78); opacity: 0; }
+@keyframes pup-breathe {
+  50% { scale: 1.005 1.012; }
 }
 
-.pup-stage-particle {
-  animation: pup-float 920ms var(--pup-ease) var(--delay) both;
-  transform-origin: 0 0;
+@keyframes pup-treat {
+  from { opacity: 0; transform: translate(170%, 100%) rotate(25deg); }
+  35% { opacity: 1; transform: translate(95%, -40%) rotate(-12deg); }
+  80% { opacity: 1; }
+  to { opacity: 0; transform: scale(0.9); }
 }
 
-.pup-stage-particle:is([data-effect="crumb"], [data-effect="confetti"]) {
-  animation: pup-scatter 900ms var(--pup-ease) var(--delay) both;
-}
-
-@keyframes pup-float {
-  0% { transform: translate(0, 0) scale(calc(var(--particle-size) * 0.72)); opacity: 0; }
-  14% { opacity: 1; }
-  58% { transform: translate(calc(var(--dx) * 0.78), calc(var(--dy) * 0.78)) rotate(calc(var(--spin) * 0.7)) scale(var(--particle-size)); opacity: 0.94; }
-  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--spin)) scale(calc(var(--particle-size) * 0.82)); opacity: 0; }
-}
-
-@keyframes pup-scatter {
-  0% { transform: translate(0, 0) scale(calc(var(--particle-size) * 0.75)); opacity: 0; }
-  12% { opacity: 1; }
-  48% { transform: translate(calc(var(--dx) * 0.72), var(--dy)) rotate(calc(var(--spin) * 0.6)) scale(var(--particle-size)); }
-  76% { opacity: 0.9; }
-  100% { transform: translate(var(--dx), var(--fall)) rotate(var(--spin)) scale(calc(var(--particle-size) * 0.8)); opacity: 0; }
-}
-
-.pup-stage-bubble {
-  position: absolute;
-  isolation: isolate;
-  left: 52%;
-  top: 6%;
-  padding: 0.34em 0.78em;
-  border: 1px solid light-dark(rgba(232, 184, 140, 0.85), rgba(255, 206, 158, 0.35));
-  border-radius: 999px;
-  background: light-dark(rgba(255, 248, 238, 0.95), rgba(54, 36, 28, 0.94));
-  color: light-dark(#5b311d, #ffead4);
-  box-shadow: 0 8px 20px -8px rgba(46, 20, 8, 0.38);
-  font: 700 clamp(0.78rem, 3.2vw, 0.94rem)/1.18 var(--font-sans, system-ui, sans-serif);
-  white-space: nowrap;
-  transform-origin: 18% 100%;
-  z-index: 9;
-  animation: pup-bubble-in 210ms var(--pup-ease) both,
-    var(--pup-bubble-exit, none) 150ms ease-out var(--pup-bubble-hold, 0ms) forwards;
-}
-
-.pup-stage-bubble[data-symbol] {
-  padding: 0.28em 0.56em;
-  color: #e45c6e;
-  font-size: clamp(0.9rem, 3.8vw, 1.1rem);
-}
-
-@keyframes pup-bubble-in {
-  from { transform: translate(-2px, 6px) scale(0.92); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-
-@keyframes pup-bubble-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes pup-bubble-out { from { opacity: 1; } to { opacity: 0; } }
-
-/* Offscreen pause & reduced motion */
-:is(.pup-art, .room-art)[data-paused="true"] :is(*, *::before, *::after) {
-  animation-play-state: paused !important;
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"]) .pup-art *,
-:root:is([data-motion="reduced"], [data-motion="off"]) .pup-tilt-shell {
-  animation: none !important;
-  transition: opacity 180ms ease !important;
-  transform: none !important;
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"]) :is(.pup-stage-effects, .pup-stage-gift) {
-  display: none;
-}
-
-:root[data-motion="reduced"] .pup-stage-bubble {
-  animation-name: pup-bubble-fade, var(--pup-bubble-exit, none);
-}
-
-:root[data-motion="off"] .pup-stage-bubble {
-  animation: none;
-}
-
+:root:is([data-motion="reduced"], [data-motion="off"]) .pup-lean { transform: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .pup-art *,
-  .pup-tilt-shell {
-    animation: none !important;
-    transition: opacity 180ms ease !important;
-    transform: none !important;
-  }
-  :is(.pup-stage-effects, .pup-stage-gift) {
-    display: none;
-  }
-  .pup-stage-bubble {
-    animation-name: pup-bubble-fade, var(--pup-bubble-exit, none);
-  }
+  .pup-lean { transform: none !important; }
 }

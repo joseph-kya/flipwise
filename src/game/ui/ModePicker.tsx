@@ -45,7 +45,7 @@ export function ModePicker({
         )}
         <div className="ob-card gm-adopt">
           <div className="gm-adopt-stage" aria-hidden="true">
-            <Puppy key={breed} breed={breed} mood="happy" action="happy" size={196} />
+            <Puppy key={breed} breed={breed} expression="happy" size={196} />
           </div>
           <div className="gm-breeds" role="radiogroup" aria-label="Companion coat">
             {PUPPY_BREEDS.map((b) => (
@@ -61,7 +61,7 @@ export function ModePicker({
                   if (!name.trim() || name.trim() === prevDefault) setName(b.name);
                 }}
               >
-                <Puppy breed={b.id} mood="happy" size={64} />
+                <Puppy breed={b.id} size={64} />
                 <span className="gm-breed-name">{b.name}</span>
               </button>
             ))}
@@ -120,7 +120,7 @@ export function ModePicker({
           onClick={() => setView('puppy')}
         >
           <span className="gm-mode-icon gm-mode-pup-thumb" aria-hidden="true">
-            <Puppy breed={breed} mood="happy" size={50} />
+            <Puppy breed={breed} size={50} />
           </span>
           <span className="gm-mode-copy">
             <span className="gm-mode-title">Game mode</span>
