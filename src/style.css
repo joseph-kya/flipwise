@@ -173,6 +173,9 @@
   --surface: #121214;
   --surface-subtle: #1c1c1e;
 }
+:root[data-theme="black"] .tabbar {
+  --tabbar-bg: rgba(24, 24, 28, 0.82);
+}
 :root[data-text-size="sm"] {
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
@@ -329,11 +332,31 @@ textarea:focus-visible,
 .nav-link[aria-current="page"] { color: var(--accent); }
 @media (max-width: 860px) { .nav-link svg { display: none; } }
 
-/* Phone navigation stays legible when long pages scroll under it. */
+/* Floating frosted bottom tab capsule (mobile; hidden >= 768px) */
 .tabbar {
-  position: fixed; inset-inline: 0; bottom: 0; z-index: 20;
-  padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
-  background: var(--chrome); border-top: 1px solid var(--separator);
+  --tabbar-bg: light-dark(rgba(255, 255, 255, 0.80), rgba(30, 39, 56, 0.80));
+  --tabbar-border: light-dark(rgba(15, 23, 42, 0.08), rgba(255, 255, 255, 0.12));
+  --tabbar-shadow-far: light-dark(rgba(15, 23, 42, 0.14), rgba(0, 0, 0, 0.54));
+  --tabbar-shadow-near: light-dark(rgba(15, 23, 42, 0.06), rgba(0, 0, 0, 0.30));
+  --tabbar-pill-bg: light-dark(
+    color-mix(in srgb, var(--accent) 12%, transparent),
+    color-mix(in srgb, var(--accent) 16%, transparent)
+  );
+  position: fixed;
+  inset-inline: 0;
+  margin-inline: auto;
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 4px));
+  z-index: 20;
+  width: min(420px, calc(100% - 2 * var(--page-pad)));
+  padding: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--tabbar-bg);
+  border: 1px solid var(--tabbar-border);
+  box-shadow:
+    0 12px 32px -8px var(--tabbar-shadow-far),
+    0 2px 8px var(--tabbar-shadow-near);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
 }
 .tabbar-inner {
   --tab-count: 4;
@@ -352,6 +375,10 @@ textarea:focus-visible,
   background: var(--accent-tint);
   pointer-events: none;
   transition: transform 340ms var(--ease-spring);
+}
+.tabbar .tabbar-indicator {
+  border-radius: var(--radius-pill);
+  background: var(--tabbar-pill-bg);
 }
 @media (prefers-reduced-motion: no-preference) {
   :root[data-motion="full"] :is(.tab-item, .nav-link)[aria-current="page"] svg {
@@ -382,7 +409,7 @@ textarea:focus-visible,
 }
 .tab-item[aria-current="page"] { color: var(--accent); font-weight: 600; }
 .tab-item[aria-current="page"] .tab-icon svg { stroke-width: 1.95; }
-.tab-item:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
+.tab-item:focus-visible { outline-offset: -2px; }
 .tab-icon { display: inline-flex; align-items: center; justify-content: center; }
 .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
