@@ -116,7 +116,7 @@ export function ImportPage({
   const cards = preview?.subjects.reduce((sum, s) => sum + s.total, 0) ?? 0;
 
   return (
-    <div className="section-stack">
+    <div className="section-stack import-page">
       <PageHeader
         backHref={back?.href}
         backLabel={back?.label}

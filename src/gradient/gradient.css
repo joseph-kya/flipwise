@@ -88,7 +88,6 @@
   background-image: var(--grain); background-size: var(--grain-size);
   mix-blend-mode: overlay; opacity: var(--grain-opacity);
 }
-.ambient.home-backdrop::after,
 .ambient.practice-backdrop::after,
 .ob-stage > .ambient::after {
   background-image: var(--grain-soft);
@@ -139,13 +138,13 @@
 .ambient-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block;
   border-radius: inherit;
-  opacity: 0; transition: opacity 600ms var(--ease-out);
+  opacity: 0; transition: opacity var(--dur-base) var(--ease-out);
 }
 .ambient-canvas.is-ready { opacity: 1; }
+:root[data-gradient-motion="still"] .ambient-canvas { transition: none; }
 :root[data-gradient="off"] .ambient { display: none; }
 /* Allow vertical page scroll while letting horizontal/diagonal touches flow the gradient. */
 :root[data-gradient="on"] .hero-surface,
-:root[data-gradient="on"] .notes-hero,
 :root[data-gradient="on"] .caught-up,
 :root[data-gradient="on"] .complete-sheet,
 :root[data-gradient="on"] .ui-sheet {
@@ -168,20 +167,18 @@
 
 /* 1 · Today hero: always a deep card, white type on the deepened text side. */
 .group.hero-surface { position: relative; isolation: isolate; }
+.group.hero-surface > .ambient { z-index: -2; }
 :root[data-gradient="on"] .group.hero-surface {
-  /* No border: a transparent one let the deep base colour show as a dark 1px ring.
-     The edge is a faint inner highlight drawn above the gradient (see ::after below). */
   background: var(--g0); border: 0; color: #fff;
   overflow: hidden;
-  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--g0) 55%, transparent);
+  box-shadow: var(--surface-shadow);
   user-select: none; -webkit-user-select: none;
 }
-:root[data-gradient="on"] .notes-hero { user-select: none; -webkit-user-select: none; }
 :root[data-gradient="on"] .hero-surface .due-figure { color: #fff; }
 :root[data-gradient="on"] .hero-surface .due-label { color: rgba(255, 255, 255, .8); }
 :root[data-gradient="on"] .hero-surface .due-row { min-height: 148px; }
 :root[data-gradient="on"] .hero-surface .btn-primary {
-  background: #fff; color: var(--g0); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .45);
+  background: #fff; color: var(--g0);
 }
 :root[data-gradient="on"] .hero-surface :is(a, button):focus-visible {
   outline-color: #fff;
@@ -199,10 +196,6 @@
   color: #fff;
   border: 1px solid rgba(255, 255, 255, .22);
 }
-:root[data-gradient="on"] .subject-hero-surface .subject-orb {
-  box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 4px 12px rgba(0, 0, 0, .25);
-}
-
 /* Settings → Appearance → Gradients live interactive preview */
 .gradient-preview-surface {
   content-visibility: auto;
@@ -286,9 +279,10 @@
 :root[data-gradient="on"] .hero-surface.ai-entry-hero .ai-entry-sub,
 :root[data-gradient="on"] .hero-surface.empty-decks-hero .empty-decks-sub,
 :root[data-gradient="on"] .hero-surface.ai-entry-hero .ai-entry-chevron { color: rgba(255, 255, 255, .84); }
-:root[data-gradient="on"] .hero-surface.ai-import-hero .ai-step-card {
-  background: color-mix(in srgb, var(--g0) 48%, rgba(255, 255, 255, .08));
-  border-color: rgba(255, 255, 255, .16);
+/* Copy spans the bright side on these panels. Keep the scrim above Ambient. */
+:root[data-gradient="on"] .hero-surface:is(.ai-import-hero, .ai-entry-hero, .empty-decks-hero, .import-done-hero, .progress-hero)::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, transparent, rgb(5 12 35 / 58%)); pointer-events: none;
 }
 :root[data-gradient="on"] .hero-surface.ai-import-hero .ai-step-pill {
   background: rgba(255, 255, 255, .18);
@@ -302,59 +296,14 @@
   border: 1px solid rgba(255, 255, 255, .24);
 }
 
-/* 2 · Notes hero. Off: back to a plain page header. */
-.notes-hero { position: relative; isolation: isolate; }
-:root[data-gradient="on"] .notes-hero {
-  overflow: hidden; border-radius: var(--radius-md);
-  padding: var(--spacing-8) var(--spacing-5) var(--spacing-5);
-  min-height: 168px; display: flex; flex-direction: column; justify-content: flex-end;
-}
-/* Faint inner highlight on gradient cards, above the canvas (an inset box-shadow would sit under it). */
-:root[data-gradient="on"] .group.hero-surface::after,
-:root[data-gradient="on"] .notes-hero::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1);
-}
-:root[data-gradient="on"] .notes-hero .page-header-wrap { padding-inline: 0; }
-:root[data-gradient="on"] .notes-hero .page-title { color: #fff; }
-:root[data-gradient="on"] .notes-hero .page-eyebrow,
-:root[data-gradient="on"] .notes-hero .page-sub { color: rgba(255, 255, 255, .82); }
-
-/* 3 · Sheet headers, 4 · session complete, 5 · caught-up empty state: bands. */
+/* Sheet headers and caught-up state use bands. Completion uses a full field. */
 .ui-sheet { position: relative; isolation: isolate; }
-.complete-sheet { isolation: isolate; --ambient-h: 230px; }
+.complete-sheet { isolation: isolate; }
 .caught-up { position: relative; isolation: isolate; --ambient-h: 120px; }
-:root[data-gradient="on"] .complete-head::before { display: none; }
-:root[data-gradient="on"] .complete-sheet .sheet-handle,
 :root[data-gradient="on"] .ui-sheet[data-band="on"] .sheet-handle { background: rgba(255, 255, 255, .55); }
 
 .app { position: relative; isolation: isolate; }
 
-
-/* 6 · Subject marks: a static gradient orb per subject, in a 40px slot so rows keep their rhythm.
-   Same palette tokens and grain as the surfaces; no canvas, no animation. */
-.subject-orb {
-  --orb: 30px;
-  flex-shrink: 0; position: relative; overflow: hidden; isolation: isolate;
-  width: var(--orb); height: var(--orb); margin: calc((40px - var(--orb)) / 2);
-  border-radius: 50%;
-  background:
-    radial-gradient(60% 60% at 30% 25%, color-mix(in srgb, #fff 28%, transparent), transparent 70%),
-    radial-gradient(70% 70% at 78% 82%, color-mix(in srgb, var(--tile) 50%, var(--g0)), transparent 70%),
-    conic-gradient(from 210deg at 55% 55%,
-      var(--tile), color-mix(in srgb, var(--tile) 62%, var(--g2)), color-mix(in srgb, var(--tile) 58%, var(--g3)), var(--tile));
-  box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .1);
-}
-.subject-orb::after {
-  content: ''; position: absolute; inset: 0;
-  background-image: var(--grain); background-size: 90px; mix-blend-mode: overlay; opacity: .32;
-}
-.subject-orb-sm { --orb: 22px; margin: 3px; }
-.subject-orb-lg { --orb: 44px; margin: 6px; }
-:root[data-theme="black"] .subject-orb { box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); }
-:root[data-gradient="off"] .subject-orb { background: var(--tile); }
-:root[data-gradient="off"] .subject-orb::after { display: none; }
-@media (prefers-contrast: more) { .subject-orb { background: var(--tile); } .subject-orb::after { display: none; } }
 
 /* Reduced gradient (Settings → Appearance; variant="full": Home, practice): colour pools spread over the whole
    viewport on a soft diagonal, and the scrim is even, matching the shader's full mode. */
@@ -376,152 +325,29 @@
     var(--g0);
 }
 
-/* 7 · Home (Today) full-bleed gradient canvas */
-.ambient.home-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  border-radius: 0;
+/* Keep the signature animated grain mesh chromatic on Today and completion, with clean hairline framing and no outer glow. */
+:root[data-gradient-palette="ocean"] :is(.home-backdrop, .finish-backdrop) {
+  --g0: #0c1749; --g1: #343cdb; --g2: #11bfe0; --g3: #6372ff; --g4: #0b1340;
+  --g-deep: #101c61;
 }
-/* Onboarding's top/bottom edge veils (background shared with .ob-scrim in style.css). The field
-   itself is never dimmed; the due count and Study cluster get their own local veil below. */
-.home-backdrop-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
+:root[data-gradient="on"] .review-panel::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
 }
-/* Reduced gradient: the 48b85d6 veil, a subtle full-viewport radial over the calm even field. */
-.home-backdrop-scrim.is-reduced {
-  /* Even tint, no centre: a radial here read as a dark oval. */
-  background: color-mix(in srgb, var(--g-deep) 30%, transparent);
+:root[data-gradient="on"] .review-panel {
+  --label: #fff;
+  --label-secondary: #e8efff;
 }
-:root[data-gradient="off"] .home-backdrop-scrim { display: none; }
-:root[data-gradient="on"][data-home-bg="on"] .app-home {
-  background: transparent;
-  color: #fff;
-  touch-action: pan-y;
+:root[data-gradient="on"] .review-panel .deck-art { color: var(--g-deep); }
+:root[data-gradient="on"] .deck-art span {
+  background: rgb(255 255 255 / 24%);
+  border-color: rgb(255 255 255 / 44%);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 20%);
 }
-:root[data-gradient="on"][data-home-bg="on"] .topbar {
-  /* No backdrop-filter: over a live full-screen field it re-blurs the whole bar every shader
-     frame (the costliest layer at laptop sizes). The field is already soft, so a deeper tint
-     reads the same. */
-  background: color-mix(in srgb, var(--g0) 56%, transparent);
-  border-bottom-color: rgba(255, 255, 255, .14);
-}
-:root[data-gradient="on"][data-home-bg="on"] .brand,
-:root[data-gradient="on"][data-home-bg="on"] .nav-link[aria-current="page"],
-:root[data-gradient="on"][data-home-bg="on"] .nav-settings-btn[aria-current="page"] {
-  color: #fff;
-}
-:root[data-gradient="on"][data-home-bg="on"] .nav-link,
-:root[data-gradient="on"][data-home-bg="on"] .nav-settings-btn {
-  color: rgba(255, 255, 255, .78);
+:root[data-gradient="on"] .deck-art span:last-child { background: #fff; }
+:root[data-gradient="on"] .review-panel :is(.home-secondary, .home-catchup, .home-done-mark) {
+  background: rgb(0 0 0 / 24%); color: white;
 }
 @media (hover: hover) and (pointer: fine) {
-  :root[data-gradient="on"][data-home-bg="on"] .nav-link:hover,
-  :root[data-gradient="on"][data-home-bg="on"] .nav-settings-btn:hover {
-    background: rgba(255, 255, 255, .12);
-    color: #fff;
-  }
-}
-:root[data-gradient="on"][data-home-bg="on"] .tabbar {
-  --tabbar-bg: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--g0) 46%, rgba(255, 255, 255, 0.12)) 0%,
-    color-mix(in srgb, var(--g0) 58%, rgba(0, 0, 0, 0.1)) 100%
-  );
-  --tabbar-border: rgba(255, 255, 255, 0.2);
-  --tabbar-specular-top: rgba(255, 255, 255, 0.3);
-  --tabbar-specular-bottom: rgba(255, 255, 255, 0.07);
-  --tabbar-shadow-far: rgba(0, 0, 0, 0.44);
-  --tabbar-shadow-near: rgba(0, 0, 0, 0.24);
-  --tabbar-pill-top-bg: rgba(255, 255, 255, 0.22);
-  --tabbar-pill-bottom-bg: rgba(255, 255, 255, 0.11);
-  --tabbar-pill-top: rgba(255, 255, 255, 0.32);
-  --tabbar-pill-rim: rgba(255, 255, 255, 0.16);
-  --tabbar-pill-shadow-color: rgba(0, 0, 0, 0.16);
-  --tabbar-fg-active: #ffffff;
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
-  backdrop-filter: blur(24px) saturate(185%);
-}
-:root[data-gradient="on"][data-home-bg="on"] .tab-item {
-  color: rgba(255, 255, 255, 0.78);
-}
-:root[data-gradient="on"][data-home-bg="on"] .tab-item[aria-current="page"] {
-  color: #fff;
-}
-@media (hover: hover) and (pointer: fine) {
-  :root[data-gradient="on"][data-home-bg="on"] .tab-item:hover:not([aria-current="page"]) {
-    color: rgba(255, 255, 255, 0.94);
-  }
-}
-/* Local veil: a soft deep pool under the date / count / Study cluster only, so white type stays
-   readable over bright blobs while the rest of the field keeps its full colour. */
-:root[data-gradient="on"][data-home-bg="on"] .home-stage {
-  position: relative;
-  isolation: isolate;
-}
-/* No veil blob behind the stage: a centred dark radial read as a "black hole" whenever a bright
-   blob drifted near it. Contrast now lives on the glyphs themselves (text-shadow below). */
-:root[data-gradient="on"][data-home-bg="on"] :is(.home-date, .home-breakdown, .home-sub, .home-count, .home-headline, .home-label) {
-  /* Tight, glyph-hugging shadows: a crisp edge plus a short soft halo that never reads as a shape. */
-  text-shadow:
-    0 1px 1px rgb(0 0 0 / .32),
-    0 1px 3px rgb(0 0 0 / .26),
-    0 0 10px color-mix(in srgb, var(--g-deep) 55%, transparent);
-}
-:root[data-gradient="on"][data-home-bg="on"] :is(.home-date, .home-breakdown) {
-  font-weight: 600;
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-date,
-:root[data-gradient="on"][data-home-bg="on"] .home-breakdown,
-:root[data-gradient="on"][data-home-bg="on"] .home-sub {
-  color: rgba(255, 255, 255, .92);
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-count,
-:root[data-gradient="on"][data-home-bg="on"] .home-headline,
-:root[data-gradient="on"][data-home-bg="on"] .home-label {
-  color: #fff;
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-done-mark {
-  background: rgba(255, 255, 255, .16);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, .24);
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-streak-pill {
-  background: rgba(255, 255, 255, .15);
-  border: 1px solid rgba(255, 255, 255, .22);
-  color: #fff;
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-cta {
-  background: #fff;
-  color: var(--g0);
-  box-shadow: 0 14px 32px -10px rgba(0, 0, 0, .5);
-}
-@media (hover: hover) and (pointer: fine) {
-  :root[data-gradient="on"][data-home-bg="on"] .home-cta:hover:not(:disabled) {
-    background: rgba(255, 255, 255, .92);
-  }
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-secondary {
-  background: color-mix(in srgb, var(--g0) 64%, transparent);
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, .24);
-}
-:root[data-gradient="on"][data-home-bg="on"] .home-catchup {
-  color: rgba(255, 255, 255, .92);
-  background: rgba(255, 255, 255, .12);
-  border: 1px solid rgba(255, 255, 255, .2);
-}
-:root[data-gradient="on"][data-home-bg="on"] :is(a, button):focus-visible {
-  outline-color: #fff;
-}
-@media (prefers-reduced-transparency: reduce) {
-  :root[data-gradient="on"][data-home-bg="on"] .topbar,
-  :root[data-gradient="on"][data-home-bg="on"] .tabbar {
-    background: var(--g0);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  :root[data-gradient="on"] .hero-surface .btn-primary:hover { background: #edf2ff; }
 }

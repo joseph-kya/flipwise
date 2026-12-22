@@ -155,7 +155,7 @@ export function ConfettiBurst({ active, motion }: { active: boolean; motion: Eff
     ctx.scale(dpr, dpr);
 
     const accent = getComputedStyle(canvas).color || '#007aff';
-    const colors = [accent];
+    const colors = [accent, '#43c9b0', '#f7ac47', '#859bff'];
 
     const cx = width / 2;
     const cy = height * 0.42;
@@ -170,7 +170,7 @@ export function ConfettiBurst({ active, motion }: { active: boolean; motion: Eff
         size: 4 + (i % 3) * 1.8,
         rot: (i * 0.7) % Math.PI,
         vrot: (i % 2 === 0 ? 1 : -1) * (4 + (i % 4)),
-        color: colors[0],
+        color: colors[i % colors.length],
         opacityScale: i % 3 === 0 ? 0.55 : i % 2 === 0 ? 0.8 : 1,
         circle: i % 3 === 0,
       };
@@ -190,9 +190,10 @@ export function ConfettiBurst({ active, motion }: { active: boolean; motion: Eff
       const progress = Math.min(1, elapsed / duration);
       const alpha = progress < 0.65 ? 1 : 1 - (progress - 0.65) / 0.35;
 
+      const drag = Math.pow(0.96, dt * 60);
       for (const p of particles) {
-        p.vx *= 0.96;
-        p.vy = p.vy * 0.96 + 260 * dt;
+        p.vx *= drag;
+        p.vy = p.vy * drag + 260 * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.rot += p.vrot * dt;
@@ -246,7 +247,7 @@ const EXIT_TRANSFORMS: Record<Rating, string> = {
   again: 'translate3d(-76px, 8px, 0) rotate(-6deg)',
   hard: 'translate3d(-34px, 0, 0) rotate(-2deg)',
   good: 'translate3d(76px, -4px, 0) rotate(5deg)',
-  easy: 'translate3d(88px, -58px, 0) rotate(9deg) scale(0.96)',
+  easy: 'translate3d(14px, -86px, 0) rotate(3deg) scale(0.96)',
 };
 
 export function animateCardExit(
@@ -270,11 +271,11 @@ export function animateCardExit(
     el,
     [
       { transform: startTransform, opacity: 1 },
-      { transform: EXIT_TRANSFORMS[rating], opacity: 0 },
+      { transform: `${startTransform} ${EXIT_TRANSFORMS[rating]}`, opacity: 0 },
     ],
     {
-      duration: 200,
-      easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+      duration: 185,
+      easing: 'cubic-bezier(0.4, 0, 0.75, 0.7)',
       fill: 'forwards',
     },
   );

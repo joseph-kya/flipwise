@@ -127,7 +127,7 @@ export function EmbeddingSettings({
             >
               <span
                 className="settings-progress-fill"
-                style={{ width: `${pct}%` }}
+                style={{ transform: `scaleX(${pct / 100})` }}
               />
             </div>
             <p className="row-sub settings-status-note">

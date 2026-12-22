@@ -12,8 +12,11 @@ export function StudyLoadingPlaceholder({
   return (
     <div className="study-loading" aria-busy="true" aria-live="polite" data-study-state="loading">
       <div className="page-header-wrap study-page-head">
-        <div className="study-placeholder-back" aria-hidden="true" />
-        <div className="page-head page-head-split" style={{ marginBottom: 0 }}>
+        <div className="page-toolbar" aria-hidden="true">
+          <div className="study-placeholder-back" />
+          <div className="study-head-actions study-placeholder-actions" />
+        </div>
+        <div className="page-head">
           <div className="page-head-text">
             <h1 className="page-title">
               {!globalStudy && routeLecture
@@ -26,7 +29,6 @@ export function StudyLoadingPlaceholder({
               <p className="page-sub">{routeSubject.collectionLabel}</p>
             )}
           </div>
-          <div className="study-head-actions study-placeholder-actions" aria-hidden="true" />
         </div>
       </div>
       <div className="study-layout">
@@ -53,10 +55,10 @@ export function StudyLoadingPlaceholder({
                 <span className="study-placeholder-line study-placeholder-lg" />
                 <span className="study-placeholder-line study-placeholder-md" />
               </div>
-              <div className="card-reveal-wrap" aria-hidden="true">
-                <span className="study-placeholder-btn" />
-              </div>
             </section>
+          </div>
+          <div className="card-reveal-wrap" aria-hidden="true">
+            <span className="study-placeholder-btn" />
           </div>
         </div>
         <aside className="study-sidebar" aria-hidden="true">

@@ -157,11 +157,12 @@ export function UserIcon({ size = 18, className }: IconProps) {
 export function PaletteIcon({ size = 18, className }: IconProps) {
   return (
     <Svg size={size} className={className}>
-      <circle cx="12" cy="12" r="8.5" />
-      <circle cx="9.25" cy="9.5" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="14.75" cy="9.5" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="8.75" cy="14" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="14.5" cy="14.5" r="1.5" fill="currentColor" stroke="none" />
+      <path d="M12 2.5a9.5 9.5 0 1 0 0 19c1.8 0 2.6-1.6 1.8-3.1-1.1-2 .2-3.9 2.6-3.9h1.3c2.4 0 3.8-1.6 3.8-4 0-4.4-4.4-8-9.5-8Z" />
+      <g fill="currentColor" stroke="none">
+        <circle cx="7" cy="12" r="1.25" />
+        <circle cx="10" cy="7.5" r="1.25" />
+        <circle cx="15.5" cy="8" r="1.25" />
+      </g>
     </Svg>
   );
 }
@@ -209,6 +210,15 @@ export function CopyIcon({ size = 16, className }: IconProps) {
     <Svg size={size} className={className}>
       <rect x="9" y="9" width="11" height="11" rx="2" />
       <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </Svg>
+  );
+}
+
+export function SearchIcon({ size = 18, className }: IconProps) {
+  return (
+    <Svg size={size} className={className}>
+      <circle cx="10.5" cy="10.5" r="7" />
+      <path d="m16 16 5 5" />
     </Svg>
   );
 }
@@ -285,7 +295,7 @@ export function subjectHue(subjectId: string, name?: string): SubjectHue {
 /** CSS colour for a subject, e.g. for `--subject` on a page or ring. */
 export const subjectColor = (subjectId: string, name?: string) => `var(--hue-${subjectHue(subjectId, name)})`;
 
-/** iOS Settings-style tile: a tinted rounded square behind a white glyph. */
+/** A subject glyph on a low-contrast wash of the same hue. */
 export function IconTile({ hue, size = 'md', children, className }: { hue: SubjectHue; size?: 'sm' | 'md' | 'lg'; children: ReactNode; className?: string }) {
   return (
     <span className={`icon-tile icon-tile-${size}${className ? ` ${className}` : ''}`} style={{ '--tile': `var(--hue-${hue})` } as CSSProperties} aria-hidden="true">
@@ -294,17 +304,11 @@ export function IconTile({ hue, size = 'md', children, className }: { hue: Subje
   );
 }
 
-/**
- * A subject's mark: a small static gradient orb in the subject's hue, blended into the active
- * gradient palette, with grain (plain CSS, no canvas). With gradients off it is a flat disc.
- */
 export function SubjectTile({ subjectId, name, size = 'md' }: { subjectId: string; name?: string; size?: 'sm' | 'md' | 'lg' }) {
   return (
-    <span
-      className={`subject-orb subject-orb-${size}`}
-      style={{ '--tile': `var(--hue-${subjectHue(subjectId, name)})` } as CSSProperties}
-      aria-hidden="true"
-    />
+    <IconTile hue={subjectHue(subjectId, name)} size={size}>
+      <SubjectIcon subjectId={subjectId} name={name} size={size === 'sm' ? 17 : size === 'lg' ? 28 : 22} />
+    </IconTile>
   );
 }
 
@@ -1049,6 +1053,7 @@ export function PageHeader({
   eyebrow,
   subtitle,
   trailing,
+  backActions,
   backHref,
   backLabel,
   className,
@@ -1057,6 +1062,7 @@ export function PageHeader({
   eyebrow?: string;
   subtitle?: ReactNode;
   trailing?: ReactNode;
+  backActions?: ReactNode;
   backHref?: string;
   backLabel?: string;
   className?: string;
@@ -1064,12 +1070,15 @@ export function PageHeader({
   return (
     <div className={`page-header-wrap${className ? ` ${className}` : ''}`}>
       {backHref && backLabel && (
-        <a className="back-link" href={backHref}>
-          <ChevronLeft size={16} />
-          {backLabel}
-        </a>
+        <div className="page-toolbar">
+          <a className="back-link" href={backHref}>
+            <ChevronLeft size={16} />
+            {backLabel}
+          </a>
+          {backActions}
+        </div>
       )}
-      <div className={`page-head${trailing ? ' page-head-split' : ''}`} style={{ marginBottom: 0 }}>
+      <div className={`page-head${trailing ? ' page-head-split' : ''}`}>
         <div className="page-head-text">
           {eyebrow && <p className="page-eyebrow">{eyebrow}</p>}
           <h1 className="page-title">{title}</h1>

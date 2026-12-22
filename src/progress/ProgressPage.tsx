@@ -103,13 +103,13 @@ export function ProgressPage({
         <Group divider={false} className="hero-surface progress-hero">
           <Ambient scrim={0.78} scrimPx={520} />
           <div className="progress-hero-body">
-            <h2 className="progress-hero-title">On track?</h2>
+            {tracks.length > 0 && <h2 className="progress-hero-title">Exam progress</h2>}
             {tracks.length > 0 ? (
               <ul className="progress-tracks">
                 {tracks.map((t) => {
                   const line = examLine(t);
                   return (
-                    <li key={t.subjectId} className="progress-track">
+                    <li key={t.subjectId} className="exam-track">
                       <span className="progress-track-name">{t.name}</span>
                       <span className="progress-track-sub tabular">
                         {line.when} · <span className={t.behind > 0 ? 'progress-behind' : undefined}>{line.status}</span>

@@ -174,8 +174,8 @@ export function DataSettings({
                 const text = encodeBackup(await backup.read());
                 downloadFile(new Blob([text], { type: 'application/json' }), 'Flipwise.backup.json');
               })} />
-              <Row title="Restore from backup" trailing={
-                <input aria-label="Restore from backup" type="file" accept=".json,application/json" disabled={busy}
+              <Row stacked title="Restore from backup" trailing={
+                <input className="backup-input" aria-label="Restore from backup" type="file" accept=".json,application/json" disabled={busy}
                   onChange={event => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = '';
@@ -210,6 +210,7 @@ export function DataSettings({
               ) : (
                 dailyList.map((item) => (
                   <Row
+                    stacked
                     key={item.day}
                     title={item.day}
                     subtitle={`${plural(item.cards, 'card')} · ${plural(item.reviews, 'review')} · ${formatBackupSize(item.bytes)}`}

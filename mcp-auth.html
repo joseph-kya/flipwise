@@ -8,23 +8,21 @@
     <meta name="robots" content="noindex" />
     <title>Flipwise sign-in</title>
     <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%icons/favicon-32.png" />
+    <link rel="stylesheet" href="/src/style.css" />
     <style>
-      :root { color-scheme: light dark; --bg: #f2f2f7; --card: #fff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8; --accent: #1d4ed8; }
-      @media (prefers-color-scheme: dark) { :root { --bg: #0e0e11; --card: #1c1c1e; --fg: #f2f2f7; --muted: #a1a1a6; --line: #2c2c2e; } }
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
-      main { max-width: 26rem; margin: 1rem; padding: 1.5rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
-      h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
-      p { color: var(--muted); margin: .5rem 0; }
-      button { width: 100%; margin-top: 1rem; padding: .75rem; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; cursor: pointer; }
-      button:disabled { opacity: .5; cursor: default; }
-      #msg { min-height: 1.5em; color: var(--fg); }
+      body { display: grid; min-height: 100dvh; place-items: center; padding: var(--page-pad); }
+      main { max-width: 26rem; padding: var(--spacing-6); }
+      h1 { font-size: var(--text-lg); font-weight: 650; letter-spacing: -.025em; }
+      p { color: var(--label-secondary); margin-top: var(--spacing-3); overflow-wrap: anywhere; }
+      #go { margin-top: var(--spacing-5); }
+      #msg { min-height: 1.5em; font-size: var(--text-sm); }
     </style>
   </head>
   <body>
-    <main>
+    <main class="group">
       <h1>Sign in to connect Flipwise</h1>
       <p>Your AI app asked to use your Flipwise flashcards. Sign in with the Google account you use in Flipwise. Your sign-in is sent only to <b id="dest">the Flipwise connector</b>.</p>
-      <button id="go" type="button" disabled>Continue with Google</button>
+      <button class="btn btn-primary btn-full" id="go" type="button" disabled>Continue with Google</button>
       <p id="msg" role="status">Loading…</p>
     </main>
     <script type="module" src="/src/mcpAuth/main.ts"></script>

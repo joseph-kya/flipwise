@@ -135,8 +135,8 @@ export function CatchupPage({
       ? [{ value: 'global', label: 'All subjects' }, ...subjects.map((s) => ({ value: s.id, label: s.name }))]
       : [{ value: 'all', label: 'All lessons' }, ...(subject?.lectures ?? []).map((l) => ({ value: l.id, label: l.title }))];
     return (
-      <div className="section-stack">
-        <PageHeader backHref={backHref} backLabel={global ? 'Today' : subject?.name ?? 'Back'} title="Catch up" subtitle="A fast pass: tap to flip, then knew it or didn’t." />
+      <div className="section-stack catchup-setup">
+        <PageHeader backHref={backHref} backLabel={global ? 'Today' : subject?.name ?? 'Back'} title="Catch up" subtitle="Reveal each answer and mark whether you knew it." />
         <Group ariaLabel="Catch-up scope" overflowVisible>
           <Row
             leading={global ? undefined : <SubjectTile subjectId={scope.subjectId} name={subject?.name} size="sm" />}
@@ -212,7 +212,7 @@ export function CatchupPage({
             onCommit={commit}
             onTap={() => setRevealed(true)}
           >
-            <CardFace item={current} revealed={revealed} media={media}
+            <CardFace item={current} revealed={revealed} media={media} onReveal={() => setRevealed(true)}
               undo={answers.length > 0 ? () => void undo() : undefined} />
           </SwipeCard>
         )}
@@ -232,7 +232,7 @@ export function CatchupPage({
 
 interface Exit { key: number; item: CatchupItem<CatchupCard>; revealed: boolean; fromTransform: string; velocity: number; knew: boolean }
 
-function CardFace({ item, revealed, media, undo }: { item: CatchupItem<CatchupCard>; revealed: boolean; media: Record<string, string>; undo?: () => void }) {
+function CardFace({ item, revealed, media, undo, onReveal }: { onReveal?: () => void; item: CatchupItem<CatchupCard>; revealed: boolean; media: Record<string, string>; undo?: () => void }) {
   return (
     <section className="study-card catchup-card" aria-label="Flashcard">
       <div className="card-meta">
@@ -241,9 +241,11 @@ function CardFace({ item, revealed, media, undo }: { item: CatchupItem<CatchupCa
       </div>
       <div className="card-question"><CardContent card={item.card} side="front" media={media} /></div>
       {revealed ? (
-        <div className="card-answer"><CardContent card={item.card} side="back" media={media} /></div>
+        <div className="card-answer"><p className="card-answer-label">Answer</p><CardContent card={item.card} side="back" media={media} /></div>
       ) : (
-        <p className="catchup-hint">Tap to show the answer</p>
+        <div className="card-reveal-wrap">
+          <Button size="full" onClick={onReveal} disabled={!onReveal}>Show answer</Button>
+        </div>
       )}
     </section>
   );
@@ -257,7 +259,7 @@ function ExitCard({ exit, motion, onDone, children }: { exit: Exit; motion: Effe
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof el.animate !== 'function') { onDone(); return; }
+    if (!el || motion === 'off' || typeof el.animate !== 'function') { onDone(); return; }
     let anim: Animation;
     if (motion === 'reduced') {
       anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'forwards' });
@@ -274,7 +276,7 @@ function ExitCard({ exit, motion, onDone, children }: { exit: Exit; motion: Effe
     }
     anim.finished.then(onDone, onDone);
     return () => anim.cancel();
-  }, []);
+  }, [motion]);
   return (
     <div ref={ref} className="catchup-exit" aria-hidden="true">
       <span className={`catchup-tint ${exit.knew ? 'catchup-tint-knew' : 'catchup-tint-missed'}`} style={{ opacity: 1 }} />
@@ -374,7 +376,7 @@ function SwipeCard({ children, motion, entering, onCommit, onTap }: {
     const v = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0; // px/ms
     const w = el.offsetWidth || 1;
     const committed = Math.abs(d.dx) > w * SWIPE_COMMIT || (Math.abs(v) > FLICK_VELOCITY && Math.sign(v) === Math.sign(d.dx));
-    if (committed) {
+    if (e.type !== 'pointercancel' && committed) {
       const from = el.style.transform;
       el.style.visibility = 'hidden'; // the exit layer takes over at exactly this transform
       onCommit(d.dx > 0, from, v);

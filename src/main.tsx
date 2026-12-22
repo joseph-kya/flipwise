@@ -81,11 +81,13 @@ import {
   Button,
   CalendarTabIcon,
   CheckIcon,
+  ChevronRight,
   FlameIcon,
   Group,
   NotesTabIcon,
   PageHeader,
   PlusIcon,
+  SearchIcon,
   SectionHeader,
   SettingsTabIcon,
   SlidersIcon,
@@ -94,6 +96,7 @@ import {
   SubjectsTabIcon,
   TodayTabIcon,
 } from './ui';
+import { Today } from './Today';
 import { LessonRows, SubjectGroup } from './SubjectsGroup';
 import { SubjectNotes } from './notes/SubjectNotes';
 import {
@@ -193,7 +196,7 @@ const noSubscribe = () => () => undefined;
 const noSnapshot = () => null;
 
 export function App() {
-  /** The .app root: pointer target for the full-screen Home and practice gradients (as onboarding). */
+  /** The .app root receives pointer input for immersive practice. */
   const appRef = useRef<HTMLDivElement>(null);
   const { reduced: gradientReduced } = useGradientState();
   const [imported, setImported] = useState<ImportedData | null>(null);
@@ -976,15 +979,12 @@ export function App() {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (isHomeRoute && !gameOn) root.dataset.homeBg = 'on';
-    else delete root.dataset.homeBg;
     if (gameHome) root.dataset.game = 'on';
     else delete root.dataset.game;
     return () => {
-      delete root.dataset.homeBg;
       delete root.dataset.game;
     };
-  }, [isHomeRoute, gameOn, gameHome]);
+  }, [gameHome]);
 
   const demoReviewCount = useMemo(
     () => (route.screen === 'settings' && route.params[0] === 'data' ? log.reduce((sum, e) => sum + (e.demo ? 1 : 0), 0) : 0),
@@ -1144,9 +1144,26 @@ export function App() {
     ? sheetSubject.lectures.find((l) => l.id === activeStudySheet.lectureId)
     : undefined;
 
+  const tabIds = showNotesTab
+    ? ['today', 'subjects', 'notes', 'progress', 'settings']
+    : ['today', 'subjects', 'progress', 'settings'];
+  const activeTab = tabIds.indexOf(route.tab ?? '');
+  const tabStyle = { '--tab-count': tabIds.length } as CSSProperties;
+  const tabIndicator = activeTab >= 0 && (
+    <span className="tabbar-indicator" aria-hidden="true" style={{ transform: `translate3d(${activeTab * 100}%, 0, 0)` }} />
+  );
+
+  const HomeHeading = gameHome ? 'h1' : 'h2';
   const homeStage = isHomeRoute ? (
-    <section className="home-stage" aria-label="Today">
-      <p className="home-date">{formatTodayLabel()}</p>
+    <section className={gameHome ? 'home-stage' : 'home-stage group hero-surface review-panel'} aria-label="Today">
+      {gameHome ? <p className="home-date">{formatTodayLabel()}</p> : (
+        <>
+          <Ambient className="home-backdrop" variant={gradientReduced ? 'full' : 'card'} scrim={gradientReduced ? 0.8 : 0.62} scrimPx={300} />
+          <div className="deck-art" aria-hidden="true">
+            <span /><span /><span><CheckIcon size={64} /></span>
+          </div>
+        </>
+      )}
       {(!storageReady || (subjects.length === 0 && !realDecks && showDemo)) ? (
         <div className="home-center" aria-busy="true">
           <div className="home-count tabular" aria-hidden="true">—</div>
@@ -1154,7 +1171,7 @@ export function App() {
         </div>
       ) : subjects.length === 0 ? (
         <div className="home-center">
-          <h1 className="home-headline">Add your first deck</h1>
+          <HomeHeading className="home-headline">Add your first deck</HomeHeading>
           <p className="home-sub">
             Turn lecture slides into flashcards with your AI, or import an Anki package.
           </p>
@@ -1172,9 +1189,9 @@ export function App() {
           <span className="home-done-mark" aria-hidden="true">
             <CheckIcon size={26} />
           </span>
-          <h1 className="home-headline">All caught up</h1>
+          <HomeHeading className="home-headline">All caught up</HomeHeading>
           <p className="home-sub">Nothing left to review today.</p>
-          {streakStats.current >= MIN_STREAK && (
+          {gameHome && streakStats.current >= MIN_STREAK && (
             <div className="home-streak-pill tabular">
               <FlameIcon size={15} className="streak-flame" />
               <span>{plural(streakStats.current, 'day')} streak</span>
@@ -1188,7 +1205,7 @@ export function App() {
         </div>
       ) : (
         <div className="home-center">
-          <h1 className="sr-only">Today</h1>
+          {gameHome && <h1 className="sr-only">Today</h1>}
           <div className="home-count tabular" aria-live="polite">
             <AnimatedNumber value={todayCounts.total} motion={effectiveMotion} />
           </div>
@@ -1204,7 +1221,7 @@ export function App() {
               .filter(Boolean)
               .join(' · ')}
           </p>
-          {streakStats.current >= MIN_STREAK && (
+          {gameHome && streakStats.current >= MIN_STREAK && (
             <div className="home-streak-pill tabular">
               <FlameIcon size={15} className="streak-flame" />
               <span>{plural(streakStats.current, 'day')} streak</span>
@@ -1219,6 +1236,7 @@ export function App() {
               onFocus={preloadStudy}
             >
               Study
+              {!gameHome && <ChevronRight size={18} />}
             </a>
             {backlog > CATCHUP_BACKLOG && (
               <a className="home-catchup" href="#/catchup/global/all">
@@ -1238,21 +1256,23 @@ export function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#/">
+            <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} alt="" />
             Flipwise
           </a>
-          <nav className="nav" aria-label="Main navigation">
+          <nav className="nav" aria-label="Main navigation" style={tabStyle}>
+            {tabIndicator}
             <a
               className="nav-link"
               href="#/"
               aria-current={route.tab === 'today' ? 'page' : undefined}>
-                Today
+                <TodayTabIcon size={18} />Today
             </a>
             <a
               className="nav-link"
               href="#/subjects"
               aria-current={route.tab === 'subjects' ? 'page' : undefined}
             >
-              Subjects
+              <SubjectsTabIcon size={18} />Subjects
             </a>
             {showNotesTab && (
               <a
@@ -1260,7 +1280,7 @@ export function App() {
                 href="#/notes"
                 aria-current={route.tab === 'notes' ? 'page' : undefined}
               >
-                Notes
+                <NotesTabIcon size={18} />Notes
               </a>
             )}
             <a
@@ -1268,15 +1288,15 @@ export function App() {
               href="#/progress"
               aria-current={route.tab === 'progress' ? 'page' : undefined}
               >
-              Progress
+              <CalendarTabIcon size={18} />Progress
             </a>
             <a
-              className="icon-btn nav-settings-btn"
+              className="nav-link"
               href="#/settings"
               aria-label="Settings"
               aria-current={route.tab === 'settings' ? 'page' : undefined}
             >
-              <SettingsTabIcon size={20} />
+              <SettingsTabIcon size={18} />Settings
             </a>
           </nav>
         </div>
@@ -1302,7 +1322,7 @@ export function App() {
       )}
         <main
         id="main"
-        className={`main${showTabBar ? ' main-above-tabbar' : ''}${immersive ? ' main-immersive' : ''}${isHomeRoute ? ' main-home' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
+        className={`main${showTabBar ? ' main-above-tabbar' : ''}${immersive ? ' main-immersive' : ''}${gameHome ? ' main-home' : ''}${washColor ? ' has-subject-wash' : ''}${isNotesReader ? ' main-notes-reader' : ''}`}
         style={washColor ? ({ '--subject': washColor } as CSSProperties) : undefined}>
         <div
           key={routeScreenKey}
@@ -1331,17 +1351,33 @@ export function App() {
             <Suspense fallback={homeStage}>
               <GameHome game={game}>{homeStage}</GameHome>
             </Suspense>
-          ) : homeStage
+          ) : (
+            <Today subjects={subjects} queue={todayQueue} today={todayKey} days={dailyAggregate}>
+              <PageHeader
+                title="Today"
+                subtitle={formatTodayLabel()}
+                trailing={streakStats.current >= MIN_STREAK && (
+                  <span className="current-streak">
+                    <FlameIcon />{streakStats.current}-day streak
+                  </span>
+                )}
+              />
+              {homeStage}
+            </Today>
+          )
         ) : parts[0] === 'subjects' && !parts[1] ? (
           <div className="section-stack">
             <PageHeader
               title="Subjects"
+              subtitle={subjects.length ? `${plural(subjects.length, 'subject')} · ${plural(subjects.reduce((n, subject) => n + subject.total, 0), 'card')}` : undefined}
               trailing={
                 <div className="subjects-head-actions">
-                  <Button variant="plain" className="btn-compact" href="#/practice/search">Search</Button>
-                  <Button variant="secondary" className="btn-compact subjects-ai-btn" href="#/add" ariaLabel="Add cards">
+                  <Button variant="plain" className="btn-compact" href="#/practice/search" ariaLabel="Search cards and notes">
+                    <SearchIcon /><span className="subjects-search-label">Search</span>
+                  </Button>
+                  <Button variant="primary" className="btn-compact subjects-ai-btn" href="#/add" ariaLabel="Add cards">
                     <PlusIcon size={15} />
-                    <span>Add<span className="subjects-add-suffix"> cards</span></span>
+                    Add cards
                   </Button>
                 </div>
               }
@@ -1369,9 +1405,9 @@ export function App() {
               backLabel="Subjects"
               title={routeSubject.name}
               subtitle={`${routeSubject.collectionLabel ? `${routeSubject.collectionLabel} · ` : ''}${plural(routeSubject.total, 'card')} · ${plural(routeSubject.lectures.length, 'lesson')}`}
-              trailing={
+              backActions={
                 <Button
-                  variant="secondary"
+                  variant="plain"
                   className="btn-compact"
                   onClick={() => openStudySheet({ subjectId: routeSubject.id })}
                 >
@@ -1716,103 +1752,67 @@ export function App() {
           </ErrorBoundary>
         </div>
       </main>
-      {isHomeRoute && !gameOn && (
-        <>
-          {gradientReduced ? (
-            // Reduced gradient: the calm even field with an even 0.75 scrim and a soft radial veil.
-            <>
-              <Ambient variant="full" scrim={0.75} pointerTarget={appRef} className="home-backdrop" />
-              <div className="home-backdrop-scrim is-reduced" aria-hidden="true" />
-            </>
-          ) : (
-            // Default: the same field as onboarding (OnboardingStage): no shader scrim, so the ramp
-            // isn't pushed to the right edge; .app is the pointer target so drags on empty page swirl
-            // it. Readability comes from the edge veils and the local veil under the text block.
-            <>
-              <Ambient scrim={0} scrimPx={0} pointerTarget={appRef} className="home-backdrop" />
-              <div className="home-backdrop-scrim" aria-hidden="true" />
-            </>
-          )}
-        </>
-      )}
       <PracticeBackdrop active={immersive} pointerTarget={appRef} />
 
-      {showTabBar && (() => {
-        const mobileTabIds: ReadonlyArray<Exclude<typeof route.tab, null>> = showNotesTab
-          ? ['today', 'subjects', 'notes', 'progress', 'settings']
-          : ['today', 'subjects', 'progress', 'settings'];
-        const activeTabIndex = route.tab ? mobileTabIds.indexOf(route.tab) : -1;
-        return (
-          <nav className="tabbar" aria-label="Tab navigation">
-            <div
-              className="tabbar-inner"
-              style={{ '--tab-count': mobileTabIds.length } as CSSProperties}
+      {showTabBar && (
+        <nav className="tabbar" aria-label="Tab navigation">
+          <div className="tabbar-inner" style={tabStyle}>
+            {tabIndicator}
+            <a
+              className="tab-item"
+              href="#/"
+              aria-current={route.tab === 'today' ? 'page' : undefined}
             >
-              {activeTabIndex >= 0 && (
-                <span
-                  className="tabbar-indicator"
-                  aria-hidden="true"
-                  style={{
-                    transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
-                  }}
-                />
-              )}
+              <span className="tab-icon">
+                <TodayTabIcon />
+              </span>
+              <span className="tab-label">Today</span>
+            </a>
+            <a
+              className="tab-item"
+              href="#/subjects"
+              aria-current={route.tab === 'subjects' ? 'page' : undefined}
+            >
+              <span className="tab-icon">
+                <SubjectsTabIcon />
+              </span>
+              <span className="tab-label">Subjects</span>
+            </a>
+            {showNotesTab && (
               <a
                 className="tab-item"
-                href="#/"
-                aria-current={route.tab === 'today' ? 'page' : undefined}
+                href="#/notes"
+                aria-current={route.tab === 'notes' ? 'page' : undefined}
               >
                 <span className="tab-icon">
-                  <TodayTabIcon />
+                  <NotesTabIcon />
                 </span>
-                <span className="tab-label">Today</span>
+                <span className="tab-label">Notes</span>
               </a>
-              <a
-                className="tab-item"
-                href="#/subjects"
-                aria-current={route.tab === 'subjects' ? 'page' : undefined}
-              >
-                <span className="tab-icon">
-                  <SubjectsTabIcon />
-                </span>
-                <span className="tab-label">Subjects</span>
-              </a>
-              {showNotesTab && (
-                <a
-                  className="tab-item"
-                  href="#/notes"
-                  aria-current={route.tab === 'notes' ? 'page' : undefined}
-                >
-                  <span className="tab-icon">
-                    <NotesTabIcon />
-                  </span>
-                  <span className="tab-label">Notes</span>
-                </a>
-              )}
-              <a
-                className="tab-item"
-                href="#/progress"
-                aria-current={route.tab === 'progress' ? 'page' : undefined}
-              >
-                <span className="tab-icon">
-                  <CalendarTabIcon />
-                </span>
-                <span className="tab-label">Progress</span>
-              </a>
-              <a
-                className="tab-item"
-                href="#/settings"
-                aria-current={route.tab === 'settings' ? 'page' : undefined}
-              >
-                <span className="tab-icon">
-                  <SettingsTabIcon />
-                </span>
-                <span className="tab-label">Settings</span>
-              </a>
-            </div>
-          </nav>
-        );
-      })()}
+            )}
+            <a
+              className="tab-item"
+              href="#/progress"
+              aria-current={route.tab === 'progress' ? 'page' : undefined}
+            >
+              <span className="tab-icon">
+                <CalendarTabIcon />
+              </span>
+              <span className="tab-label">Progress</span>
+            </a>
+            <a
+              className="tab-item"
+              href="#/settings"
+              aria-current={route.tab === 'settings' ? 'page' : undefined}
+            >
+              <span className="tab-icon">
+                <SettingsTabIcon />
+              </span>
+              <span className="tab-label">Settings</span>
+            </a>
+          </div>
+        </nav>
+      )}
       </div>
     {sheetSubject && (
       <ErrorBoundary

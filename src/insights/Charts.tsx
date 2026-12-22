@@ -413,7 +413,7 @@ export function StackedBars({
           const segments: Array<{ key: string; count: number; fill: string }> = [
             { key: 'again', count: bucket.again, fill: 'var(--sem-red-dot)' },
             { key: 'hard', count: bucket.hard, fill: 'var(--sem-orange-dot)' },
-            { key: 'good', count: bucket.good, fill: 'var(--sem-yellow-dot)' },
+            { key: 'good', count: bucket.good, fill: 'var(--good-dot)' },
             { key: 'easy', count: bucket.easy, fill: 'var(--sem-green-dot)' },
           ].filter((s) => s.count > 0);
 

@@ -5,12 +5,14 @@ import { Ambient, useGradientState } from '../gradient/Ambient';
 export const isImmersivePractice = (parts: readonly string[]) =>
   parts[0] === 'practice' && ['quiz', 'test', 'chat'].includes(parts[1]);
 
-const FADE_MS = 520;
+const FADE_MS = 200;
 
-/** The fade's real length, matching practice.css (reduced motion 200ms, Motion off instant). */
+/** The fade's real length, matching practice.css (reduced motion 100ms, Motion off instant). */
 function fadeMs(): number {
-  if (typeof document !== 'undefined' && document.documentElement.dataset.motion === 'off') return 0;
-  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return 200;
+  const motion = typeof document !== 'undefined' && document.documentElement.dataset.motion;
+  if (motion === 'off') return 0;
+  if (motion === 'reduced') return 100;
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return 100;
   return FADE_MS;
 }
 
