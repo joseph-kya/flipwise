@@ -4,8 +4,8 @@ import type { CosmeticSlot, PuppyBreed } from './catalog';
 import { gameRepository, type GameSnapshot } from './persistence';
 import { earnedPaws } from './points';
 import {
-  adopt, buy, buyAndEquip, createGameState, equip, feed, pawBalance, puppyCondition, setMode, treat, unequip, updatePuppy,
-  type GameMode, type GameRejection, type GameResult, type GameState, type PuppyCondition,
+  adopt, buyAndEquip, createGameState, equip, pawBalance, setMode, unequip, updatePuppy,
+  type GameMode, type GameRejection, type GameResult, type GameState,
 } from './state';
 
 const emptySnapshot: GameSnapshot = { uid: null, state: createGameState() };
@@ -18,7 +18,6 @@ const messages: Record<GameRejection, string> = {
   'unknown-item': 'This item is unavailable.',
   'already-owned': 'You already own this accessory.',
   'insufficient-balance': 'You need more paws for this.',
-  'out-of-stock': 'You’re out of this treat.',
   'not-owned': 'Unlock this accessory before wearing it.',
   'invalid-action': 'The game changed. Try again.',
 };
@@ -34,9 +33,6 @@ export interface GameActions {
   adopt(breed: PuppyBreed, name?: string): GameState;
   updatePuppy(breed: PuppyBreed, name?: string): GameState;
   setMode(mode: GameMode): GameState;
-  buy(itemId: string): GameState;
-  feed(itemId: string): GameState;
-  treat(itemId: string): GameState;
   buyAndEquip(itemId: string): GameState;
   equip(itemId: string): GameState;
   unequip(slot: CosmeticSlot): GameState;
@@ -48,7 +44,6 @@ export interface GameApi {
   /** Lifetime review earnings before spending. */
   earnedTotal: number;
   today: number;
-  condition: PuppyCondition | null;
   actions: GameActions;
 }
 
@@ -92,14 +87,11 @@ export function useGame(log: readonly ReviewEvent[] = emptyLog, timeZone?: strin
       adopt: (breed, name = '') => act((current, at) => adopt(current, breed, name, at, randomId())),
       updatePuppy: (breed, name = '') => act((current, at) => updatePuppy(current, breed, name, at, randomId())),
       setMode: mode => act((current, at) => setMode(current, mode, at, randomId())),
-      buy: itemId => act((current, at) => buy(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, randomId())),
-      feed: itemId => act((current, at) => feed(current, itemId, at, randomId())),
-      treat: itemId => act((current, at) => treat(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, randomId(), randomId())),
       buyAndEquip: itemId => act((current, at) => buyAndEquip(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, randomId(), randomId())),
       equip: itemId => act((current, at) => equip(current, itemId, at, randomId())),
       unequip: slot => act((current, at) => unequip(current, slot, at, randomId())),
     };
   }, [studyLog, snapshot, timeZone]);
 
-  return { state, balance: pawBalance(state, earned.total), earnedTotal: earned.total, today: earned.today, condition: puppyCondition(state, now), actions };
+  return { state, balance: pawBalance(state, earned.total), earnedTotal: earned.total, today: earned.today, actions };
 }

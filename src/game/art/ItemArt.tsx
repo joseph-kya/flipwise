@@ -1,9 +1,6 @@
-import { resolveCosmeticId, resolveItemById } from '../catalog';
 import './game-art.css';
 
 import itemTreatUrl from './clay/item-treat.webp';
-import itemKibbleUrl from './clay/item-kibble.webp';
-import itemSteakUrl from './clay/item-steak.webp';
 import accScarfUrl from './clay/acc-scarf-knit.webp';
 import accBandanaUrl from './clay/acc-bandana-star.webp';
 import accBowtieUrl from './clay/acc-bowtie.webp';
@@ -19,8 +16,6 @@ export interface ItemArtProps {
 
 export const ITEM_SPRITES: Readonly<Record<string, string>> = {
   treat: itemTreatUrl,
-  kibble: itemKibbleUrl,
-  steak: itemSteakUrl,
   'scarf-knit': accScarfUrl,
   'bandana-star': accBandanaUrl,
   bowtie: accBowtieUrl,
@@ -30,15 +25,11 @@ export const ITEM_SPRITES: Readonly<Record<string, string>> = {
 };
 
 export function ItemArt({ id, size = 72, className }: ItemArtProps) {
-  const canonical = resolveCosmeticId(id);
-  const item = resolveItemById(canonical);
-  const src = ITEM_SPRITES[canonical];
-  if (!item || !src) return null;
-
+  if (!Object.hasOwn(ITEM_SPRITES, id)) return null;
   return (
     <img
-      src={src}
-      alt={item.name}
+      src={ITEM_SPRITES[id]}
+      alt=""
       width={size}
       height={size}
       className={['item-art', className].filter(Boolean).join(' ')}

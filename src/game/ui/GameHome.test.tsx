@@ -28,9 +28,9 @@ beforeEach(() => {
   root = createRoot(host);
   game = {
     state: adopt(createGameState(), 'cocoa', 'Pip', 1, 'a').state,
-    balance: 0, today: 0, earnedTotal: 0, condition: null,
+    balance: 0, today: 0, earnedTotal: 0,
     actions: {
-      adopt: vi.fn(), updatePuppy: vi.fn(), setMode: vi.fn(), buy: vi.fn(), feed: vi.fn(), treat: vi.fn(),
+      adopt: vi.fn(), updatePuppy: vi.fn(), setMode: vi.fn(),
       equip: vi.fn(), buyAndEquip: vi.fn(), unequip: vi.fn(),
     },
   };

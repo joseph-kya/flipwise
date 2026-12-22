@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { PUPPY_BREEDS, SHOP_ITEMS } from '../catalog';
+import { PUPPY_BREEDS, ACCESSORIES } from '../catalog';
 import { BREED_EXPRESSIONS, Puppy } from './Puppy';
 import { Room } from './Room';
 
@@ -30,8 +30,7 @@ it('renders a single complete pose, including when switching coats and expressio
 });
 
 it('attaches every accessory to the body, including a full legacy outfit', () => {
-  for (const item of SHOP_ITEMS) {
-    if (item.kind !== 'cosmetic') continue;
+  for (const item of ACCESSORIES) {
     act(() => root.render(<Puppy breed="spotty" cosmetics={{ [item.slot]: item.id }} />));
     expect(host.querySelector(`.pup-body [data-cosmetic="${item.id}"]`)?.getAttribute('src')).toBeTruthy();
   }

@@ -2,17 +2,15 @@ import { useState, type ReactNode } from 'react';
 import { Button, ChevronDown, Sheet } from '../../ui';
 import { plural } from '../../plural';
 import { ItemArt, Puppy, PuppyStage, Room } from '../art';
-import { SHOP_ITEMS, type CosmeticItem } from '../catalog';
+import { ACCESSORIES, type CosmeticItem } from '../catalog';
 import type { GameApi } from '../store';
 import { PawGlyph } from './PawGlyph';
 import { PuppyEditor } from './PuppyEditor';
 import './game-ui.css';
 
-const accessories = SHOP_ITEMS.filter((item): item is CosmeticItem => item.kind === 'cosmetic');
-
 function Wardrobe({ game, onApply }: { game: GameApi; onApply: (item: CosmeticItem) => void }) {
   const pup = game.state.puppy!;
-  const [selected, select] = useState(() => accessories.find(item => pup.equipped[item.slot] === item.id) ?? accessories[0]);
+  const [selected, select] = useState(() => ACCESSORIES.find(item => pup.equipped[item.slot] === item.id) ?? ACCESSORIES[0]);
   const wearing = pup.equipped[selected.slot] === selected.id;
   const owned = game.state.owned.includes(selected.id);
   const short = !owned && game.balance < selected.price;
@@ -24,7 +22,7 @@ function Wardrobe({ game, onApply }: { game: GameApi; onApply: (item: CosmeticIt
         <Puppy breed={pup.breed} cosmetics={preview} title={`${pup.name} wearing the ${selected.name}`} />
       </div>
       <div className="gm-options" role="group" aria-label="Try on an accessory">
-        {accessories.map(item => (
+        {ACCESSORIES.map(item => (
           <button
             key={item.id}
             type="button"
