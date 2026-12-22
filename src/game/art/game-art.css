@@ -256,41 +256,7 @@
   opacity: 1;
 }
 
-/* Warm ambient room light aura (sunbeam warmth by day, cozy amber lamplight by night) */
-.room-ambient-glow {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(
-    60% 48% at 68% 58%,
-    rgba(255, 224, 170, 0.20) 0%,
-    rgba(255, 204, 140, 0.06) 52%,
-    transparent 78%
-  );
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .room-ambient-glow {
-    background: radial-gradient(
-      58% 50% at 72% 58%,
-      rgba(255, 184, 92, 0.24) 0%,
-      rgba(255, 148, 64, 0.08) 48%,
-      transparent 78%
-    );
-  }
-}
-
-:root[data-theme="dark"] .room-ambient-glow,
-:root[data-theme="black"] .room-ambient-glow {
-  background: radial-gradient(
-    58% 50% at 72% 58%,
-    rgba(255, 184, 92, 0.24) 0%,
-    rgba(255, 148, 64, 0.08) 48%,
-    transparent 78%
-  );
-}
-
-/* Soft top atmospheric scrim on mobile so Study hero typography hits >= 7:1 contrast */
+/* Subtle top atmospheric scrim on mobile so Study hero typography hits >= 7:1 contrast */
 .room-top-scrim {
   position: absolute;
   inset: 0 0 auto 0;

@@ -49,7 +49,6 @@ export function Room({ children, className }: RoomProps) {
             draggable={false}
           />
         </picture>
-        <div className="room-ambient-glow" />
         <div className="room-top-scrim" />
       </div>
       <div className="room-puppy">{children}</div>
