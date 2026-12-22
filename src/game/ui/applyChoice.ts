@@ -1,13 +1,17 @@
 import type { GameApi } from '../store';
 import type { ModeChoice } from './ModePicker';
 
-/** Apply a mode choice. An existing puppy is kept (switching back to Game mode never re-adopts). */
+/** Apply a mode choice. Adopts on first visit, or updates breed/name cleanly when already adopted. */
 export function applyModeChoice(game: GameApi, choice: ModeChoice): void {
   if (choice.mode === 'classic') {
     game.actions.setMode('classic');
     return;
   }
-  if (!game.state.puppy) game.actions.adopt(choice.breed, choice.name);
+  if (!game.state.puppy) {
+    game.actions.adopt(choice.breed, choice.name);
+  } else {
+    game.actions.updatePuppy(choice.breed, choice.name);
+  }
   game.actions.setMode('game');
 }
 

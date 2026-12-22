@@ -167,10 +167,12 @@ export class GameRepository {
     this.refresh(uid);
     const result = reduce(profile.snapshot.state);
     if (result.ok && result.state !== profile.snapshot.state) {
-      const event = result.state.ledger.at(-1)!;
-      this.write(uid, [{ event, confirmed: false }]);
-      this.localListeners.forEach(listener => listener());
-      this.emit();
+      const added = result.state.ledger.filter(event => !profile.entries.has(event.id));
+      if (added.length) {
+        this.write(uid, added.map(event => ({ event, confirmed: false })));
+        this.localListeners.forEach(listener => listener());
+        this.emit();
+      }
     } else if (expected !== profile.snapshot) {
       this.emit();
     }

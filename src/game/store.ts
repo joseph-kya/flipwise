@@ -4,7 +4,7 @@ import type { CosmeticSlot, PuppyBreed } from './catalog';
 import { gameRepository, type GameSnapshot } from './persistence';
 import { earnedPaws } from './points';
 import {
-  adopt, buy, createGameState, equip, feed, pawBalance, puppyCondition, setMode, unequip,
+  adopt, buy, buyAndEquip, createGameState, equip, feed, pawBalance, puppyCondition, setMode, treat, unequip, updatePuppy,
   type GameMode, type GameRejection, type GameResult, type GameState, type PuppyCondition,
 } from './state';
 
@@ -13,13 +13,13 @@ const emptyLog: readonly ReviewEvent[] = [];
 const serverSnapshot = () => emptySnapshot;
 const randomId = () => globalThis.crypto?.randomUUID?.() ?? `puppy-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const messages: Record<GameRejection, string> = {
-  'already-adopted': 'You already have a puppy.',
-  'no-puppy': 'Adopt a puppy first.',
+  'already-adopted': 'You already have a companion.',
+  'no-puppy': 'Choose a companion first.',
   'unknown-item': 'This item is unavailable.',
-  'already-owned': 'You already own this item.',
-  'insufficient-balance': 'You need more paws for this item.',
-  'out-of-stock': 'You’re out of this item.',
-  'not-owned': 'Buy this item before equipping it.',
+  'already-owned': 'You already own this accessory.',
+  'insufficient-balance': 'You need more paws for this.',
+  'out-of-stock': 'You’re out of this treat.',
+  'not-owned': 'Unlock this accessory before wearing it.',
   'invalid-action': 'The game changed. Try again.',
 };
 
@@ -32,9 +32,12 @@ export class GameActionError extends Error {
 
 export interface GameActions {
   adopt(breed: PuppyBreed, name?: string): GameState;
+  updatePuppy(breed: PuppyBreed, name?: string): GameState;
   setMode(mode: GameMode): GameState;
   buy(itemId: string): GameState;
   feed(itemId: string): GameState;
+  treat(itemId: string): GameState;
+  buyAndEquip(itemId: string): GameState;
   equip(itemId: string): GameState;
   unequip(slot: CosmeticSlot): GameState;
 }
@@ -78,20 +81,23 @@ export function useGame(log: readonly ReviewEvent[] = emptyLog, timeZone?: strin
 
   const earned = useMemo(() => earnedPaws(studyLog, Math.max(now, Date.now()), timeZone), [studyLog, now, timeZone]);
   const actions = useMemo<GameActions>(() => {
-    const act = (reduce: (current: GameState, at: number, id: string) => GameResult) => {
+    const act = (reduce: (current: GameState, at: number) => GameResult) => {
       const at = Date.now();
-      const result = gameRepository.update(snapshot, current => reduce(current, at, randomId()));
+      const result = gameRepository.update(snapshot, current => reduce(current, at));
       if (!result.ok) throw new GameActionError(result.reason);
       setNow(at);
       return result.state;
     };
     return {
-      adopt: (breed, name = '') => act((current, at, id) => adopt(current, breed, name, at, id)),
-      setMode: mode => act((current, at, id) => setMode(current, mode, at, id)),
-      buy: itemId => act((current, at, id) => buy(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, id)),
-      feed: itemId => act((current, at, id) => feed(current, itemId, at, id)),
-      equip: itemId => act((current, at, id) => equip(current, itemId, at, id)),
-      unequip: slot => act((current, at, id) => unequip(current, slot, at, id)),
+      adopt: (breed, name = '') => act((current, at) => adopt(current, breed, name, at, randomId())),
+      updatePuppy: (breed, name = '') => act((current, at) => updatePuppy(current, breed, name, at, randomId())),
+      setMode: mode => act((current, at) => setMode(current, mode, at, randomId())),
+      buy: itemId => act((current, at) => buy(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, randomId())),
+      feed: itemId => act((current, at) => feed(current, itemId, at, randomId())),
+      treat: itemId => act((current, at) => treat(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, randomId(), randomId())),
+      buyAndEquip: itemId => act((current, at) => buyAndEquip(current, itemId, earnedPaws(studyLog, at, timeZone).total, at, randomId(), randomId())),
+      equip: itemId => act((current, at) => equip(current, itemId, at, randomId())),
+      unequip: slot => act((current, at) => unequip(current, slot, at, randomId())),
     };
   }, [studyLog, snapshot, timeZone]);
 

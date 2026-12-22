@@ -1,14 +1,12 @@
-import { itemById, PUPPY_BREEDS, type CosmeticSlot, type GameKind, type ItemKind, type PuppyBreed, type PuppyMood } from './catalog';
+import {
+  itemById, PUPPY_BREEDS, resolveCosmeticId,
+  type CosmeticSlot, type GameKind, type ItemKind, type PuppyBreed, type PuppyMood,
+} from './catalog';
 
 export const DAY_MS = 86_400_000;
 export const FULLNESS_LOSS_PER_DAY = 35;
 export const HUNGRY_FULLNESS = 40;
-export const THIN_FULLNESS = 15;
-export const STARVING_AFTER_MS = 2 * DAY_MS;
-export const STINK_AFTER_MS = 3 * DAY_MS;
-export const THINNESS_RECOVERY_MS = DAY_MS;
 const FULLNESS_PER_MS = FULLNESS_LOSS_PER_DAY / DAY_MS;
-const THINNESS_GAIN_MS = STARVING_AFTER_MS + THIN_FULLNESS / FULLNESS_PER_MS;
 const SLOTS: readonly CosmeticSlot[] = ['neck', 'head', 'face'];
 
 export type GameMode = 'classic' | 'game';
@@ -19,12 +17,8 @@ export interface Puppy {
   adoptedAt: number;
   fullness: number;
   lastFedAt: number;
-  lastBathAt: number;
   lastUpdate: number;
-  stinkSince?: number;
   hungrySince?: number;
-  emptySince?: number;
-  thinness: number;
   equipped: Partial<Record<CosmeticSlot, string>>;
 }
 
@@ -51,9 +45,7 @@ export interface GameState {
 export interface PuppyCondition {
   fullness: number;
   mood: PuppyMood;
-  stinky: boolean;
   hungrySince: number | null;
-  thinness: number;
 }
 
 export type GameRejection = 'already-adopted' | 'no-puppy' | 'unknown-item' | 'already-owned' |
@@ -106,36 +98,26 @@ function advance(puppy: Puppy, now: number): Puppy {
   const at = Number.isFinite(now) ? Math.max(now, puppy.lastUpdate) : puppy.lastUpdate;
   const elapsed = at - puppy.lastUpdate;
   const fullness = clamp(puppy.fullness - elapsed * FULLNESS_PER_MS, 100);
-  const timeAtHealthyWeight = Math.min(elapsed, Math.max(0, (puppy.fullness - THIN_FULLNESS) / FULLNESS_PER_MS));
-  const recovered = Math.max(0, puppy.thinness - timeAtHealthyWeight / THINNESS_RECOVERY_MS);
-  const thinness = clamp(recovered + (elapsed - timeAtHealthyWeight) / THINNESS_GAIN_MS, 1);
   const hungrySince = fullness < HUNGRY_FULLNESS
     ? puppy.hungrySince ?? puppy.lastUpdate + Math.max(0, (puppy.fullness - HUNGRY_FULLNESS) / FULLNESS_PER_MS)
     : undefined;
-  const emptySince = fullness === 0
-    ? puppy.emptySince ?? puppy.lastUpdate + puppy.fullness / FULLNESS_PER_MS
-    : undefined;
-  const neglectAt = Math.max(puppy.lastFedAt, puppy.lastBathAt) + STINK_AFTER_MS;
-  const stinkSince = puppy.stinkSince ?? (at >= neglectAt ? neglectAt : undefined);
-  return { ...puppy, fullness, thinness, hungrySince, emptySince, stinkSince, lastUpdate: at };
+  return { ...puppy, fullness, hungrySince, lastUpdate: at };
 }
 
 export function puppyCondition(state: GameState, now: number): PuppyCondition | null {
   if (!state.puppy) return null;
   const puppy = advance(state.puppy, now);
   const { fullness } = puppy;
-  const emptyFor = puppy.lastUpdate - (puppy.emptySince ?? puppy.lastUpdate);
-  const mood: PuppyMood = fullness >= 70 ? 'happy' : fullness >= HUNGRY_FULLNESS ? 'content'
-    : fullness >= THIN_FULLNESS ? 'hungry' : emptyFor >= STARVING_AFTER_MS ? 'starving' : 'thin';
-  return { fullness, mood, stinky: puppy.stinkSince !== undefined, hungrySince: puppy.hungrySince ?? null, thinness: puppy.thinness };
+  const mood: PuppyMood = fullness >= 70 ? 'happy' : fullness >= HUNGRY_FULLNESS ? 'cozy' : 'hungry';
+  return { fullness, mood, hungrySince: puppy.hungrySince ?? null };
 }
 
 function replayEvent(state: GameState, event: GameEvent): void {
   if (event.kind === 'adopt') {
-    // Concurrent adoptions update the puppy's identity. Care and equipment stay with the puppy.
+    // Subsequent adopt events update the puppy's breed/name while keeping care history and accessories.
     state.puppy = state.puppy ? { ...state.puppy, breed: event.breed, name: event.name } : {
       breed: event.breed, name: event.name, adoptedAt: event.at, fullness: 100,
-      lastFedAt: event.at, lastBathAt: event.at, lastUpdate: event.at, thinness: 0, equipped: {},
+      lastFedAt: event.at, lastUpdate: event.at, equipped: {},
     };
     state.game = 'puppy';
     state.mode = 'game';
@@ -145,25 +127,28 @@ function replayEvent(state: GameState, event: GameEvent): void {
     state.spent += event.price;
     if (event.itemKind === 'food') {
       state.inventory[event.itemId] = (state.inventory[event.itemId] ?? 0) + 1;
-    } else if (!state.owned.includes(event.itemId)) {
-      state.owned.push(event.itemId);
+    } else {
+      const canonical = resolveCosmeticId(event.itemId);
+      if (!state.owned.includes(canonical)) state.owned.push(canonical);
     }
   } else if (event.kind === 'feed' && state.puppy) {
     if (!state.inventory[event.itemId]) return;
     state.inventory[event.itemId] -= 1;
     const puppy = advance(state.puppy, event.at);
-    puppy.fullness = clamp(puppy.fullness + event.fullness, 100);
-    if (puppy.fullness >= HUNGRY_FULLNESS) puppy.hungrySince = undefined;
-    if (puppy.fullness > 0) puppy.emptySince = undefined;
-    if (event.fullness > 0) puppy.lastFedAt = puppy.lastUpdate;
-    if (event.cleans) {
-      puppy.lastBathAt = puppy.lastUpdate;
-      puppy.stinkSince = undefined;
+    // Legacy bath events had fullness: 0 and replay harmlessly without resetting fullness.
+    if (event.fullness > 0) {
+      puppy.fullness = clamp(puppy.fullness + event.fullness, 100);
+      if (puppy.fullness >= HUNGRY_FULLNESS) puppy.hungrySince = undefined;
+      puppy.lastFedAt = puppy.lastUpdate;
     }
     state.puppy = puppy;
   } else if (event.kind === 'equip' && state.puppy) {
-    if (event.itemId === null) delete state.puppy.equipped[event.slot];
-    else if (state.owned.includes(event.itemId)) state.puppy.equipped[event.slot] = event.itemId;
+    if (event.itemId === null) {
+      delete state.puppy.equipped[event.slot];
+    } else {
+      const canonical = resolveCosmeticId(event.itemId);
+      if (state.owned.includes(canonical)) state.puppy.equipped[event.slot] = canonical;
+    }
   }
 }
 
@@ -198,11 +183,36 @@ function record(state: GameState, event: UnstampedEvent, now: number, id: string
   return { ok: true, state: gameStateFromLedger([...state.ledger, entry]) };
 }
 
+function recordMany(state: GameState, items: ReadonlyArray<{ event: UnstampedEvent; id: string }>, now: number): GameResult {
+  let latest = state.ledger.at(-1)?.at ?? -1;
+  const existingIds = new Set(state.ledger.map(e => e.id));
+  const entries: GameEvent[] = [];
+  for (const { event, id } of items) {
+    const at = Math.max(validTime(now) ? now : 0, latest + 1);
+    const entry = readGameEvent({ ...event, id, at });
+    if (!entry || existingIds.has(id)) return reject(state, 'invalid-action');
+    existingIds.add(id);
+    entries.push(entry);
+    latest = at;
+  }
+  return { ok: true, state: gameStateFromLedger([...state.ledger, ...entries]) };
+}
+
 export function adopt(state: GameState, breed: PuppyBreed, name: string, now: number, id: string): GameResult {
   if (state.puppy) return reject(state, 'already-adopted');
   const selected = PUPPY_BREEDS.find(candidate => candidate.id === breed);
   if (!selected) return reject(state, 'invalid-action');
   return record(state, { kind: 'adopt', breed, name: name.trim().slice(0, 40) || selected.name }, now, id);
+}
+
+/** Update an existing companion's breed or name while keeping all paws, fullness, and accessories. */
+export function updatePuppy(state: GameState, breed: PuppyBreed, name: string, now: number, id: string): GameResult {
+  if (!state.puppy) return reject(state, 'no-puppy');
+  const selected = PUPPY_BREEDS.find(candidate => candidate.id === breed);
+  if (!selected) return reject(state, 'invalid-action');
+  const cleanName = name.trim().slice(0, 40) || selected.name;
+  if (state.puppy.breed === breed && state.puppy.name === cleanName) return unchanged(state);
+  return record(state, { kind: 'adopt', breed, name: cleanName }, now, id);
 }
 
 export function setMode(state: GameState, mode: GameMode, now: number, id: string): GameResult {
@@ -213,29 +223,90 @@ export function setMode(state: GameState, mode: GameMode, now: number, id: strin
 
 export function buy(state: GameState, itemId: string, earnedTotal: number, now: number, id: string): GameResult {
   if (!state.puppy) return reject(state, 'no-puppy');
-  const item = itemById(itemId);
+  const canonical = resolveCosmeticId(itemId);
+  const item = itemById(canonical);
   if (!item) return reject(state, 'unknown-item');
-  if (item.kind === 'cosmetic' && state.owned.includes(itemId)) return reject(state, 'already-owned');
+  if (item.kind === 'cosmetic' && state.owned.includes(item.id)) return reject(state, 'already-owned');
   if (!Number.isFinite(earnedTotal) || pawBalance(state, earnedTotal) < item.price) return reject(state, 'insufficient-balance');
-  return record(state, { kind: 'purchase', itemId, itemKind: item.kind, price: item.price }, now, id);
+  return record(state, { kind: 'purchase', itemId: item.id, itemKind: item.kind, price: item.price }, now, id);
 }
 
-/** Use a food item or a bubble bath from inventory. */
+/** Use a food portion already in legacy inventory. */
 export function feed(state: GameState, itemId: string, now: number, id: string): GameResult {
   if (!state.puppy) return reject(state, 'no-puppy');
   const item = itemById(itemId);
   if (item?.kind !== 'food') return reject(state, 'unknown-item');
   if (!state.inventory[itemId]) return reject(state, 'out-of-stock');
-  return record(state, { kind: 'feed', itemId, fullness: item.fullness, cleans: item.cleans ?? false }, now, id);
+  return record(state, { kind: 'feed', itemId, fullness: item.fullness, cleans: false }, now, id);
+}
+
+/**
+ * 1-tap treat: buys & feeds immediately in a single action (using standard `purchase` + `feed`
+ * ledger events for full v1 cloud-sync compatibility). If the user has an unused legacy portion
+ * in `state.inventory`, uses that portion first at zero additional cost.
+ */
+export function treat(
+  state: GameState,
+  itemId: string,
+  earnedTotal: number,
+  now: number,
+  purchaseId: string,
+  feedId: string,
+): GameResult {
+  if (!state.puppy) return reject(state, 'no-puppy');
+  const item = itemById(itemId);
+  if (item?.kind !== 'food') return reject(state, 'unknown-item');
+  if ((state.inventory[itemId] ?? 0) > 0) {
+    return record(state, { kind: 'feed', itemId, fullness: item.fullness, cleans: false }, now, feedId);
+  }
+  if (!Number.isFinite(earnedTotal) || pawBalance(state, earnedTotal) < item.price) {
+    return reject(state, 'insufficient-balance');
+  }
+  return recordMany(
+    state,
+    [
+      { event: { kind: 'purchase', itemId: item.id, itemKind: 'food', price: item.price }, id: purchaseId },
+      { event: { kind: 'feed', itemId: item.id, fullness: item.fullness, cleans: false }, id: feedId },
+    ],
+    now,
+  );
+}
+
+/** 1-tap buy & equip a cosmetic immediately using standard `purchase` + `equip` ledger events. */
+export function buyAndEquip(
+  state: GameState,
+  itemId: string,
+  earnedTotal: number,
+  now: number,
+  purchaseId: string,
+  equipId: string,
+): GameResult {
+  if (!state.puppy) return reject(state, 'no-puppy');
+  const canonical = resolveCosmeticId(itemId);
+  const item = itemById(canonical);
+  if (item?.kind !== 'cosmetic') return reject(state, 'unknown-item');
+  if (state.owned.includes(item.id)) return reject(state, 'already-owned');
+  if (!Number.isFinite(earnedTotal) || pawBalance(state, earnedTotal) < item.price) {
+    return reject(state, 'insufficient-balance');
+  }
+  return recordMany(
+    state,
+    [
+      { event: { kind: 'purchase', itemId: item.id, itemKind: 'cosmetic', price: item.price }, id: purchaseId },
+      { event: { kind: 'equip', slot: item.slot, itemId: item.id }, id: equipId },
+    ],
+    now,
+  );
 }
 
 export function equip(state: GameState, itemId: string, now: number, id: string): GameResult {
   if (!state.puppy) return reject(state, 'no-puppy');
-  const item = itemById(itemId);
+  const canonical = resolveCosmeticId(itemId);
+  const item = itemById(canonical);
   if (item?.kind !== 'cosmetic') return reject(state, 'unknown-item');
-  if (!state.owned.includes(itemId)) return reject(state, 'not-owned');
-  if (state.puppy.equipped[item.slot] === itemId) return unchanged(state);
-  return record(state, { kind: 'equip', slot: item.slot, itemId }, now, id);
+  if (!state.owned.includes(item.id)) return reject(state, 'not-owned');
+  if (state.puppy.equipped[item.slot] === item.id) return unchanged(state);
+  return record(state, { kind: 'equip', slot: item.slot, itemId: item.id }, now, id);
 }
 
 export function unequip(state: GameState, slot: CosmeticSlot, now: number, id: string): GameResult {
