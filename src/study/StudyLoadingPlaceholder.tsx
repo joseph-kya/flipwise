@@ -55,10 +55,10 @@ export function StudyLoadingPlaceholder({
                 <span className="study-placeholder-line study-placeholder-lg" />
                 <span className="study-placeholder-line study-placeholder-md" />
               </div>
-              <div className="card-reveal-wrap" aria-hidden="true">
-                <span className="study-placeholder-btn" />
-              </div>
             </section>
+          </div>
+          <div className="card-reveal-wrap" aria-hidden="true">
+            <span className="study-placeholder-btn" />
           </div>
         </div>
         <aside className="study-sidebar" aria-hidden="true">

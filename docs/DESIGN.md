@@ -56,13 +56,13 @@ Choose one filled primary button per decision, tinted secondary actions and plai
 
 ## 7. Gradients
 
-Use the shared `Ambient` renderer and palette in `src/gradient/gradient.css`. On Today, confine the gradient to the review panel. Keep navigation, tables, reading areas and lists opaque. Protect text that crosses a bright region with a scrim. Check gradients off, still and reduced as well as animated. Onboarding and immersive practice retain their full-screen backdrops.
+Use the shared `Ambient` renderer and palette in `src/gradient/gradient.css`. On Today, anchor the animated grain mesh to the review panel with frosted glass card-stack art and a warm ambient shadow. When gradients are enabled, allow a whisper-soft palette-matched top wash on non-True-Black canvases and a subtle specular sheen on the Study flashcard and Session panel so reading areas stay quiet, crisp, and high-contrast without feeling sterile. Keep navigation, tables, and lists opaque. Protect text that crosses a bright region with a scrim. Check gradients off, still and reduced as well as animated. Onboarding, completion, and immersive practice retain their full-screen backdrops.
 
 ## 8. Interaction and motion
 
 Give standalone controls at least 44 × 44 CSS pixels. Use visible keyboard focus rings, inset when a group clips its children. Label icon-only controls. Keep the names and destinations of navigation links available at every width.
 
-Acknowledge press in 80ms, release in 150ms and settle disclosures in 200ms. Sheets enter in 280ms. Prefer opacity and transform. Reserve hover effects for fine pointers. Honour reduced motion and Motion off, including gradient playback. Avoid repeating entrance effects on timers and count updates.
+Acknowledge press in 80ms (`--press-scale: 0.97`), release with damped spring settle, and settle disclosures in 180–200ms. Sheets enter in 280ms. Lock outgoing study cards to the deck bounds (`position: absolute; inset: 0; overflow: hidden`) so ratings and swipes never stretch page height or overlap controls; carry release velocity into spring snap-backs and preserve live card offset when an interrupted swipe is caught mid-return. Prefer opacity and transform. Reserve hover effects for fine pointers. Honour reduced motion and Motion off, including gradient playback and suppressing departing card layers. Avoid repeating entrance effects on timers and count updates.
 
 ## 9. Review checklist
 

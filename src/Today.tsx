@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { formatDuration, shiftDateKey, type DayStats } from './calendar/dailyStats';
 import type { Subject } from './demoSubjects';
 import { plural } from './plural';
@@ -9,6 +9,8 @@ const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
 
 /** Use the same 04:00 boundary and daily totals as Progress, including across DST. */
 function RecentActivity({ today, days }: { today: string; days: ReadonlyMap<string, DayStats> }) {
+  const [picked, setPicked] = useState<string>();
+  const [hovered, setHovered] = useState<string>();
   const week = Array.from({ length: 7 }, (_, index) => {
     const key = shiftDateKey(today, index - 6);
     const day = days.get(key);
@@ -18,26 +20,40 @@ function RecentActivity({ today, days }: { today: string; days: ReadonlyMap<stri
   const total = week.reduce((sum, day) => sum + day.count, 0);
   const duration = week.reduce((sum, day) => sum + day.time, 0);
 
+  const active = week.find(day => day.key === (hovered ?? picked));
+
   return (
     <section>
       <SectionHeader title="Last 7 days" />
-      <a className="group recent-activity" href="#/progress">
-        <div className="activity-summary">
-          <strong>{plural(total, 'card')}</strong>
-          {duration > 0 && <span>{formatDuration(duration)}</span>}
+      <div className="group recent-activity">
+        <a className="activity-summary" href="#/progress">
+          <strong>{plural(active?.count ?? total, 'card')}</strong>
+          <span>{formatDuration(active?.time ?? duration)}</span>
+          <span className="sr-only">View progress</span>
           <ChevronRight className="row-chevron" />
-        </div>
-        <ol className="activity-bars">
-          {week.map(({ key, count }) => (
-            <li key={key} aria-current={key === today ? 'date' : undefined}>
-              <span aria-hidden="true">{count}</span>
-              <span className="activity-bar" style={{ height: count ? Math.max(4, 76 * count / peak) : 0 }} />
-              <time dateTime={key}>{weekday.format(new Date(key + 'T12:00:00'))}</time>
-              <span className="sr-only">{plural(count, 'card')}</span>
-            </li>
-          ))}
+        </a>
+        <ol className="activity-bars" onPointerLeave={() => setHovered(undefined)}>
+          {week.map(({ key, count, time }, index) => {
+            const date = new Date(key + 'T12:00:00');
+            return (
+              <li key={key} aria-current={key === today ? 'date' : undefined}>
+                <button
+                  type="button"
+                  aria-label={`${date.toLocaleDateString('en-GB', { dateStyle: 'long' })}, ${plural(count, 'card')}, ${formatDuration(time)}`}
+                  aria-pressed={picked === key}
+                  className={active?.key === key ? 'is-highlighted' : undefined}
+                  onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(key); }}
+                  onClick={() => setPicked(picked === key ? undefined : key)}
+                >
+                  <span>{count}</span>
+                  <span className="activity-bar" style={{ height: count ? Math.max(4, 76 * count / peak) : 0, '--i': index } as CSSProperties} />
+                  <time dateTime={key}>{weekday.format(date)}</time>
+                </button>
+              </li>
+            );
+          })}
         </ol>
-      </a>
+      </div>
     </section>
   );
 }

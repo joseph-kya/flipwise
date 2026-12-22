@@ -259,7 +259,7 @@ function ExitCard({ exit, motion, onDone, children }: { exit: Exit; motion: Effe
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof el.animate !== 'function') { onDone(); return; }
+    if (!el || motion === 'off' || typeof el.animate !== 'function') { onDone(); return; }
     let anim: Animation;
     if (motion === 'reduced') {
       anim = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'forwards' });
@@ -276,7 +276,7 @@ function ExitCard({ exit, motion, onDone, children }: { exit: Exit; motion: Effe
     }
     anim.finished.then(onDone, onDone);
     return () => anim.cancel();
-  }, []);
+  }, [motion]);
   return (
     <div ref={ref} className="catchup-exit" aria-hidden="true">
       <span className={`catchup-tint ${exit.knew ? 'catchup-tint-knew' : 'catchup-tint-missed'}`} style={{ opacity: 1 }} />
@@ -376,7 +376,7 @@ function SwipeCard({ children, motion, entering, onCommit, onTap }: {
     const v = first && last && last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0; // px/ms
     const w = el.offsetWidth || 1;
     const committed = Math.abs(d.dx) > w * SWIPE_COMMIT || (Math.abs(v) > FLICK_VELOCITY && Math.sign(v) === Math.sign(d.dx));
-    if (committed) {
+    if (e.type !== 'pointercancel' && committed) {
       const from = el.style.transform;
       el.style.visibility = 'hidden'; // the exit layer takes over at exactly this transform
       onCommit(d.dx > 0, from, v);

@@ -253,7 +253,7 @@ export function InsightsView({
             <span className="insight-rating-dots" aria-hidden="true">
               <span className="rating-dot-item"><i style={{ background: 'var(--sem-red-dot)' }} />Again</span>
               <span className="rating-dot-item"><i style={{ background: 'var(--sem-orange-dot)' }} />Hard</span>
-              <span className="rating-dot-item"><i style={{ background: 'var(--sem-yellow-dot)' }} />Good</span>
+              <span className="rating-dot-item"><i style={{ background: 'var(--good-dot)' }} />Good</span>
               <span className="rating-dot-item"><i style={{ background: 'var(--sem-green-dot)' }} />Easy</span>
             </span>
           </div>

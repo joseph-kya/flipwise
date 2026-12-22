@@ -285,10 +285,8 @@
   line-height: 1.35;
   cursor: pointer;
   transition:
-    transform var(--dur-fast) var(--ease-out),
-    background-color var(--dur-base) ease,
-    border-color var(--dur-base) ease,
-    opacity var(--dur-base) ease;
+    transform 260ms var(--ease-spring-pop),
+    opacity var(--dur-fast) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .practice-option:hover:not(:disabled) {
@@ -439,7 +437,7 @@
   border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--label);
-  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: transform 260ms var(--ease-spring-pop);
 }
 @media (hover: hover) and (pointer: fine) {
   .practice-entry:hover {
@@ -1000,7 +998,7 @@
 }
 .chat-turn {
   scroll-margin-top: 16px;
-  animation: chat-in 260ms var(--ease-out) both;
+  animation: chat-in 210ms var(--ease-out) backwards;
 }
 @keyframes chat-in {
   from {
@@ -1010,7 +1008,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-turn {
-    animation-name: chat-fade;
+    animation: chat-fade 100ms var(--ease-out);
   }
   .chat-typing span {
     animation: none;
@@ -1019,8 +1017,9 @@
 }
 :root[data-motion='off'] .chat-turn,
 :root[data-motion='reduced'] .chat-turn {
-  animation-name: chat-fade;
+  animation: chat-fade 100ms var(--ease-out);
 }
+:root[data-motion='reduced'] .chat-typing span { animation: none; opacity: .6; }
 @keyframes chat-fade {
   from {
     opacity: 0;
