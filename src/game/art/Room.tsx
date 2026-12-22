@@ -1,6 +1,8 @@
 import { useRef, type ReactNode } from 'react';
-import roomDesktopUrl from './clay/room-desktop.webp';
-import roomPhoneUrl from './clay/room-phone.webp';
+import roomDayDesktopUrl from './clay/room-day-desktop.webp';
+import roomDayPhoneUrl from './clay/room-day-phone.webp';
+import roomNightDesktopUrl from './clay/room-night-desktop.webp';
+import roomNightPhoneUrl from './clay/room-night-phone.webp';
 import { useOffscreenPause } from './useOffscreenPause';
 import './game-art.css';
 
@@ -9,6 +11,11 @@ export interface RoomProps {
   className?: string;
 }
 
+/**
+ * Dual-atmosphere 3D soft-clay diorama room.
+ * Renders matched sunlit Day and lamp-lit Night rooms that smoothly adapt to
+ * light/dark theme (system preference or explicit Flipwise theme setting).
+ */
 export function Room({ children, className }: RoomProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const paused = useOffscreenPause(rootRef);
@@ -20,10 +27,10 @@ export function Room({ children, className }: RoomProps) {
       data-paused={paused ? 'true' : undefined}
     >
       <div className="room-scene" aria-hidden="true">
-        <picture className="room-backdrop">
-          <source media="(min-width: 768px)" srcSet={roomDesktopUrl} type="image/webp" />
+        <picture className="room-backdrop room-layer-day">
+          <source media="(min-width: 768px)" srcSet={roomDayDesktopUrl} type="image/webp" />
           <img
-            src={roomPhoneUrl}
+            src={roomDayPhoneUrl}
             alt=""
             className="room-backdrop-img"
             decoding="async"
@@ -31,9 +38,19 @@ export function Room({ children, className }: RoomProps) {
             draggable={false}
           />
         </picture>
-        <i className="room-mote room-mote-first" />
-        <i className="room-mote room-mote-second" />
-        <i className="room-mote room-mote-third" />
+        <picture className="room-backdrop room-layer-night">
+          <source media="(min-width: 768px)" srcSet={roomNightDesktopUrl} type="image/webp" />
+          <img
+            src={roomNightPhoneUrl}
+            alt=""
+            className="room-backdrop-img"
+            decoding="async"
+            loading="lazy"
+            draggable={false}
+          />
+        </picture>
+        <div className="room-ambient-glow" />
+        <div className="room-top-scrim" />
       </div>
       <div className="room-puppy">{children}</div>
     </div>

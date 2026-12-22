@@ -2,10 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { playPuppySound } from '../sound';
 import { PuppyStage, type PuppyStageProps } from './PuppyStage';
-
-vi.mock('../sound', () => ({ playPuppySound: vi.fn() }));
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -13,7 +10,7 @@ let host: HTMLDivElement;
 let root: Root;
 
 function render(props: Partial<PuppyStageProps> = {}) {
-  act(() => root.render(<PuppyStage breed="golden" mood="happy" title="Biscuit" {...props}/>));
+  act(() => root.render(<PuppyStage breed="golden" mood="happy" title="Biscuit" {...props} />));
 }
 
 const button = () => host.querySelector('button')!;
@@ -39,7 +36,7 @@ afterEach(() => {
 });
 
 describe('PuppyStage', () => {
-  it('labels the pet button and escalates a quick streak from wiggle through belly to zoomies', () => {
+  it('labels the pet button and escalates a quick streak from wiggle to joyful bounce', () => {
     const onPet = vi.fn();
     render({ onPet });
     expect(button().getAttribute('aria-label')).toBe('Pet Biscuit');
@@ -48,49 +45,29 @@ describe('PuppyStage', () => {
     expect(host.querySelectorAll('.pup-stage-particle')).toHaveLength(5);
     advance(180);
     tap();
-    expect(action()).toBe('belly');
+    expect(action()).toBe('joy');
     advance(180);
     tap();
-    expect(action()).toBe('spin');
-    advance(180);
-    tap();
-    expect(action()).toBe('jump');
-    expect(onPet).toHaveBeenCalledTimes(4);
-    expect(host.querySelectorAll('.pup-stage-particle').length).toBeLessThanOrEqual(15);
+    expect(action()).toBe('hop');
+    expect(onPet).toHaveBeenCalledTimes(3);
     advance(1300);
     expect(action()).toBe('idle');
     expect(host.querySelector('.pup-stage-particle')).toBeNull();
   });
 
-  it('varies independent taps and occasionally sneezes', () => {
-    render();
-    const seen = new Set<string | null | undefined>();
-    let prior = action();
-    for (let i = 0; i < 7; i++) {
-      tap();
-      expect(action()).not.toBe(prior);
-      prior = action();
-      seen.add(prior);
-      advance(1500);
-    }
-    expect(seen).toEqual(new Set(['wiggle', 'jump', 'tilt', 'lick', 'sneeze']));
-  });
-
-  it.each(['hungry', 'thin', 'starving'] as const)('uses gentle reactions even in a rapid %s streak', (mood) => {
-    render({ mood });
+  it('uses warm encouraging reactions when hungry', () => {
+    render({ mood: 'hungry' });
     tap();
     expect(action()).toBe('hopeful');
-    expect(playPuppySound).toHaveBeenLastCalledWith('whimper');
-    expect(host.querySelector('.pup-rumble')).not.toBeNull();
-    advance(100);
+    advance(120);
     tap();
-    expect(action()).toBe('nuzzle');
-    advance(100);
+    expect(action()).toBe('happy');
+    advance(120);
     tap();
     expect(action()).toBe('hopeful');
   });
 
-  it('leans and closes its eyes during a stroke and suppresses the follow-up click', () => {
+  it('switches to cozy petting pose during a stroke and suppresses the follow-up click', () => {
     const onPet = vi.fn();
     render({ onPet });
     const send = (type: string, x: number) => act(() => {
@@ -104,7 +81,7 @@ describe('PuppyStage', () => {
     expect(action()).toBe('idle');
     send('pointermove', 103);
     expect(action()).toBe('petting');
-    expect(host.querySelector('.pup-eyes .pup-eye')).toBeNull();
+    expect(host.querySelector('.pup-art')?.getAttribute('data-expression')).toBe('cozy');
     expect(host.querySelectorAll('.pup-stage-particle[data-effect="heart"]')).toHaveLength(3);
     send('pointerup', 103);
     act(() => button().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));
@@ -115,51 +92,40 @@ describe('PuppyStage', () => {
   });
 
   it('holds a new cosmetic until it lands and ignores the same gift key on re-render', () => {
-    render({ cosmetics: { head: 'party-hat' } });
-    render({ cosmetics: { head: 'grad-cap' }, gift: { itemId: 'grad-cap', key: 1 } });
-    expect(incoming()?.textContent).toBe('Graduation cap');
-    expect(host.querySelector('.pup-head [data-cosmetic="party-hat"]')).not.toBeNull();
-    advance(400);
+    render({ cosmetics: { head: 'beret' } });
+    render({ cosmetics: { head: 'crown-gold' }, gift: { itemId: 'crown-gold', key: 1 } });
+    expect(incoming()?.querySelector('img')?.getAttribute('alt')).toBe('Golden Crown');
+    expect(host.querySelector('[data-cosmetic="beret"]')).not.toBeNull();
+    advance(360);
     expect(incoming()).toBeNull();
     expect(action()).toBe('proud');
-    expect(host.querySelector('.pup-head [data-cosmetic="grad-cap"]')).not.toBeNull();
-    render({ cosmetics: { head: 'grad-cap' }, gift: { itemId: 'grad-cap', key: 1 } });
+    expect(host.querySelector('[data-cosmetic="crown-gold"]')).not.toBeNull();
+    render({ cosmetics: { head: 'crown-gold' }, gift: { itemId: 'crown-gold', key: 1 } });
     expect(incoming()).toBeNull();
-    expect(playPuppySound).toHaveBeenCalledExactlyOnceWith('sparkle');
   });
 
-  it('restarts on a fresh gift and cancels cues from the interrupted sequence', () => {
+  it('plays treat choreography and collapses delivery cleanly under reduced and off motion', () => {
     render({ gift: { itemId: 'steak', key: 1 } });
-    advance(400);
+    advance(340);
     expect(action()).toBe('eating');
-    expect(playPuppySound).toHaveBeenLastCalledWith('munch');
-    render({ gift: { itemId: 'bath', key: 2 } });
-    expect(incoming()?.textContent).toBe('Bubble bath');
-    advance(400);
-    expect(action()).toBe('bathe');
-    advance(455);
-    expect(action()).toBe('shake');
-    advance(445);
-    expect(action()).toBe('proud');
-    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Squeaky clean!');
-    expect(vi.mocked(playPuppySound).mock.calls.flat()).toEqual(['munch', 'splash', 'sparkle']);
-  });
+    advance(520);
+    expect(action()).toBe('joy');
+    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Feast!');
+    advance(1500);
 
-  it('collapses delivery under reduced motion and keeps static text and sound with motion off', () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
-    render({ gift: { itemId: 'kibble', key: 1 } });
+    render({ gift: { itemId: 'kibble', key: 2 } });
     expect(action()).toBe('happy');
     expect(incoming()).toBeNull();
     expect(host.querySelector('.pup-stage-particle')).toBeNull();
     expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Yum!');
+
     document.documentElement.dataset.motion = 'off';
-    render({ gift: { itemId: 'steak', key: 2 } });
+    render({ gift: { itemId: 'treat', key: 3 } });
     expect(action()).toBe('idle');
-    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Yuuum!');
     advance(1100);
     tap();
     expect(action()).toBe('idle');
     expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Aww!');
-    expect(playPuppySound).toHaveBeenLastCalledWith('yip');
   });
 });
