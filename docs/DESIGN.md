@@ -56,7 +56,7 @@ Choose one filled primary button per decision, tinted secondary actions and plai
 
 ## 7. Gradients
 
-Use the shared `Ambient` renderer and palette in `src/gradient/gradient.css`. On Today, anchor the animated grain mesh to the review panel with frosted glass card-stack art and a warm ambient shadow. When gradients are enabled, allow a whisper-soft palette-matched top wash on non-True-Black canvases and a subtle specular sheen on the Study flashcard and Session panel so reading areas stay quiet, crisp, and high-contrast without feeling sterile. Keep navigation, tables, and lists opaque. Protect text that crosses a bright region with a scrim. Check gradients off, still and reduced as well as animated. Onboarding, completion, and immersive practice retain their full-screen backdrops.
+Use the shared `Ambient` renderer and palette in `src/gradient/gradient.css`. Keep the signature animated grain gradient strictly intentional: on Today, confine it to the review panel with crisp hairline framing and no outer glow halo; onboarding, session complete, and immersive practice retain their full-screen backdrops. Keep page canvases, flashcards, session panels, buttons, icon tiles, navigation, tables, and lists clean, opaque, and free of ambient washes or tinted glow effects. Protect text that crosses a bright region with a scrim. Check gradients off, still and reduced as well as animated.
 
 ## 8. Interaction and motion
 

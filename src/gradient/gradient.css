@@ -325,108 +325,14 @@
     var(--g0);
 }
 
-/* Let the selected mesh light the stack. The ocean highlight stays chromatic on Today. */
+/* Keep the signature animated grain mesh chromatic on Today and completion, with clean hairline framing and no outer glow. */
 :root[data-gradient-palette="ocean"] :is(.home-backdrop, .finish-backdrop) {
   --g0: #0c1749; --g1: #343cdb; --g2: #11bfe0; --g3: #6372ff; --g4: #0b1340;
   --g-deep: #101c61;
 }
-:root[data-gradient="on"] .review-panel::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
-  background:
-    radial-gradient(ellipse 66% 160% at 70% 115%, transparent 36%, color-mix(in srgb, var(--g0) 38%, transparent) 82%),
-    radial-gradient(ellipse 90% 150% at 10% -55%, color-mix(in srgb, var(--g1) 65%, transparent), transparent 84%);
-}
 :root[data-gradient="on"] .review-panel::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 38%), inset 0 0 0 1px rgb(255 255 255 / 12%);
-}
-:root[data-gradient="on"] .group.review-panel {
-  box-shadow:
-    0 14px 32px -16px color-mix(in srgb, var(--g1) 58%, transparent),
-    0 24px 48px -28px color-mix(in srgb, var(--g2) 34%, transparent);
-}
-:root[data-gradient="on"][data-theme="dark"] .group.review-panel {
-  box-shadow:
-    0 18px 42px -18px color-mix(in srgb, var(--g2) 34%, transparent),
-    0 14px 34px -14px color-mix(in srgb, var(--g1) 66%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-gradient="on"][data-theme="auto"] .group.review-panel {
-    box-shadow:
-      0 18px 42px -18px color-mix(in srgb, var(--g2) 34%, transparent),
-      0 14px 34px -14px color-mix(in srgb, var(--g1) 66%, transparent);
-  }
-}
-
-/* Atmospheric top aura: keeps light and dark canvases warm and alive when gradients are on,
-   without touching reading surfaces or True Black OLED mode. */
-:root[data-gradient="on"]:not([data-theme="black"]) .app {
-  background-image:
-    radial-gradient(ellipse 72% 380px at 14% -80px, color-mix(in srgb, var(--g1) 6%, transparent), transparent 72%),
-    radial-gradient(ellipse 68% 360px at 88% -60px, color-mix(in srgb, var(--g2) 7%, transparent), transparent 70%);
-}
-:root[data-gradient="on"][data-theme="dark"] .app {
-  background-image:
-    radial-gradient(ellipse 72% 420px at 14% -80px, color-mix(in srgb, var(--g1) 18%, transparent), transparent 72%),
-    radial-gradient(ellipse 68% 400px at 88% -60px, color-mix(in srgb, var(--g2) 13%, transparent), transparent 70%);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-gradient="on"][data-theme="auto"] .app {
-    background-image:
-      radial-gradient(ellipse 72% 420px at 14% -80px, color-mix(in srgb, var(--g1) 18%, transparent), transparent 72%),
-      radial-gradient(ellipse 68% 400px at 88% -60px, color-mix(in srgb, var(--g2) 13%, transparent), transparent 70%);
-  }
-}
-
-/* Study surfaces catch a quiet, palette-matched sheen so cards stay legible yet tactile. */
-:root[data-gradient="on"] .study-layout .study-card {
-  background-image:
-    radial-gradient(ellipse 85% 210px at 6% -20px, color-mix(in srgb, var(--g1) 6%, transparent), transparent 72%),
-    radial-gradient(ellipse 68% 190px at 94% -10px, color-mix(in srgb, var(--g2) 7%, transparent), transparent 68%);
-  box-shadow:
-    inset 0 1px 0 light-dark(rgb(255 255 255 / 92%), rgb(255 255 255 / 12%)),
-    0 2px 4px rgb(19 33 65 / 4%),
-    0 14px 32px -18px color-mix(in srgb, var(--g1) 26%, transparent);
-}
-:root[data-gradient="on"][data-theme="dark"] .study-layout .study-card {
-  background-image:
-    radial-gradient(ellipse 85% 230px at 6% -20px, color-mix(in srgb, var(--g1) 15%, transparent), transparent 72%),
-    radial-gradient(ellipse 68% 210px at 94% -10px, color-mix(in srgb, var(--g2) 11%, transparent), transparent 68%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 13%),
-    0 18px 40px -22px color-mix(in srgb, var(--g1) 48%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-gradient="on"][data-theme="auto"] .study-layout .study-card {
-    background-image:
-      radial-gradient(ellipse 85% 230px at 6% -20px, color-mix(in srgb, var(--g1) 15%, transparent), transparent 72%),
-      radial-gradient(ellipse 68% 210px at 94% -10px, color-mix(in srgb, var(--g2) 11%, transparent), transparent 68%);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 13%),
-      0 18px 40px -22px color-mix(in srgb, var(--g1) 48%, transparent);
-  }
-}
-:root[data-gradient="on"] .session-panel {
-  background-image:
-    radial-gradient(ellipse 110% 150px at 50% -25px, color-mix(in srgb, var(--g2) 8%, transparent), transparent 76%);
-}
-:root[data-gradient="on"][data-theme="dark"] .session-panel {
-  background-image:
-    radial-gradient(ellipse 110% 170px at 50% -25px, color-mix(in srgb, var(--g2) 14%, transparent), transparent 76%);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-gradient="on"][data-theme="auto"] .session-panel {
-    background-image:
-      radial-gradient(ellipse 110% 170px at 50% -25px, color-mix(in srgb, var(--g2) 14%, transparent), transparent 76%);
-  }
-}
-:root[data-gradient="on"] .study-layout .progress-fill {
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--g2) 60%, var(--accent)));
-}
-:root[data-gradient="on"] .study-layout .card-reveal-wrap .btn-primary {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 24%),
-    0 10px 24px -12px color-mix(in srgb, var(--accent) 52%, transparent);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
 }
 :root[data-gradient="on"] .review-panel {
   --label: #fff;
@@ -434,11 +340,11 @@
 }
 :root[data-gradient="on"] .review-panel .deck-art { color: var(--g-deep); }
 :root[data-gradient="on"] .deck-art span {
-  background: linear-gradient(150deg, rgb(255 255 255 / 52%), rgb(255 255 255 / 12%));
-  border-color: rgb(255 255 255 / 55%);
-  box-shadow: inset 0 1px 1px rgb(255 255 255 / 50%), 0 14px 28px rgb(5 12 51 / 22%);
+  background: rgb(255 255 255 / 24%);
+  border-color: rgb(255 255 255 / 44%);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 20%);
 }
-:root[data-gradient="on"] .deck-art span:last-child { background: linear-gradient(135deg, #fff 50%, #e0eaff); }
+:root[data-gradient="on"] .deck-art span:last-child { background: #fff; }
 :root[data-gradient="on"] .review-panel :is(.home-secondary, .home-catchup, .home-done-mark) {
   background: rgb(0 0 0 / 24%); color: white;
 }
