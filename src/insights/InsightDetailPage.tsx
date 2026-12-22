@@ -178,7 +178,7 @@ export function InsightDetailPage({
               {(
                 [
                   ['easy', 'Easy', 'var(--sem-green-dot)'],
-                  ['good', 'Good', 'var(--sem-yellow-dot)'],
+                  ['good', 'Good', 'var(--good-dot)'],
                   ['hard', 'Hard', 'var(--sem-orange-dot)'],
                   ['again', 'Again', 'var(--sem-red-dot)'],
                 ] as const

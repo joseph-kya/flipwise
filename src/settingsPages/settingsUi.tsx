@@ -37,7 +37,7 @@ export function SettingsPage({
 }
 
 /**
- * One grouped Settings section: optional uppercase grey header above the card(s) and optional
+ * One grouped Settings section: optional section heading above the card(s) and optional
  * small footnote / error below. Reuses <Group> and <Row> from src/ui.tsx inside.
  */
 export function SettingsSection({
@@ -63,7 +63,7 @@ export function SettingsSection({
       aria-label={!title ? ariaLabel : undefined}
     >
       {title && (
-        <h2 id={headingId} className="settings-section-title">
+        <h2 id={headingId} className="section-title settings-section-title">
           {title}
         </h2>
       )}

@@ -13,7 +13,7 @@ import {
 import type { Card } from 'ts-fsrs';
 import { CardContent, prewarmCardHtml, warmKatexFonts } from '../anki/content';
 import type { DemoCard, Subject } from '../demoSubjects';
-import { AccuracyRing, ConfettiBurst } from '../motion';
+import { animateCardExit, ConfettiBurst, springSamples } from '../motion';
 import type { Rating, ReviewEvent } from '../reviewLog';
 import {
   effectiveReviewAt,
@@ -37,7 +37,7 @@ import type { EffectiveMotion } from '../settings';
 import { isLectureNewGated } from '../studyOptions';
 import { MIN_STREAK } from '../calendar/dailyStats';
 import type { CardContentEdit } from '../anki/types';
-import { Button, FlameIcon, Group, PageHeader, Row, Sheet } from '../ui';
+import { Button, CheckIcon, FlameIcon, Group, LayersIcon, PageHeader, ReplayIcon, Sheet, SlidersIcon } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
 import { SessionPaws, type GameReward } from '../game/ui/SessionPaws';
@@ -75,16 +75,16 @@ function RemainingCounts({ counts, className = '' }: { counts: SessionCounts; cl
   const buckets: CountBucket[] = ['new', 'learning', 'review'];
   return (
     <span className={`remaining-counts tabular ${className}`.trim()} role="group" aria-label="Cards left">
-      {buckets.map((b, i) => (
+      {buckets.map((b) => (
         <span key={b} className="remaining-count-wrap">
-          {i > 0 && <span className="remaining-sep" aria-hidden="true">+</span>}
           <span
             className={`remaining-count remaining-${b}${counts.current === b ? ' is-current' : ''}`}
             title={`${COUNT_LABELS[b]} cards left`}
           >
             {counts[b]}
+            <span className="remaining-label">{` ${COUNT_LABELS[b]}`}</span>
             <span className="sr-only">
-              {` ${COUNT_LABELS[b]} cards left`}
+              {' cards left'}
               {counts.current === b ? ', including this card' : ''}
             </span>
           </span>
@@ -94,48 +94,82 @@ function RemainingCounts({ counts, className = '' }: { counts: SessionCounts; cl
   );
 }
 
-function SessionStatsGroup({
-  stats,
-  counts,
-  started,
-  motion,
-  showHeader = false,
-}: {
+function SessionStatsGroup({ stats, counts, started }: {
   stats: ReturnType<typeof sessionStats>;
   counts: SessionCounts;
   started: number;
-  motion: EffectiveMotion;
-  showHeader?: boolean;
 }) {
+  const progress = stats.done / Math.max(1, stats.done + stats.remaining);
   return (
-    <Group as="div" ariaLabel="Session statistics">
-      {showHeader && (
-        <div className="group-row session-head-row">
-          <div className="row-main">
-            <h2 className="session-sidebar-title">Session</h2>
-            <RemainingCounts counts={counts} className="row-sub" />
-          </div>
-          <AccuracyRing
-            percent={stats.accuracy}
-            hasData={stats.done > 0}
-            size={44}
-            strokeWidth={4}
-            motion={motion}
-          />
-        </div>
+    <Group as="div" divider={false} ariaLabel="Session statistics" className="session-panel tabular">
+      <div className="session-heading">
+        <h2 className="session-sidebar-title">Session</h2>
+        <span className="session-time"><SessionElapsed started={started} /></span>
+      </div>
+      <div className="session-meter">
+        <svg viewBox="0 0 112 112" aria-hidden="true">
+          <circle cx="56" cy="56" r="51" />
+          <circle className="session-meter-fill" cx="56" cy="56" r="51" pathLength="1"
+            strokeDasharray="1" strokeDashoffset={1 - progress} />
+        </svg>
+        <strong>{stats.remaining}</strong>
+        <span>{stats.remaining === 1 ? 'card left' : 'cards left'}</span>
+      </div>
+      <RemainingCounts counts={counts} />
+      <dl className="session-record">
+        <div><dt>Answered</dt><dd>{stats.done}</dd></div>
+        <div><dt>Accuracy</dt><dd>{stats.done ? `${stats.accuracy}%` : '—'}</dd></div>
+      </dl>
+      {stats.done > 0 && (
+        <dl className="session-breakdown">
+          <div><dt>Correct</dt><dd>{stats.right}</dd></div>
+          <div><dt>Hard</dt><dd>{stats.hard}</dd></div>
+          <div><dt>Again</dt><dd>{stats.again}</dd></div>
+        </dl>
       )}
-      <Row title="Answered" value={<span className="tabular">{stats.done}</span>} valueStrong />
-      <Row title="Correct" value={<span className="tabular">{stats.right}</span>} valueStrong />
-      <Row title="Hard" value={<span className="tabular">{stats.hard}</span>} valueStrong />
-      <Row title="Again" value={<span className="tabular">{stats.again}</span>} valueStrong />
-      <Row
-        title="Accuracy"
-        value={<span className="tabular">{stats.done > 0 ? `${stats.accuracy}%` : '—'}</span>}
-        valueStrong
-      />
-      <Row title="Time" value={<SessionElapsed started={started} />} valueStrong />
     </Group>
   );
+}
+
+function ReviewContent({ card, media, revealed }: { card: StudyCard; media: Record<string, string>; revealed: boolean }) {
+  return (
+    <>
+      <div className="card-meta"><span>Question</span><LayersIcon size={20} /></div>
+      <div className="card-question">
+        <CardContent card={card} side="front" media={media} />
+      </div>
+      {revealed && (
+        <div className="card-answer">
+          <p className="card-answer-label"><CheckIcon size={16} />Answer</p>
+          <CardContent card={card} side="back" media={media} />
+        </div>
+      )}
+    </>
+  );
+}
+
+interface Departure {
+  id: number;
+  card: StudyCard;
+  rating: Rating;
+  transform?: string;
+}
+
+function readElementOffset(el: HTMLElement | null): { x: number; y: number } {
+  if (!el || typeof window === 'undefined' || typeof DOMMatrixReadOnly === 'undefined') {
+    return { x: 0, y: 0 };
+  }
+  const raw = window.getComputedStyle(el).transform;
+  if (!raw || raw === 'none') return { x: 0, y: 0 };
+  try {
+    const m = new DOMMatrixReadOnly(raw);
+    return {
+      x: Number.isFinite(m.m41) ? m.m41 : 0,
+      y: Number.isFinite(m.m42) ? m.m42 : 0,
+    };
+  } catch {
+    return { x: 0, y: 0 };
+  }
 }
 
 export interface StudySessionProps {
@@ -220,15 +254,20 @@ export function StudySession({
 
   const cardShellRef = useRef<HTMLDivElement>(null);
   const cardAnimRef = useRef<Animation | null>(null);
-  const prevCardIdRef = useRef<string | undefined>(undefined);
+  const departureRef = useRef<HTMLDivElement>(null);
+  const [departure, setDeparture] = useState<Departure | null>(null);
   const tintRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
+    baseX: number;
+    baseY: number;
     dx: number;
     dy: number;
     startTime: number;
+    trail: Array<{ x: number; y: number; t: number }>;
+    hint?: Rating | null;
     locked: 'none' | 'gesture' | 'scroll';
   } | null>(null);
 
@@ -365,39 +404,51 @@ export function StudySession({
     };
   }, [effectiveMotion]);
 
-  // Reuse .card-shell chrome across card transitions and replay a compositor-only WAAPI entrance.
+  // A committed answer can glide away without holding up the next question or its timer.
   useLayoutEffect(() => {
-    const id = card?.cardId;
-    const prev = prevCardIdRef.current;
-    prevCardIdRef.current = id;
-    if (!id || !prev || id === prev) return;
-    const shell = cardShellRef.current;
-    cardAnimRef.current?.cancel();
-    cardAnimRef.current = null;
-    if (!shell || effectiveMotion !== 'full' || typeof shell.animate !== 'function') return;
-    const anim = shell.animate(
-      [
-        { opacity: 0, transform: 'translate3d(0, 8px, 0)' },
-        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-      ],
-      { duration: 150, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    if (!departure) return;
+    const layer = departureRef.current;
+    if (!layer || effectiveMotion !== 'full') {
+      setDeparture(null);
+      return;
+    }
+    let current = true;
+    void animateCardExit(layer, departure.rating, effectiveMotion, departure.transform).then(() => {
+      if (current) setDeparture(null);
+    });
+    return () => {
+      current = false;
+      layer.getAnimations?.().forEach(animation => animation.cancel());
+    };
+  }, [departure, effectiveMotion]);
+
+  // Keep the same question node (including math and media) through reveal. Read its
+  // offset once per layout and animate just the distance it moved, never the card height.
+  const questionTop = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const from = questionTop.current;
+    questionTop.current = undefined;
+    if (!revealed || effectiveMotion !== 'full' || from === undefined) return;
+    const question = cardShellRef.current?.querySelector<HTMLElement>('.card-question');
+    if (!question?.animate) return;
+    const delta = from - question.offsetTop;
+    if (!delta) return;
+    const animation = question.animate(
+      [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
+      { duration: 260, easing: 'cubic-bezier(.2,.9,.28,1.04)' },
     );
-    cardAnimRef.current = anim;
-    anim.finished.then(
-      () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
-      () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
-    );
-  }, [card?.cardId, effectiveMotion]);
+    return () => animation.cancel();
+  }, [revealed, effectiveMotion]);
 
   const revealCard = () => {
     if (!studying || !card || revealed) return;
-    // The front face goes aria-hidden; don't leave focus (and Space/Enter) on its Show answer button.
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.closest('.card-face-front')) active.blur();
+    if (effectiveMotion === 'full') {
+      questionTop.current = cardShellRef.current?.querySelector<HTMLElement>('.card-question')?.offsetTop;
+    }
     setRevealedCardId(card.cardId);
   };
 
-  const rate = async (rating: Rating) => {
+  const rate = async (rating: Rating, transform?: string) => {
     if (!subject || !card || !revealed || pendingWrite.current || !hasStorage) return;
     const earnedBeforeRating = gameReward?.earnedTotal;
     const at = ratingPreview?.at ?? effectiveReviewAt(cardState, timer.current!.timer.presentedAt);
@@ -428,6 +479,13 @@ export function StudySession({
     }
     window.clearTimeout(slowTimer);
     pendingWrite.current = false;
+    dragRef.current = null;
+    cardAnimRef.current?.cancel();
+    cardAnimRef.current = null;
+    if (tintRef.current) tintRef.current.style.opacity = '0';
+    if (effectiveMotion === 'full' && cardShellRef.current?.animate) {
+      setDeparture({ id: presentation, card, rating, transform });
+    }
     startingPaws.current ??= earnedBeforeRating;
     setSaving(false);
     setSession((events) => [...events, event]);
@@ -440,7 +498,12 @@ export function StudySession({
   };
 
   const restart = () => {
+    dragRef.current = null;
+    cardAnimRef.current?.cancel();
+    cardAnimRef.current = null;
+    if (tintRef.current) tintRef.current.style.opacity = '0';
     setRevealedCardId(null);
+    setDeparture(null);
     setSession([]);
     setStarted(Date.now());
     startingPaws.current = gameReward?.earnedTotal;
@@ -461,8 +524,14 @@ export function StudySession({
     setSaving(true);
     try {
       await onRemoveEvents([session.at(-1)!.id]);
+      dragRef.current = null;
+      cardAnimRef.current?.cancel();
+      cardAnimRef.current = null;
+      if (tintRef.current) tintRef.current.style.opacity = '0';
+      setDeparture(null);
       setSession((prev) => prev.slice(0, -1));
       setRevealedCardId(null);
+      setSwipeHint(null);
       setPresentation((n) => n + 1);
     } catch {
       onStorageError('Could not undo. Please try again.');
@@ -482,7 +551,13 @@ export function StudySession({
     try {
       await saveStatus([card.cardId], patch);
       if (patch.suspended || patch.buriedUntil) {
+        dragRef.current = null;
+        cardAnimRef.current?.cancel();
+        cardAnimRef.current = null;
+        if (tintRef.current) tintRef.current.style.opacity = '0';
+        setDeparture(null);
         setRevealedCardId(null);
+        setSwipeHint(null);
         setPresentation(n => n + 1);
       }
     } catch {
@@ -550,16 +625,20 @@ export function StudySession({
   });
 
   const onCardPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!revealed || e.button > 0) return;
+    if (!revealed || e.button > 0 || !e.isPrimary || pendingWrite.current) return;
     const target = e.target as HTMLElement;
     if (target.closest('.table-scroll, a, button, code')) return;
+    const now = performance.now();
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
+      baseX: 0,
+      baseY: 0,
       dx: 0,
       dy: 0,
-      startTime: performance.now(),
+      startTime: now,
+      trail: [{ x: e.clientX, y: e.clientY, t: now }],
       locked: 'none',
     };
   };
@@ -568,22 +647,34 @@ export function StudySession({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId || drag.locked === 'scroll') return;
 
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
+    const rawDx = e.clientX - drag.startX;
+    const rawDy = e.clientY - drag.startY;
+    const absRawX = Math.abs(rawDx);
+    const absRawY = Math.abs(rawDy);
 
     if (drag.locked === 'none') {
-      if (absX < 12 && absY < 12) return;
-      if (dy > 0 && absY >= absX) {
+      if (absRawX < 12 && absRawY < 12) return;
+      if (rawDy > 0 && absRawY >= absRawX) {
         drag.locked = 'scroll';
         return;
       }
-      if (dy < 0 && absY > absX && window.scrollY > 4) {
+      if (rawDy < 0 && absRawY > absRawX && window.scrollY > 4) {
         drag.locked = 'scroll';
         return;
       }
       drag.locked = 'gesture';
+      // Catching a card mid-spring preserves its live visual position so there is never a jump.
+      const offset = readElementOffset(cardShellRef.current);
+      drag.baseX = offset.x;
+      drag.baseY = offset.y;
+      drag.startX = e.clientX;
+      drag.startY = e.clientY;
+      const now = performance.now();
+      drag.startTime = now;
+      drag.trail = [{ x: e.clientX, y: e.clientY, t: now }];
+      cardAnimRef.current?.cancel();
+      cardAnimRef.current = null;
+      e.currentTarget.getAnimations?.().forEach(animation => animation.cancel());
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -591,8 +682,17 @@ export function StudySession({
       }
     }
 
+    const dx = drag.baseX + (e.clientX - drag.startX);
+    const dy = drag.baseY + (e.clientY - drag.startY);
+    const absX = Math.abs(dx);
     drag.dx = dx;
     drag.dy = dy;
+
+    const now = performance.now();
+    drag.trail.push({ x: e.clientX, y: e.clientY, t: now });
+    while (drag.trail.length > 2 && now - drag.trail[0].t > 80) {
+      drag.trail.shift();
+    }
 
     const shell = cardShellRef.current;
     const tint = tintRef.current;
@@ -613,7 +713,7 @@ export function StudySession({
           rating === 'again'
             ? 'var(--sem-red-bg)'
             : rating === 'good'
-              ? 'var(--sem-yellow-bg)'
+              ? 'var(--good-bg)'
               : 'var(--sem-green-bg)';
         tint.style.background = bgVar;
         tint.style.opacity = String(progress * 0.9);
@@ -622,11 +722,10 @@ export function StudySession({
       }
     }
 
-    if (rating && progress > 0.28) {
-      const label = rating === 'again' ? 'Again' : rating === 'good' ? 'Good' : 'Easy';
-      setSwipeHint((prev) => (prev?.rating === rating ? prev : { label, rating }));
-    } else {
-      setSwipeHint((prev) => (prev ? null : prev));
+    const hint = progress > 0.28 ? rating : null;
+    if (hint !== drag.hint) {
+      drag.hint = hint;
+      setSwipeHint(hint ? { label: hint === 'again' ? 'Again' : hint === 'good' ? 'Good' : 'Easy', rating: hint } : null);
     }
   };
 
@@ -637,9 +736,20 @@ export function StudySession({
 
     if (drag.locked !== 'gesture') return;
 
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore capture release failure.
+    }
+
+    const first = drag.trail[0];
+    const last = drag.trail[drag.trail.length - 1];
+    const trailDt = first && last ? last.t - first.t : 0;
     const elapsedMs = Math.max(16, performance.now() - drag.startTime);
-    const vx = drag.dx / elapsedMs;
-    const vy = drag.dy / elapsedMs;
+    const vx = trailDt > 8 ? (last.x - first.x) / trailDt : drag.dx / elapsedMs;
+    const vy = trailDt > 8 ? (last.y - first.y) / trailDt : drag.dy / elapsedMs;
     const shell = cardShellRef.current;
     const tint = tintRef.current;
 
@@ -651,10 +761,14 @@ export function StudySession({
     const currentTransform = shell?.style.transform || 'translate3d(0, 0, 0) rotate(0deg)';
     if (tint) tint.style.opacity = '0';
 
-    if (commitEasy || commitAgain || commitGood) {
+    if (e.type !== 'pointercancel' && (commitEasy || commitAgain || commitGood)) {
       const nextRating: Rating = commitEasy ? 'easy' : commitAgain ? 'again' : 'good';
-      if (shell) shell.style.transform = '';
-      void rate(nextRating);
+      // Hold the release position through persistence. On success the exit layer
+      // takes it over. On failure restore the still-active card for another try.
+      setSwipeHint(null);
+      void rate(nextRating, currentTransform).finally(() => {
+        if (shell) shell.style.transform = '';
+      });
       return;
     }
 
@@ -663,16 +777,19 @@ export function StudySession({
       cardAnimRef.current?.cancel();
       cardAnimRef.current = null;
       if (effectiveMotion === 'full' && typeof shell.animate === 'function') {
-        const anim = shell.animate(
-          [
-            { transform: currentTransform },
-            { transform: 'translate3d(0, 0, 0) rotate(0deg)' },
-          ],
-          {
-            duration: 200,
-            easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
-          },
-        );
+        const clampedY = Math.min(24, drag.dy);
+        const sx = springSamples(drag.dx, e.type === 'pointercancel' ? 0 : vx, { stiffness: 420, damping: 32 });
+        const sy = springSamples(clampedY, e.type === 'pointercancel' ? 0 : vy, { stiffness: 420, damping: 32 });
+        const steps = Math.max(sx.samples.length, sy.samples.length);
+        const keyframes: Keyframe[] = Array.from({ length: steps }, (_, i) => {
+          const x = sx.samples[Math.min(i, sx.samples.length - 1)];
+          const y = sy.samples[Math.min(i, sy.samples.length - 1)];
+          return { transform: `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(${(x * 0.045).toFixed(2)}deg)` };
+        });
+        const anim = shell.animate(keyframes, {
+          duration: Math.max(160, Math.min(480, Math.max(sx.duration, sy.duration))),
+          easing: 'linear',
+        });
         cardAnimRef.current = anim;
         anim.finished.then(
           () => { if (cardAnimRef.current === anim) cardAnimRef.current = null; },
@@ -725,7 +842,7 @@ export function StudySession({
           backLabel={exitLabel}
           title={lecture?.title || 'All lessons'}
           subtitle={globalStudy ? subject.name : subject.collectionLabel}
-          trailing={
+          backActions={
             <div className="study-head-actions">
               {canEdit && (
                 <Button variant="plain" disabled={saving} onClick={() => {
@@ -738,7 +855,7 @@ export function StudySession({
                 variant="plain"
                 onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
               >
-                Study options
+                <SlidersIcon size={16} /> Study options
               </Button>
             </div>
           }
@@ -761,7 +878,7 @@ export function StudySession({
                       disabled={saving}
                       onClick={() => void undo()}
                     >
-                      Undo
+                      <ReplayIcon size={15} /> Undo
                     </Button>
                   )}
                   <RemainingCounts counts={counts} />
@@ -807,6 +924,7 @@ export function StudySession({
 
             <div className="card-deck">
               <div
+                key={presentation}
                 ref={cardShellRef}
                 className="card-shell card-shell-enter"
                 onPointerDown={onCardPointerDown}
@@ -822,59 +940,34 @@ export function StudySession({
                     }
                   }}
                 >
-                  <div className="card-flipper">
-                    <section
-                      className="study-card card-face card-face-front"
-                      aria-label="Flashcard question"
-                      aria-hidden={revealed}
-                    >
-                      <div className="card-meta">
-                        <span>Question</span>
-                      </div>
-                      <div className="card-question">
-                        <CardContent card={card} side="front" media={media} />
-                      </div>
-                      <div className="card-reveal-wrap">
-                        <Button variant="primary" size="full" onClick={revealCard}>
-                          Show answer
-                        </Button>
-                      </div>
-                    </section>
-
-                    {revealed && (
-                      <section
-                        className="study-card card-face card-face-back"
-                        aria-label="Flashcard answer"
-                      >
-                        <div ref={tintRef} className="swipe-tint" aria-hidden="true" />
-                        {swipeHint && (
-                          <span
-                            className={`swipe-badge swipe-badge-${swipeHint.rating}`}
-                            aria-hidden="true"
-                          >
-                            {swipeHint.label}
-                          </span>
-                        )}
-                        <div className="card-meta">
-                          <span>Question</span>
-                        </div>
-                        <div className="card-question">
-                          <CardContent card={card} side="front" media={media} />
-                        </div>
-                        <div className="card-answer">
-                          <p className="card-answer-label">Answer</p>
-                          <CardContent card={card} side="back" media={media} />
-                        </div>
-                      </section>
+                  <section
+                    className={`study-card card-face ${revealed ? 'card-face-back' : 'card-face-front'}`}
+                    aria-label={revealed ? 'Flashcard answer' : 'Flashcard question'}
+                  >
+                    <ReviewContent card={card} media={media} revealed={revealed} />
+                    {revealed && <div ref={tintRef} className="swipe-tint" aria-hidden="true" />}
+                    {revealed && swipeHint && (
+                      <span className={`swipe-badge swipe-badge-${swipeHint.rating}`} aria-hidden="true">
+                        {swipeHint.label}
+                      </span>
                     )}
-                  </div>
+                  </section>
                 </div>
               </div>
+              {departure && effectiveMotion === 'full' && (
+                <div key={departure.id} ref={departureRef} className="study-card card-departure" inert aria-hidden="true">
+                  <ReviewContent revealed card={departure.card} media={media} />
+                </div>
+              )}
             </div>
 
             <div className="ratings-slot">
-              {revealed && (
-                <RatingButtons rate={rate} saving={saving} ratingIntervals={ratingIntervals} />
+              {revealed ? (
+                <RatingButtons shortcuts rate={rate} saving={saving} ratingIntervals={ratingIntervals} />
+              ) : (
+                <div className="card-reveal-wrap">
+                  <Button variant="primary" size="full" onClick={revealCard}>Show answer</Button>
+                </div>
               )}
             </div>
 
@@ -889,7 +982,7 @@ export function StudySession({
             )}
             <p className="study-hint">
               {states.get(card.cardId) && isLeech(states.get(card.cardId)!) ? 'leech · ' : ''}
-              {revealed ? 'Press Space for Good, or 1–4 to rate' : 'Press Space to show answer'}
+              Press <kbd>Space</kbd> {revealed ? 'for Good' : 'to show answer'}
             </p>
           </div>
 
@@ -898,8 +991,6 @@ export function StudySession({
               stats={stats}
               counts={counts}
               started={started}
-              motion={effectiveMotion}
-              showHeader
             />
             {canUndo && (
               <div className="sidebar-undo-wrap">
@@ -909,7 +1000,7 @@ export function StudySession({
                   disabled={saving}
                   onClick={() => void undo()}
                 >
-                  Undo last rating
+                  <ReplayIcon size={16} /> Undo last rating
                 </Button>
               </div>
             )}
@@ -952,7 +1043,7 @@ export function StudySession({
                 variant="primary"
                 onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
               >
-                Study options
+                <SlidersIcon size={16} /> Study options
               </Button>
             )
           )}
@@ -967,23 +1058,20 @@ export function StudySession({
   if (sessionComplete) {
     return (
       <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="complete-title">
+        <Ambient variant="full" className="finish-backdrop" scrim={0.65} />
         <section className="complete-sheet">
-          <Ambient variant="band" />
           <ConfettiBurst active motion={effectiveMotion} />
-          <div className="sheet-handle" aria-hidden="true" />
 
           <div className="complete-head">
-            <AccuracyRing
-              percent={stats.accuracy}
-              hasData={stats.done > 0}
-              size={88}
-              strokeWidth={7}
-              motion={effectiveMotion}
-            />
+            <div className="completion-mark" aria-hidden="true">
+              <CheckIcon size={42} />
+            </div>
             <h1 id="complete-title" className="complete-title">
               Session complete
             </h1>
-            {subject && (
+            {globalStudy ? (
+              <p className="page-sub">All subjects</p>
+            ) : subject && (
               <p className="page-sub">
                 {subject.name}
                 {subject.collectionLabel ? ` · ${subject.collectionLabel}` : ''} ·{' '}
@@ -992,28 +1080,15 @@ export function StudySession({
             )}
           </div>
 
-          <Group as="div" ariaLabel="Session summary">
-            <Row
-              title="Cards done"
-              value={<span className="tabular">{stats.done}</span>}
-              valueStrong
-            />
-            <Row title="Time" value={<SessionElapsed started={started} paused />} valueStrong />
-            <Row
-              title="Streak"
-              value={
-                streakDays >= MIN_STREAK ? (
-                  <span className="streak-value tabular">
-                    <FlameIcon size={16} className="streak-flame" />
-                    {streakDays} days
-                  </span>
-                ) : (
-                  <span className="streak-value streak-pending">Starts tomorrow</span>
-                )
-              }
-              valueStrong
-            />
-          </Group>
+          <dl className="group completion-stats tabular" aria-label="Session summary">
+            <div><dt>Cards done</dt><dd>{stats.done}</dd></div>
+            <div><dt>Accuracy</dt><dd>{stats.accuracy}%</dd></div>
+            <div><dt>Time</dt><dd><SessionElapsed started={started} paused /></dd></div>
+          </dl>
+          <p className="completion-streak">
+            <FlameIcon size={18} className="streak-flame" />
+            {streakDays >= MIN_STREAK ? `${streakDays}-day streak` : 'Study tomorrow to start a streak'}
+          </p>
 
           {gameReward && startingPaws.current !== undefined && (
             <SessionPaws reward={gameReward} startingPaws={startingPaws.current} motion={effectiveMotion} />

@@ -1081,3 +1081,84 @@ describe('StudySession shown interval == saved interval', () => {
     unmountCurrent();
   });
 });
+
+describe('StudySession card exit, interrupted swipes, and reduced motion', () => {
+  it('locks outgoing card-departure to deck bounds in CSS and suppresses it under reduced motion', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8');
+    const depRule = css.match(/\.study-layout\s+\.card-deck\s*>\s*\.study-card\.card-departure\s*\{[^}]*\}/);
+    expect(depRule).toBeTruthy();
+    expect(depRule![0]).toContain('position: absolute');
+    expect(depRule![0]).toContain('inset: 0');
+    expect(depRule![0]).toContain('min-height: 0');
+    expect(depRule![0]).toContain('overflow: hidden');
+    expect(css).toMatch(/:root\[data-motion="reduced"\]\s+\.card-departure[\s\S]*?display:\s*none/);
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.card-departure\s*\{\s*display:\s*none/);
+  });
+
+  it('never mounts a departing card layer under reduced motion', async () => {
+    let cards = CATALOG.slice(0, 2);
+    const saved: ReviewEvent[] = [];
+    let rerender!: () => void;
+
+    function Harness() {
+      const [, setTick] = useState(0);
+      rerender = () => setTick((n) => n + 1);
+      return (
+        <StudySession
+          {...baseProps({
+            effectiveMotion: 'reduced',
+            cards,
+            onAppendEvent: async (ev) => {
+              saved.push(ev);
+              cards = cards.slice(1);
+              rerender();
+              return [...saved];
+            },
+          })}
+        />
+      );
+    }
+
+    const host = mount(<Harness />);
+    const shell = host.querySelector<HTMLElement>('.card-shell')!;
+    shell.animate = vi.fn(() => ({ finished: Promise.resolve(), cancel: vi.fn() }) as unknown as Animation);
+
+    act(() => {
+      host.querySelector<HTMLButtonElement>('.card-reveal-wrap button')!.click();
+    });
+    const goodBtn = Array.from(host.querySelectorAll<HTMLButtonElement>('.rating-btn'))
+      .find((b) => b.textContent?.includes('Good'))!;
+    await act(async () => {
+      goodBtn.click();
+    });
+
+    expect(saved).toHaveLength(1);
+    expect(host.querySelector('.card-departure')).toBeNull();
+    expect(host.querySelector('.card-face-front')?.textContent).toContain('Define continuity');
+  });
+
+  it('cancels an interrupted swipe on pointercancel without committing a rating', () => {
+    const onAppendEvent = vi.fn(async (ev: ReviewEvent) => [ev]);
+    const host = mount(<StudySession {...baseProps({ onAppendEvent })} />);
+
+    act(() => {
+      host.querySelector<HTMLButtonElement>('.card-reveal-wrap button')!.click();
+    });
+    const shell = host.querySelector<HTMLElement>('.card-shell')!;
+
+    act(() => {
+      shell.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200, button: 0 }));
+    });
+    // PointerEvent in jsdom may lack pointerId/isPrimary unless constructed cleanly; dispatch real PointerEvent if present
+    const PE = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+    act(() => {
+      shell.dispatchEvent(new PE('pointerdown', { bubbles: true, clientX: 200, clientY: 200, button: 0, pointerId: 1, isPrimary: true } as PointerEventInit));
+      shell.dispatchEvent(new PE('pointermove', { bubbles: true, clientX: 340, clientY: 200, pointerId: 1, isPrimary: true } as PointerEventInit));
+      shell.dispatchEvent(new PE('pointercancel', { bubbles: true, clientX: 340, clientY: 200, pointerId: 1, isPrimary: true } as PointerEventInit));
+    });
+
+    expect(onAppendEvent).not.toHaveBeenCalled();
+    expect(host.querySelector('.swipe-badge')).toBeNull();
+    expect(shell.style.transform).toBe('');
+  });
+});

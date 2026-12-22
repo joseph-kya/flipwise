@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import { stableCardId } from './anki/types';
 import { PracticeEntries } from './ai/AskEntry';
 import { useSubjects } from './contentCatalog';
@@ -18,7 +18,6 @@ import {
   CheckIcon,
   ChevronDown,
   ChevronRight,
-  SUBJECT_DESCRIPTIONS,
   SlidersIcon,
   SparklesIcon,
   SubjectTile,
@@ -100,22 +99,24 @@ export const LessonRows = memo(function LessonRows({
               className={`mastery-indicator mastery-${level}`}
               aria-hidden="true"
             />
-            <span className="lesson-title">{lecture.title}</span>
-            <span className="lesson-meta">
-              {gateOn && !showReadToggle && (
-                <span className={`lesson-read-badge${isRead ? ' is-read' : ''}`}>
-                  {isRead ? 'Read' : 'Unread'}
-                </span>
-              )}
-              {hasOverride && (
-                <span className="lesson-override-badge">
-                  {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
-                </span>
-              )}
-              <span>{knowledge.label}</span>
-              <span>{lecture.cards.length}</span>
-              <ChevronRight size={14} className="row-chevron" />
+            <span className="lesson-content">
+              <span className="lesson-title">{lecture.title}</span>
+              <span className="lesson-meta">
+                {gateOn && !showReadToggle && (
+                  <span className={`lesson-read-badge${isRead ? ' is-read' : ''}`}>
+                    {isRead ? 'Read' : 'Unread'}
+                  </span>
+                )}
+                {hasOverride && (
+                  <span className="lesson-override-badge">
+                    {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
+                  </span>
+                )}
+                <span>{knowledge.label}</span>
+                <span>{plural(lecture.cards.length, 'card')}</span>
+              </span>
             </span>
+            <ChevronRight size={16} className="row-chevron" />
           </a>
         );
 
@@ -160,6 +161,33 @@ export const LessonRows = memo(function LessonRows({
     </>
   );
 });
+
+/** Only retain a closing list until the disclosure finishes. Never expose it to focus. */
+function LessonPanel({ id, open, children }: { id: string; open: boolean; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(open);
+  useLayoutEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    if (!mounted) return;
+    const transition = panel.current?.getAnimations?.().find(a =>
+      'transitionProperty' in a && a.transitionProperty === 'grid-template-rows',
+    );
+    if (!transition) return setMounted(false);
+    let current = true;
+    const finish = () => { if (current) setMounted(false); };
+    transition.finished.then(finish, finish);
+    return () => { current = false; };
+  }, [open, mounted]);
+
+  return (
+    <div ref={panel} id={id} className="accordion-shell" aria-hidden={!open} inert={!open}>
+      <div className="accordion-inner">{(open || mounted) && children}</div>
+    </div>
+  );
+}
 
 export function SubjectGroup({
   log,
@@ -276,46 +304,42 @@ export function SubjectGroup({
               <SubjectTile subjectId={s.id} name={s.name} />
               <span className="row-main">
                 <span className="row-title">{s.name}</span>
-                <span className="row-sub">{s.collectionLabel ?? SUBJECT_DESCRIPTIONS[s.id]}</span>
+                <span className="row-sub">{s.collectionLabel && `${s.collectionLabel} · `}{plural(s.lectures.length, 'lesson')}</span>
               </span>
               <span className="row-value tabular">{only ? `${only.get(s.id) ?? 0} due` : plural(s.total, 'card')}</span>
               <ChevronDown size={16} className="row-chevron subject-chevron" />
             </button>
-            <div id={panelId} className="accordion-shell" aria-hidden={!isOpen}>
-              {isOpen && (
-                <div className="accordion-inner">
-                  {!only && (
-                    <div className="subject-practice">
-                      <div className="subject-practice-head">
-                        <span className="subject-practice-kicker">Practice &amp; actions</span>
-                        <a
-                          className="subject-open-link"
-                          href={`#/subjects/${encodeURIComponent(s.id)}`}
-                        >
-                          Open subject
-                          <ChevronRight size={14} />
-                        </a>
-                      </div>
-                      <PracticeEntries subjectId={s.id} />
-                    </div>
-                  )}
-                  <div className="lesson-list">
-                    <LessonRows
-                      subject={s}
-                      log={log}
-                      preloadStudy={preloadStudy}
-                      onBeforeStudyNavigate={onBeforeStudyNavigate}
-                      onOpenLectureOptions={
-                        onOpenLectureOptions ? (lectureId) => onOpenLectureOptions(s.id, lectureId) : undefined
-                      }
-                      onToggleLectureRead={
-                        onToggleLectureRead ? (lectureId, read) => onToggleLectureRead(s.id, lectureId, read) : undefined
-                      }
-                    />
+            <LessonPanel id={panelId} open={isOpen}>
+              {!only && (
+                <div className="subject-practice">
+                  <div className="subject-practice-head">
+                    <span className="subject-practice-kicker">Practice</span>
+                    <a
+                      className="subject-open-link"
+                      href={`#/subjects/${encodeURIComponent(s.id)}`}
+                    >
+                      Open subject
+                      <ChevronRight size={14} />
+                    </a>
                   </div>
+                  <PracticeEntries subjectId={s.id} />
                 </div>
               )}
-            </div>
+              <div className="lesson-list">
+                <LessonRows
+                  subject={s}
+                  log={log}
+                  preloadStudy={preloadStudy}
+                  onBeforeStudyNavigate={onBeforeStudyNavigate}
+                  onOpenLectureOptions={
+                    onOpenLectureOptions ? (lectureId) => onOpenLectureOptions(s.id, lectureId) : undefined
+                  }
+                  onToggleLectureRead={
+                    onToggleLectureRead ? (lectureId, read) => onToggleLectureRead(s.id, lectureId, read) : undefined
+                  }
+                />
+              </div>
+            </LessonPanel>
           </div>
         );
       })}

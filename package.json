@@ -14,6 +14,7 @@
     "perf:bench": "node scripts/perf-bench.cjs"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "dompurify": "^3.5.0",
     "fflate": "^0.8.3",
     "firebase": "^13.4.0",

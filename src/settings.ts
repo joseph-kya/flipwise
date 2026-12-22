@@ -166,12 +166,12 @@ export function isGradientPalette(id: unknown): id is GradientPalette {
 }
 
 export const ACCENTS: ReadonlyArray<{ id: AccentId; label: string; swatch: string }> = [
-  { id: 'blue', label: 'Blue', swatch: '#007aff' },
-  { id: 'indigo', label: 'Indigo', swatch: '#5856d6' },
-  { id: 'purple', label: 'Purple', swatch: '#af52de' },
-  { id: 'pink', label: 'Pink', swatch: '#ff2d55' },
-  { id: 'orange', label: 'Orange', swatch: '#ff9500' },
-  { id: 'teal', label: 'Teal', swatch: '#00a0b0' },
+  { id: 'blue', label: 'Blue', swatch: 'var(--accent-blue)' },
+  { id: 'indigo', label: 'Indigo', swatch: 'var(--accent-indigo)' },
+  { id: 'purple', label: 'Purple', swatch: 'var(--accent-purple)' },
+  { id: 'pink', label: 'Pink', swatch: 'var(--accent-pink)' },
+  { id: 'orange', label: 'Orange', swatch: 'var(--accent-orange)' },
+  { id: 'teal', label: 'Teal', swatch: 'var(--accent-teal)' },
 ];
 
 const VALID_ACCENTS = new Set<string>(ACCENTS.map((a) => a.id));
