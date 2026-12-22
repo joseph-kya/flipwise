@@ -1,46 +1,51 @@
-# Game mode › Companion
+# Game mode
 
-Game mode adds a warm, cozy 3D soft-clay puppy companion to the Today screen while keeping every card, schedule, and review flow identical to Focus mode. Everything in Game mode is subject- and major-agnostic.
+Game mode adds a puppy to Today. Every subject uses the same cards, schedule and review flow as Focus mode. Paws unlock accessories only.
+
+## Your puppy
+
+Choose Honey, Mocha or Pepper when you turn on Game mode. Select the puppy’s name on Today to change the name or coat. Switching coats or returning from Focus mode keeps your balance, wardrobe and outfit.
+
+- **Pet** the puppy by tapping, stroking or activating its button with the keyboard. **Treat** gives a free biscuit. Both interactions are local, with no ledger writes, hunger timer or care obligations.
+- **Style** opens the wardrobe and shows your balance and today’s earnings. Select an accessory to preview it for free. Only **Unlock and wear** spends paws, at the price shown. You can wear or remove owned items for free.
+- The puppy can wear one item in each of three slots. Changing one slot leaves the others alone.
+
+| Slot | Accessories and prices in paws |
+| --- | --- |
+| Neck | Knit Scarf (80), Star Bandana (90), Velvet Bow Tie (100) |
+| Head | Cozy Beret (120), Golden Crown (200) |
+| Face | Aviator Goggles (150) |
 
 ## Earning paws
 
-You earn paws automatically from recorded reviews of your cards, including eligible reviews from before you switched on Game mode.
+The live review log determines earnings, including eligible reviews from before you turned on Game mode. Undoing a review recalculates the total. Practice answers, sample decks, demo history and imported Anki reviews earn no paws. Imported reviews still establish whether a card has been seen before.
 
-| Rating | Base paws per card per study day |
-| --- | ---: |
-| Again | 1 |
-| Hard | 2 |
-| Good | 3 |
-| Easy | 3 |
+Each study day begins at 4 a.m. in the study time zone. The calculation runs in this order.
 
-- A card’s first recorded review adds **1 paw**. Retrying a card on the same day upgrades its credit to the highest rating achieved.
-- Reviewing **20 different cards** in a study day adds **12 paws**.
-- Study days begin at **4 a.m. local time**. Consecutive study days scale earnings smoothly from **100%** on day 1 up to **150%** on day 7 and beyond.
-- The first **75 raw paws** in a day count in full; additional paws taper smoothly (`45 × overflow / (overflow + 60)`) so steady daily study stays rewarding.
-- Practice-only answers, sample decks, synthetic demo history, and historical Anki-imported reviews earn zero paws. Undoing a review recalculates earnings from the remaining log.
+1. Count the best rating for each card that day. Again earns 1 paw, Hard earns 2, and Good or Easy earns 3. Add 1 for each card’s first recorded review.
+2. Count the first 75 paws in full. For the amount above 75, add `45 × overflow / (overflow + 60)`.
+3. Add 12 paws for reviewing at least 20 distinct cards that day.
+4. Multiply by the streak bonus and round down. The multiplier grows linearly from 1 on day one to 1.5 on day seven and stays there for longer streaks.
 
-## Companion moods, treats, and style
+## Rendering and motion
 
-Your companion stays warm, encouraging, and cozy — there are no punishment states, stink timers, or baths.
+`Room` selects a day or night room to match the theme, with a portrait crop below 480px. `Puppy` layers a contact shadow, a complete clay pose and fitted accessories. `PuppyStage` preloads the active coat’s expressions and anchors tilt and press feedback at the paws. Breathing pauses when the puppy is offscreen or the tab is hidden.
 
-- A newly adopted companion starts at **100 fullness**, drifting gently down by **35 points per 24 hours**:
-  - **70–100**: **Happy**
-  - **40–69**: **Cozy**
-  - **0–39**: **Hungry** (ready for a treat)
-- **1-tap Treats** (`Crunchy Biscuit` 8 · `Hearty Bowl` 20 · `Feast Platter` 50): tapping a treat buys and feeds immediately with a joyful reaction. Any unused food portion left in a pre-overhaul inventory is consumed first at zero extra cost.
-- **1-tap Style** (`Knit Scarf` 80 · `Star Bandana` 90 · `Velvet Bow Tie` 100 · `Cozy Beret` 120 · `Aviator Goggles` 150 · `Golden Crown` 200): tapping an unowned accessory unlocks and equips it immediately; tapping an owned accessory toggles **Wear / Wearing**.
-- **Switch companion anytime**: choose between **Honey** (`golden`), **Mocha** (`cocoa`), and **Pepper** (`spotty`) or rename your companion in the **Buddy** tab or in **Settings › Game mode**. Switching preserves your paw balance, fullness, and unlocked accessories.
+With `prefers-reduced-motion: reduce` or Flipwise’s reduced or off setting, the puppy responds with a static expression and heart. Screen readers receive a short status message for petting and treats.
 
-## Integration, legacy compatibility, and sync
+## Storage and sync
 
-- Call `useGame(log, timeZone?)` with the app’s live review log. The hook returns `state`, `balance`, `earnedTotal`, `today`, `condition`, and `actions` (`adopt`, `updatePuppy`, `setMode`, `treat`, `buyAndEquip`, `buy`, `feed`, `equip`, `unequip`).
-- Browser storage persists one immutable action per key (`flipwise.puppy.v1.*`) with an account-scoped sync outbox and cursor, syncing immutable documents at `users/{uid}/puppy/{eventId}`.
-- 1-tap `treat` and `buyAndEquip` emit standard v1 `purchase` + `feed` / `equip` ledger events, and `updatePuppy` emits a standard v1 `adopt` event — preserving 100% backward and forward compatibility with existing Firestore sync and per-record LWW replay.
-- Legacy ledger events from pre-overhaul devices (`grad-cap`, `bandana-red`, `collar-gold`, `party-hat`, `glasses`, `bath`, `bone`) replay cleanly without losing paw balance or unlocked items (`grad-cap` → `crown-gold`, `bandana-red` → `bandana-star`, `collar-gold` → `scarf-knit`, `party-hat` → `beret`, `glasses` → `goggles`).
+`useGame(log, timeZone?)` returns `state`, `balance`, `earnedTotal`, `today` and `actions`. Balance is lifetime earnings minus recorded spending. The v1 ledger keeps one immutable event per local key under `flipwise.puppy.v1.*` and per cloud document at `users/{uid}/puppy/{eventId}`. Replay deduplicates by ID and orders by timestamp, then ID.
 
-## 3D soft-clay art, motion, and offline caching
+- `adopt` and `updatePuppy` write an `adopt` event. Later adoptions preserve the original adoption time and outfit. `setMode` writes a `mode` event.
+- `buyAndEquip` writes a cosmetic `purchase` followed by `equip`. Both `equip` and `unequip` use the same event shape, with a null item ID to clear a slot.
+- Older food purchases still count at the price paid. Legacy `feed` events retain their `fullness` and `cleans` fields and consume legacy inventory on replay. Free biscuits leave that inventory untouched.
+- Replay resolves retired accessory IDs for ownership and equipment without rewriting the original events or queuing a migration.
 
-- **Rooms (`src/game/art/Room.tsx`)**: matched 3D soft-clay rooms for both **Light Mode** (sunlit day room) and **Dark Mode** (lamp-lit starry night room) across phone (`< 768px`) and desktop (`>= 768px`) crops, with a soft top atmospheric scrim on mobile for high-contrast study typography.
-- **Companions (`src/game/art/Puppy.tsx`)**: all three breeds (**Honey**, **Mocha**, **Pepper**) share one unified whole-pose 3D soft-clay renderer with smooth cross-faded expressions (`idle`, `happy`, `cozy`), grounded contact shadows, and snugly anchored 3D clay accessories (`CLAY_COSMETIC_ANCHORS`) — zero cutout seams or flat SVG mismatches.
-- **Motion (`src/game/art/PuppyStage.tsx`, `game-art.css`)**: gentle breathing, pointer-tracked 3D perspective tilt via direct compositor transform writes, squash-and-stretch press feedback, joyful hops, petting hearts, and treat toss choreography. All motion uses `transform` and `opacity`, pauses when offscreen or hidden, and adapts cleanly to `prefers-reduced-motion` and Flipwise’s `reduced`/`off` motion setting.
-- **Caching**: WebP assets emit as hashed external files under `dist/assets/*.webp` (never base64-inlined into JS) and cache on demand via the service worker runtime cache.
+| Stored ID | Current accessory ID |
+| --- | --- |
+| `bandana-red` | `bandana-star` |
+| `collar-gold` | `scarf-knit` |
+| `party-hat` | `beret` |
+| `grad-cap` | `crown-gold` |
+| `glasses` | `goggles` |
