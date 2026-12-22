@@ -18,26 +18,26 @@
   object-position: center bottom;
 }
 
-.room-night { opacity: 0; }
-:root:is([data-theme="dark"], [data-theme="black"]) .room-night { opacity: 1; }
+.room-night { opacity: var(--room-dark, 0); }
+:root:is([data-theme="dark"], [data-theme="black"]) .room-art { --room-dark: 1; }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .room-night { opacity: 1; }
+  :root:not([data-theme="light"]) .room-art { --room-dark: 1; }
 }
 
 .room-puppy {
   position: absolute;
   width: min(78cqw, 39cqh, 360px);
-  bottom: 12%;
+  bottom: max(11%, 23cqw, 82px);
   left: 49%;
   translate: -50% 0;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 480px) {
   .room-puppy {
     left: 44%;
-    bottom: 6%;
-    width: 52%;
+    bottom: calc(6% - var(--room-dark, 0) * 3%);
+    width: 48%;
   }
 }
 

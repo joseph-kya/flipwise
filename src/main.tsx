@@ -4,10 +4,6 @@ import { parseChatRoute } from './ai/chatScope';
 import { openRouterReturnHash } from './ai/connect';
 import { useGame } from './game/store';
 import { applyModeChoice, currentChoice } from './game/ui/applyChoice';
-import { HUNGRY_FULLNESS } from './game/state';
-
-/** The warm, orange-leaning palette game mode switches gradients to. */
-const GAME_PALETTE = 'ember';
 import { PracticeBackdrop, isImmersivePractice } from './quiz/PracticeBackdrop';
 import { State } from 'ts-fsrs';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -961,17 +957,8 @@ export function App() {
   const puppy = gameOn ? game.state.puppy : undefined;
   const gameReward = puppy ? {
     name: puppy.name,
-    hungry: (game.condition?.fullness ?? Infinity) < HUNGRY_FULLNESS,
     earnedTotal: game.earnedTotal,
   } : undefined;
-
-  // Game mode wears a warm palette and orange accent everywhere (sheets, heroes, practice) without touching the
-  // saved choice: switching back to Focus restores the user's own palette.
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.gradientPalette = gameOn ? GAME_PALETTE : settings.gradientPalette;
-    root.dataset.accent = gameOn ? 'orange' : settings.accent;
-  }, [gameOn, settings, effectiveMotion]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1155,7 +1142,7 @@ export function App() {
         <div className="home-center">
           <h1 className="home-headline">Add your first deck</h1>
           <p className="home-sub">
-            Turn lecture slides into flashcards with your AI, or import an Anki package.
+            Turn your notes into flashcards with AI, or import an Anki package.
           </p>
           <div className="home-actions">
             <Button variant="primary" className="home-cta" onClick={openAiSheet}>
@@ -1176,7 +1163,7 @@ export function App() {
           {streakStats.current >= MIN_STREAK && (
             <div className="home-streak-pill tabular">
               <FlameIcon size={15} className="streak-flame" />
-              <span>{plural(streakStats.current, 'day')} streak</span>
+              <span>{streakStats.current}-day streak</span>
             </div>
           )}
           <div className="home-actions">
@@ -1206,7 +1193,7 @@ export function App() {
           {streakStats.current >= MIN_STREAK && (
             <div className="home-streak-pill tabular">
               <FlameIcon size={15} className="streak-flame" />
-              <span>{plural(streakStats.current, 'day')} streak</span>
+              <span>{streakStats.current}-day streak</span>
             </div>
           )}
           <div className="home-actions">

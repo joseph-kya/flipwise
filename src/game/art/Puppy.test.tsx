@@ -42,6 +42,6 @@ it('attaches every accessory to the body, including a full legacy outfit', () =>
 
 it('supplies phone and desktop sources for both room themes', () => {
   act(() => root.render(<Room><Puppy breed="golden" /></Room>));
-  expect(host.querySelectorAll('picture source[media="(min-width: 768px)"]')).toHaveLength(2);
+  expect(host.querySelectorAll('picture source[media="(min-width: 480px)"]')).toHaveLength(2);
   expect(host.querySelectorAll('picture img[alt=""]')).toHaveLength(2);
 });

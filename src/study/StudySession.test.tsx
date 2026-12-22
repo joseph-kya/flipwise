@@ -424,7 +424,7 @@ describe('StudySession Anki parity', () => {
           queueAt: new Date(nowMs),
           now: nowMs,
           scheduleBalance,
-          gameReward: puppy ? { name: 'Honey', hungry: true, earnedTotal: earnedPaws(log, nowMs).total } : undefined,
+          gameReward: puppy ? { name: 'Honey', earnedTotal: earnedPaws(log, nowMs).total } : undefined,
           ...(puppy ? { effectiveMotion: 'off' as const } : {}),
           onAppendEvent: async (e) => { onAppend?.(e); const next = [...log, e]; setLog(next); return next; },
           onRemoveEvents: async (ids) => { const next = log.filter((e) => !ids.includes(e.id)); setLog(next); return next; },
@@ -437,7 +437,7 @@ describe('StudySession Anki parity', () => {
   };
   const SPACE = { key: ' ', code: 'Space' };
 
-  it('shows only this session’s earned paws and a care reminder for a hungry puppy', async () => {
+  it('shows only this session’s earned paws without a care reminder', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(T);
     const previous: ReviewEvent = {
@@ -455,7 +455,7 @@ describe('StudySession Anki parity', () => {
     expect(host.querySelector('.complete-title')?.textContent).toBe('Session complete');
     expect(host.querySelector('.gm-reward-title .sr-only')?.textContent)
       .toBe(`+${PAWS_PER_RATING.easy + FIRST_REVIEW_BONUS} paws for Honey`);
-    expect(host.querySelector('.gm-reward-nudge')?.textContent).toBe('Honey is hungry. Time for a meal!');
+    expect(host.textContent).not.toContain('hungry');
   });
 
   it('Space/Enter reveal, then rate Good; 1–4 rate; a focused button keeps its own Enter', async () => {

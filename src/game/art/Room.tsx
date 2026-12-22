@@ -9,11 +9,11 @@ export function Room({ children }: { children: ReactNode }) {
   return (
     <div className="room-art">
       <picture aria-hidden="true">
-        <source media="(min-width: 768px)" srcSet={day} />
+        <source media="(min-width: 480px)" srcSet={day} />
         <img src={dayPhone} alt="" draggable={false} />
       </picture>
       <picture aria-hidden="true" className="room-night">
-        <source media="(min-width: 768px)" srcSet={night} />
+        <source media="(min-width: 480px)" srcSet={night} />
         <img src={nightPhone} alt="" draggable={false} />
       </picture>
       <div className="room-puppy">{children}</div>

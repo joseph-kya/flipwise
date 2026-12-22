@@ -7,7 +7,6 @@ import './game-ui.css';
 export interface GameReward {
   name: string;
   earnedTotal: number;
-  hungry: boolean;
 }
 
 export function SessionPaws({ reward, startingPaws, motion }: {
@@ -22,6 +21,7 @@ export function SessionPaws({ reward, startingPaws, motion }: {
     return () => window.clearTimeout(timer);
   }, [motion, paws]);
 
+  if (!paws) return null;
   const unit = paws === 1 ? 'paw' : 'paws';
   const shown = motion === 'full' && !countUp ? 0 : paws;
   return (
@@ -32,7 +32,6 @@ export function SessionPaws({ reward, startingPaws, motion }: {
           <span className="sr-only">+{paws} {unit} for {reward.name}</span>
           <span aria-hidden="true">+<AnimatedNumber value={shown} motion={motion} /> {unit} for {reward.name}</span>
         </p>
-        {reward.hungry && <a className="gm-reward-nudge" href="#/">{reward.name} is hungry. Time for a meal!</a>}
       </div>
     </div>
   );

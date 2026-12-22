@@ -1,91 +1,34 @@
-/**
- * "How do you want to study?" Focus (classic) or Game mode.
- * Instant, clutter-free transition directly into choosing & naming your 3D clay companion.
- * Used in onboarding and in Settings › Game mode.
- */
-import { useRef, useState, type CSSProperties } from 'react';
+import { useState } from 'react';
+import { CheckIcon, LayersIcon } from '../../ui';
 import { Puppy } from '../art';
-import { PUPPY_BREEDS, type PuppyBreed } from '../catalog';
-import { Button, CheckIcon } from '../../ui';
+import { PuppyEditor, type Companion } from './PuppyEditor';
 import './game-ui.css';
 
-const sv = (v: Record<string, string | number>) => v as CSSProperties;
-
 export type ModeChoice =
-  | { mode: 'classic' }
-  | { mode: 'game'; game: 'puppy'; breed: PuppyBreed; name: string };
+  | { mode: 'classic'; companion?: Companion }
+  | ({ mode: 'game'; game: 'puppy' } & Companion);
 
-type View = 'mode' | 'puppy';
-
-export function ModePicker({
-  initial,
-  onDone,
-  heading = true,
-}: {
+export function ModePicker({ initial, onDone, heading = true }: {
   initial?: ModeChoice;
   onDone: (choice: ModeChoice) => void;
   heading?: boolean;
 }) {
-  const [view, setView] = useState<View>('mode');
-  const [breed, setBreed] = useState<PuppyBreed>(initial?.mode === 'game' ? initial.breed : 'golden');
-  const [name, setName] = useState(initial?.mode === 'game' ? initial.name : '');
-  const nameRef = useRef<HTMLInputElement>(null);
-  const defaultName = PUPPY_BREEDS.find((b) => b.id === breed)!.name;
-  const alreadyGame = initial?.mode === 'game';
+  const [editing, setEditing] = useState(false);
+  const active = initial?.mode === 'game';
+  const puppy = active ? initial : initial?.companion;
 
-  if (view === 'puppy') {
-    const activeName = name.trim() || defaultName;
+  if (editing) {
     return (
       <>
         {heading && (
           <header className="ob-head on-stage">
-            <h1 className="ob-title">{alreadyGame ? 'Your companion' : 'Meet your companion'}</h1>
-            <p className="ob-lead">Every card you review earns paws for treats and cozy style.</p>
+            <h1 className="ob-title">{puppy ? 'Your puppy' : 'Meet your puppy'}</h1>
+            <p className="ob-lead">Choose a coat and a name. You can change both anytime.</p>
           </header>
         )}
         <div className="ob-card gm-adopt">
-          <div className="gm-adopt-stage" aria-hidden="true">
-            <Puppy key={breed} breed={breed} expression="happy" size={196} />
-          </div>
-          <div className="gm-breeds" role="radiogroup" aria-label="Companion coat">
-            {PUPPY_BREEDS.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                role="radio"
-                aria-checked={b.id === breed}
-                className={`gm-breed${b.id === breed ? ' is-selected' : ''}`}
-                onClick={() => {
-                  const prevDefault = PUPPY_BREEDS.find((x) => x.id === breed)?.name;
-                  setBreed(b.id);
-                  if (!name.trim() || name.trim() === prevDefault) setName(b.name);
-                }}
-              >
-                <Puppy breed={b.id} size={64} />
-                <span className="gm-breed-name">{b.name}</span>
-              </button>
-            ))}
-          </div>
-          <p className="ob-note gm-breed-blurb">{PUPPY_BREEDS.find((b) => b.id === breed)!.blurb}</p>
-          <label className="gm-name">
-            <span>Name</span>
-            <input
-              ref={nameRef}
-              className="settings-input"
-              value={name}
-              maxLength={20}
-              placeholder={defaultName}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <Button
-            variant="primary"
-            size="full"
-            className="gm-cta"
-            onClick={() => onDone({ mode: 'game', game: 'puppy', breed, name: activeName })}
-          >
-            {alreadyGame ? `Save ${activeName}` : `Adopt ${activeName}`}
-          </Button>
+          <PuppyEditor initial={puppy} onSave={choice => onDone({ mode: 'game', game: 'puppy', ...choice })} />
+          <button type="button" className="btn btn-plain btn-full" onClick={() => setEditing(false)}>Back to modes</button>
         </div>
       </>
     );
@@ -96,41 +39,26 @@ export function ModePicker({
       {heading && (
         <header className="ob-head on-stage">
           <h1 className="ob-title">How do you want to study?</h1>
-          <p className="ob-lead">Same cards and scheduling either way. Switch any time in Settings.</p>
+          <p className="ob-lead">Both modes use the same cards and schedule. Switch anytime in Settings.</p>
         </header>
       )}
       <div className="gm-modes">
-        <button
-          type="button"
-          className={`gm-mode ob-card${initial?.mode === 'classic' ? ' is-current' : ''}`}
-          style={sv({ '--i': 0 })}
-          onClick={() => onDone({ mode: 'classic' })}
-        >
-          <span className="gm-mode-icon gm-mode-focus" aria-hidden="true" />
-          <span className="gm-mode-copy">
-            <span className="gm-mode-title">Focus</span>
-            <span className="gm-mode-sub">Calm and minimal. Just you and your cards.</span>
-          </span>
-          {initial?.mode === 'classic' && <CheckIcon size={20} className="gm-mode-check" />}
+        <button type="button" className="gm-mode ob-card" aria-pressed={!active} onClick={() => onDone({ mode: 'classic' })}>
+          <span className="gm-mode-icon"><LayersIcon size={28} /></span>
+          <span><strong>Focus</strong>Just your cards and daily progress.</span>
+          {!active && <CheckIcon size={20} />}
         </button>
-        <button
-          type="button"
-          className={`gm-mode gm-mode-game ob-card${alreadyGame ? ' is-current' : ''}`}
-          style={sv({ '--i': 1 })}
-          onClick={() => setView('puppy')}
-        >
-          <span className="gm-mode-icon gm-mode-pup-thumb" aria-hidden="true">
-            <Puppy breed={breed} size={50} />
+        <button type="button" className="gm-mode ob-card" aria-pressed={active} onClick={() => {
+          if (!active && puppy) onDone({ mode: 'game', game: 'puppy', breed: puppy.breed, name: puppy.name });
+          else setEditing(true);
+        }}>
+          <span className="gm-mode-icon"><Puppy breed={puppy?.breed ?? 'golden'} /></span>
+          <span>
+            <strong>Game mode</strong>
+            {active ? `Edit ${initial.name}’s name or coat.` : puppy ? `Study with ${puppy.name} again.` :
+              'Study with a puppy and earn paws for accessories.'}
           </span>
-          <span className="gm-mode-copy">
-            <span className="gm-mode-title">Game mode</span>
-            <span className="gm-mode-sub">
-              {alreadyGame
-                ? `With ${initial.name} · tap to change coat or name`
-                : 'Earn paws as you review, treat your companion, and unlock style.'}
-            </span>
-          </span>
-          {alreadyGame && <CheckIcon size={20} className="gm-mode-check" />}
+          {active && <CheckIcon size={20} />}
         </button>
       </div>
     </>

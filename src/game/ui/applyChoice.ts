@@ -18,5 +18,7 @@ export function applyModeChoice(game: GameApi, choice: ModeChoice): void {
 /** What the picker should show as already chosen. */
 export function currentChoice(game: GameApi): ModeChoice {
   const p = game.state.puppy;
-  return game.state.mode === 'game' && p ? { mode: 'game', game: 'puppy', breed: p.breed, name: p.name } : { mode: 'classic' };
+  if (!p) return { mode: 'classic' };
+  const companion = { breed: p.breed, name: p.name };
+  return game.state.mode === 'game' ? { mode: 'game', game: 'puppy', ...companion } : { mode: 'classic', companion };
 }
