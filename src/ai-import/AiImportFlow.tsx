@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   fixDoubleEscapedMath,
   parseCardText,
@@ -352,7 +352,7 @@ export function AiImportFlow({
 
   return (
     <div className="section-stack ai-import-flow">
-      {/* Hero box with animated 3-step explainer */}
+      {/* Keep all three steps readable while composing a deck. */}
       <section
         className={plainHero ? 'ob-card ai-import-hero' : 'group hero-surface ai-import-hero'}
         aria-label="How AI import works"
@@ -365,17 +365,16 @@ export function AiImportFlow({
           <div className="ai-hero-copy">
             <h3 className="ai-hero-title">Make cards from your slides</h3>
             <p className="ai-hero-sub">
-              Your AI asks a few quick questions, then turns each lecture PDF into one .md file: clean cards plus notes of the slides.
+              Get a Markdown file with flashcards and notes for each lecture.
             </p>
           </div>
         </div>
 
         <ol className="ai-steps-strip" aria-label="Three steps">
-          {EXPLAINER_STEPS.map((s, idx) => (
+          {EXPLAINER_STEPS.map((s) => (
             <li
               key={s.num}
               className="ai-step-card"
-              style={{ '--step-i': idx } as CSSProperties}
             >
               <span className="ai-step-pill" aria-hidden="true">{s.num}</span>
               <div className="ai-step-text">

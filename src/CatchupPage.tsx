@@ -135,8 +135,8 @@ export function CatchupPage({
       ? [{ value: 'global', label: 'All subjects' }, ...subjects.map((s) => ({ value: s.id, label: s.name }))]
       : [{ value: 'all', label: 'All lessons' }, ...(subject?.lectures ?? []).map((l) => ({ value: l.id, label: l.title }))];
     return (
-      <div className="section-stack">
-        <PageHeader backHref={backHref} backLabel={global ? 'Today' : subject?.name ?? 'Back'} title="Catch up" subtitle="A fast pass: tap to flip, then knew it or didn’t." />
+      <div className="section-stack catchup-setup">
+        <PageHeader backHref={backHref} backLabel={global ? 'Today' : subject?.name ?? 'Back'} title="Catch up" subtitle="Reveal each answer and mark whether you knew it." />
         <Group ariaLabel="Catch-up scope" overflowVisible>
           <Row
             leading={global ? undefined : <SubjectTile subjectId={scope.subjectId} name={subject?.name} size="sm" />}
@@ -212,7 +212,7 @@ export function CatchupPage({
             onCommit={commit}
             onTap={() => setRevealed(true)}
           >
-            <CardFace item={current} revealed={revealed} media={media}
+            <CardFace item={current} revealed={revealed} media={media} onReveal={() => setRevealed(true)}
               undo={answers.length > 0 ? () => void undo() : undefined} />
           </SwipeCard>
         )}
@@ -232,7 +232,7 @@ export function CatchupPage({
 
 interface Exit { key: number; item: CatchupItem<CatchupCard>; revealed: boolean; fromTransform: string; velocity: number; knew: boolean }
 
-function CardFace({ item, revealed, media, undo }: { item: CatchupItem<CatchupCard>; revealed: boolean; media: Record<string, string>; undo?: () => void }) {
+function CardFace({ item, revealed, media, undo, onReveal }: { onReveal?: () => void; item: CatchupItem<CatchupCard>; revealed: boolean; media: Record<string, string>; undo?: () => void }) {
   return (
     <section className="study-card catchup-card" aria-label="Flashcard">
       <div className="card-meta">
@@ -241,9 +241,11 @@ function CardFace({ item, revealed, media, undo }: { item: CatchupItem<CatchupCa
       </div>
       <div className="card-question"><CardContent card={item.card} side="front" media={media} /></div>
       {revealed ? (
-        <div className="card-answer"><CardContent card={item.card} side="back" media={media} /></div>
+        <div className="card-answer"><p className="card-answer-label">Answer</p><CardContent card={item.card} side="back" media={media} /></div>
       ) : (
-        <p className="catchup-hint">Tap to show the answer</p>
+        <div className="card-reveal-wrap">
+          <Button size="full" onClick={onReveal} disabled={!onReveal}>Show answer</Button>
+        </div>
       )}
     </section>
   );

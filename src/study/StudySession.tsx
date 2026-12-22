@@ -37,7 +37,7 @@ import type { EffectiveMotion } from '../settings';
 import { isLectureNewGated } from '../studyOptions';
 import { MIN_STREAK } from '../calendar/dailyStats';
 import type { CardContentEdit } from '../anki/types';
-import { Button, FlameIcon, Group, PageHeader, Row, Sheet } from '../ui';
+import { Button, FlameIcon, Group, PageHeader, Row, Sheet, SlidersIcon } from '../ui';
 import { StudyLoadingPlaceholder } from './StudyLoadingPlaceholder';
 import { useAnswerTimer } from './answerTimer';
 import { SessionPaws, type GameReward } from '../game/ui/SessionPaws';
@@ -75,16 +75,16 @@ function RemainingCounts({ counts, className = '' }: { counts: SessionCounts; cl
   const buckets: CountBucket[] = ['new', 'learning', 'review'];
   return (
     <span className={`remaining-counts tabular ${className}`.trim()} role="group" aria-label="Cards left">
-      {buckets.map((b, i) => (
+      {buckets.map((b) => (
         <span key={b} className="remaining-count-wrap">
-          {i > 0 && <span className="remaining-sep" aria-hidden="true">+</span>}
           <span
             className={`remaining-count remaining-${b}${counts.current === b ? ' is-current' : ''}`}
             title={`${COUNT_LABELS[b]} cards left`}
           >
             {counts[b]}
+            <span className="remaining-label">{` ${COUNT_LABELS[b]}`}</span>
             <span className="sr-only">
-              {` ${COUNT_LABELS[b]} cards left`}
+              {' cards left'}
               {counts.current === b ? ', including this card' : ''}
             </span>
           </span>
@@ -725,7 +725,7 @@ export function StudySession({
           backLabel={exitLabel}
           title={lecture?.title || 'All lessons'}
           subtitle={globalStudy ? subject.name : subject.collectionLabel}
-          trailing={
+          backActions={
             <div className="study-head-actions">
               {canEdit && (
                 <Button variant="plain" disabled={saving} onClick={() => {
@@ -738,7 +738,7 @@ export function StudySession({
                 variant="plain"
                 onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
               >
-                Study options
+                <SlidersIcon size={16} /> Study options
               </Button>
             </div>
           }
@@ -874,7 +874,7 @@ export function StudySession({
 
             <div className="ratings-slot">
               {revealed && (
-                <RatingButtons rate={rate} saving={saving} ratingIntervals={ratingIntervals} />
+                <RatingButtons shortcuts rate={rate} saving={saving} ratingIntervals={ratingIntervals} />
               )}
             </div>
 
@@ -889,7 +889,7 @@ export function StudySession({
             )}
             <p className="study-hint">
               {states.get(card.cardId) && isLeech(states.get(card.cardId)!) ? 'leech · ' : ''}
-              {revealed ? 'Press Space for Good, or 1–4 to rate' : 'Press Space to show answer'}
+              Press <kbd>Space</kbd> {revealed ? <>for Good, or <kbd>1–4</kbd> to rate</> : 'to show answer'}
             </p>
           </div>
 
@@ -952,7 +952,7 @@ export function StudySession({
                 variant="primary"
                 onClick={() => onOpenStudySheet({ subjectId: subject.id, lectureId: lecture?.id })}
               >
-                Study options
+                <SlidersIcon size={16} /> Study options
               </Button>
             )
           )}

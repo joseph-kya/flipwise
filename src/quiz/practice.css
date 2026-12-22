@@ -9,7 +9,7 @@
   width: 100%;
 }
 .practice.section-stack {
-  gap: 14px;
+  gap: var(--spacing-4);
 }
 
 /* ---------- Forms (shared with the power-up page) ---------- */
@@ -18,14 +18,14 @@
   gap: 8px;
   font-weight: 500;
 }
-.practice input,
+.practice input:not([type="checkbox"]),
 .practice textarea,
 .practice select {
   width: 100%;
   box-sizing: border-box;
   min-height: 44px;
   border: 1px solid var(--separator);
-  border-radius: var(--radius-pill);
+  border-radius: var(--control-radius);
   padding: 11px 14px;
   background: var(--surface);
   color: inherit;
@@ -138,7 +138,7 @@
 :root[data-gradient='on'] .practice-hero {
   background: var(--g0);
   color: #fff;
-  box-shadow: 0 10px 30px -14px color-mix(in srgb, var(--g0) 60%, transparent);
+  box-shadow: var(--surface-shadow);
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -179,7 +179,7 @@
   height: 100%;
   background: var(--accent);
   transform-origin: left;
-  transition: transform 320ms var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 :root[data-gradient='on'] .practice-hero .practice-progress {
   color: rgb(255 255 255 / 0.9);
@@ -435,8 +435,8 @@
   gap: 8px;
   min-height: 84px;
   padding: 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--separator);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--label);
   transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
@@ -453,7 +453,7 @@
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-xs);
   background: var(--accent-tint);
   color: var(--accent);
 }
@@ -510,7 +510,7 @@
 .practice .search-bar input {
   min-height: 48px;
   padding-left: 42px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--control-radius);
   font-size: var(--text-base);
 }
 .search-modes {
@@ -541,6 +541,11 @@
 .search-notice {
   margin: 0;
 }
+.practice .card-select { min-width: 44px; min-height: 44px; place-items: center; cursor: pointer; }
+.card-select input { width: 20px; height: 20px; accent-color: var(--accent); }
+.card-select + .practice-result { padding-left: 0; }
+.card-selection-row + .card-selection-row { border-top: 1px solid var(--separator); }
+.card-selection-row .practice-result:focus-visible { outline-offset: -3px; }
 .search-results {
   display: grid;
   gap: 6px;
@@ -870,7 +875,7 @@
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  min-height: 28px;
+  min-height: 44px;
   padding: 2px 10px 2px 4px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
@@ -883,7 +888,7 @@
   place-items: center;
   min-width: 20px;
   height: 20px;
-  border-radius: 10px;
+  border-radius: var(--radius-xs);
   background: var(--accent-tint);
   color: var(--accent);
   font-weight: 700;
@@ -1024,8 +1029,9 @@
 .chat-locked {
   justify-items: start;
 }
-.chat-locked .practice-answer-actions {
-  width: 100%;
+.chat-locked .practice-answer-actions { width: 100%; }
+@media (max-width: 480px) {
+  .chat-locked .practice-answer-actions .btn { flex-basis: 100%; }
 }
 
 /* Composer: a floating pill near the bottom edge, like the onboarding Continue button. The tab bar is
@@ -1550,21 +1556,14 @@
   z-index: -1;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 520ms var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-out);
 }
 .practice-backdrop-veil.is-shown {
+  background-color: rgb(5 12 35 / 25%);
   opacity: 1;
 }
 :root[data-gradient='off'] .practice-backdrop-veil {
   display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .practice-backdrop-veil {
-    transition-duration: 200ms;
-  }
-}
-:root[data-motion='off'] .practice-backdrop-veil {
-  transition: none;
 }
 .ambient.practice-backdrop {
   position: fixed;
@@ -1572,18 +1571,15 @@
   z-index: -1;
   border-radius: 0;
   opacity: 0;
-  transition: opacity 520ms var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-out);
 }
 .ambient.practice-backdrop.is-shown {
   opacity: 1;
 }
+:root[data-motion='reduced'] :is(.ambient.practice-backdrop, .practice-backdrop-veil) { transition-duration: 100ms; }
+:root[data-motion='off'] :is(.ambient.practice-backdrop, .practice-backdrop-veil) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .ambient.practice-backdrop {
-    transition-duration: 200ms;
-  }
-}
-:root[data-motion='off'] .ambient.practice-backdrop {
-  transition: none;
+  .ambient.practice-backdrop, .practice-backdrop-veil { transition-duration: 100ms; }
 }
 /* The fixed backdrop is one viewport tall. Wherever it doesn't reach (iOS toolbar resizes,
  * rubber-band overscroll, a full-page capture) the page underneath is the backdrop's deep tone,
@@ -1599,9 +1595,7 @@
   bottom: auto;
 }
 :root[data-gradient='on'] .practice-header.is-plain .practice-hero {
-  transition:
-    background-color 520ms var(--ease-out),
-    box-shadow 520ms var(--ease-out);
+  transition: background-color var(--dur-base) var(--ease-out);
 }
 :root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero {
   background: transparent;
@@ -1617,19 +1611,6 @@
 }
 :root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero > :not(.ambient, .page-title, .page-sub) {
   max-width: none;
-}
-/* Answer actions on the field: quiet glass like the back pill, and a disabled primary turns into
-   the same glass instead of a washed-out accent with grey text. */
-:root[data-gradient='on'][data-practice-bg='on'] .practice-answer-actions .btn-secondary,
-:root[data-gradient='on'][data-practice-bg='on'] .practice-answer-actions .btn-primary:disabled {
-  background: rgb(0 0 0 / 0.28);
-  color: #fff;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-}
-:root[data-gradient='on'][data-practice-bg='on'] .practice-answer-actions .btn-primary:disabled {
-  opacity: 1;
-  color: rgb(255 255 255 / 0.5);
 }
 /* Veil the type, not the mesh: header text on the bare field carries its own shadow. */
 :root[data-gradient='on'][data-practice-bg='on'] .practice-header.is-plain .practice-hero :is(.page-title, .page-sub, .chat-scope-kicker, .practice-hero-meta) {
@@ -1682,12 +1663,18 @@
 
 /* Subjects tab: Quick quiz / Test me / Ask tiles above a subject's lessons. */
 .subject-practice {
-  padding: 10px var(--spacing-3) 12px;
+  padding: 16px var(--spacing-3) 12px;
   background: var(--surface);
 }
 .subject-practice .practice-entry {
-  background: var(--surface-subtle, var(--fill));
+  border-radius: var(--control-radius);
+  background: var(--surface-subtle);
   border-color: transparent;
+}
+
+.subject-practice .practice-entry-icon { width: 24px; height: 24px; background: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  .subject-practice .practice-entry:hover { background: var(--accent-tint); }
 }
 
 /* AI power-up page: last content clears the tab bar and the home indicator. */

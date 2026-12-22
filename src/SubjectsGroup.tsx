@@ -18,7 +18,6 @@ import {
   CheckIcon,
   ChevronDown,
   ChevronRight,
-  SUBJECT_DESCRIPTIONS,
   SlidersIcon,
   SparklesIcon,
   SubjectTile,
@@ -100,22 +99,24 @@ export const LessonRows = memo(function LessonRows({
               className={`mastery-indicator mastery-${level}`}
               aria-hidden="true"
             />
-            <span className="lesson-title">{lecture.title}</span>
-            <span className="lesson-meta">
-              {gateOn && !showReadToggle && (
-                <span className={`lesson-read-badge${isRead ? ' is-read' : ''}`}>
-                  {isRead ? 'Read' : 'Unread'}
-                </span>
-              )}
-              {hasOverride && (
-                <span className="lesson-override-badge">
-                  {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
-                </span>
-              )}
-              <span>{knowledge.label}</span>
-              <span>{lecture.cards.length}</span>
-              <ChevronRight size={14} className="row-chevron" />
+            <span className="lesson-content">
+              <span className="lesson-title">{lecture.title}</span>
+              <span className="lesson-meta">
+                {gateOn && !showReadToggle && (
+                  <span className={`lesson-read-badge${isRead ? ' is-read' : ''}`}>
+                    {isRead ? 'Read' : 'Unread'}
+                  </span>
+                )}
+                {hasOverride && (
+                  <span className="lesson-override-badge">
+                    {lecture.study?.newPerDay !== undefined ? `${lecture.study.newPerDay}/d` : 'Custom'}
+                  </span>
+                )}
+                <span>{knowledge.label}</span>
+                <span>{plural(lecture.cards.length, 'card')}</span>
+              </span>
             </span>
+            <ChevronRight size={16} className="row-chevron" />
           </a>
         );
 
@@ -276,7 +277,7 @@ export function SubjectGroup({
               <SubjectTile subjectId={s.id} name={s.name} />
               <span className="row-main">
                 <span className="row-title">{s.name}</span>
-                <span className="row-sub">{s.collectionLabel ?? SUBJECT_DESCRIPTIONS[s.id]}</span>
+                <span className="row-sub">{s.collectionLabel && `${s.collectionLabel} · `}{plural(s.lectures.length, 'lesson')}</span>
               </span>
               <span className="row-value tabular">{only ? `${only.get(s.id) ?? 0} due` : plural(s.total, 'card')}</span>
               <ChevronDown size={16} className="row-chevron subject-chevron" />
@@ -287,7 +288,7 @@ export function SubjectGroup({
                   {!only && (
                     <div className="subject-practice">
                       <div className="subject-practice-head">
-                        <span className="subject-practice-kicker">Practice &amp; actions</span>
+                        <span className="subject-practice-kicker">Practice</span>
                         <a
                           className="subject-open-link"
                           href={`#/subjects/${encodeURIComponent(s.id)}`}

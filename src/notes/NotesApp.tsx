@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Ambient } from '../gradient/Ambient';
 import { AskAboutPage } from '../ai/AskEntry';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -11,6 +10,7 @@ import {
   ChevronRight,
   Group,
   PageHeader,
+  SearchIcon,
   Sheet,
   SubjectTile,
   subjectColor,
@@ -38,15 +38,6 @@ function ListIcon({ size = 16 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 7h16M4 12h12M4 17h14" />
-    </svg>
-  );
-}
-
-function SearchIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" />
     </svg>
   );
 }
@@ -98,14 +89,10 @@ function NotesCourseList({
 
   return (
     <div className="section-stack notes-shell">
-      <div className="notes-hero">
-        <Ambient scrim={0.7} />
-        <PageHeader
-          eyebrow="Semester 1"
-          title="Notes"
-          subtitle={`${plural(index.courses.length, 'course')} · ${plural(totalLectures, 'lecture')}`}
-        />
-      </div>
+      <PageHeader
+        title="Notes"
+        subtitle={`Semester 1 · ${plural(index.courses.length, 'course')} · ${plural(totalLectures, 'lecture')}`}
+      />
 
       <div className="notes-search-wrap">
         <SearchIcon size={16} />
@@ -179,16 +166,14 @@ function NotesCourseList({
               className="notes-course-card"
               style={{ '--subject': subjectColor(course.slug, course.name) } as CSSProperties}
             >
-              <div className="notes-course-top">
-                <SubjectTile subjectId={course.slug} name={course.name} size="md" />
-                <ChevronRight size={16} className="row-chevron" />
-              </div>
+              <SubjectTile subjectId={course.slug} name={course.name} />
               <div className="notes-course-body">
                 <h2 className="notes-course-title">{course.name}</h2>
                 <p className="notes-course-meta tabular">
                   {plural(course.lectureCount, 'lecture')} · {formatReadingDuration(course.totalReadingMinutes)} read
                 </p>
               </div>
+              <ChevronRight className="row-chevron" />
             </a>
           ))}
         </div>
@@ -1141,10 +1126,7 @@ export default function NotesApp({
   if (!index) {
     return (
       <div className="section-stack notes-shell notes-shell-loading" role="status" aria-live="polite">
-        <div className="notes-hero">
-          <Ambient scrim={0.7} />
-          <PageHeader eyebrow="Semester 1" title="Notes" subtitle={'\u00a0'} />
-        </div>
+        <PageHeader title="Notes" subtitle={'\u00a0'} />
         <div className="notes-skeleton notes-skeleton-search" />
         <div className="notes-course-grid" aria-hidden="true">
           <div className="notes-skeleton notes-skeleton-card" />

@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Subject } from '../demoSubjects';
 import { stableCardId } from '../anki/types';
 import { CardContent } from '../anki/content';
-import { Button, CheckIcon, ChevronRight, SparklesIcon } from '../ui';
+import { Button, CheckIcon, ChevronRight, PageHeader, SearchIcon, SparklesIcon } from '../ui';
 import { makeQuestion, gradeQuestion } from './local';
 import { keywordSearch, rankDocuments, type SearchDocument } from '../search/keyword';
 import { cardDocuments, noteDocuments, plainText } from '../search/documents';
@@ -47,13 +47,6 @@ const CrossIcon = ({ size = 14 }: { size?: number }) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 );
-const SearchGlyph = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-    <circle cx="11" cy="11" r="6.5" />
-    <path d="m16 16 4 4" />
-  </svg>
-);
-
 /** Soft locked note: what the power-up adds here, and where to set it up. Never blocks practice. */
 function PowerUpHint({ children }: { children: string }) {
   return (
@@ -586,14 +579,14 @@ function SearchView({ subjects, log, applyBulkAction, editableCardIds }: Practic
   const trimmed = query.trim();
   return (
     <div className="section-stack practice practice-search">
-      <PracticeHeader
-        title="Search your cards and notes"
-        subtitle={semanticAvailable ? 'Find a term, or search by what it means.' : 'Find a term across every card and lecture note.'}
+      <PageHeader
+        title="Search cards and notes"
+        subtitle={semanticAvailable ? 'Search by keyword or meaning.' : undefined}
         backHref="#/subjects"
         backLabel="Subjects"
       />
       <form className="search-bar" role="search" onSubmit={(event) => event.preventDefault()}>
-        <SearchGlyph />
+        <SearchIcon />
         <input
           type="search"
           aria-label="Search"
@@ -665,14 +658,22 @@ function SearchView({ subjects, log, applyBulkAction, editableCardIds }: Practic
             {results.map(({ document: d }) => (
               <div className="card-selection-row" key={d.id}>
                 {d.kind === 'card' && editableCardIds?.has(d.id) && (
-                  <input type="checkbox" aria-label={`Select ${d.title}`} checked={selected.has(d.id)} disabled={savingStatus} onChange={e => {
-                    const checked = e.target.checked;
-                    setSelected(previous => {
-                      const next = new Set(previous);
-                      if (checked) next.add(d.id); else next.delete(d.id);
-                      return next;
-                    });
-                  }} />
+                  <label className="card-select">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${d.title}`}
+                      checked={selected.has(d.id)}
+                      disabled={savingStatus}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setSelected(previous => {
+                          const next = new Set(previous);
+                          if (checked) next.add(d.id); else next.delete(d.id);
+                          return next;
+                        });
+                      }}
+                    />
+                  </label>
                 )}
                 <a className="group-row practice-result" href={d.href}>
                   <span className={`result-kind result-${d.kind}`} aria-hidden="true">

@@ -1,3 +1,4 @@
+import { RatingButton } from '../ui';
 import type { Rating } from '../reviewLog';
 
 const RATINGS: ReadonlyArray<{ key: Rating; label: string }> = [
@@ -11,29 +12,31 @@ export function RatingButtons({
   rate,
   saving,
   ratingIntervals,
+  shortcuts = false,
 }: {
   rate: (rating: Rating) => void | Promise<void>;
   saving: boolean;
+  shortcuts?: boolean;
   ratingIntervals?: Partial<Record<Rating, string>> | null;
 }) {
   return (
     <div className="ratings-bar" role="group" aria-label="Rate your recall">
       <div className="ratings-grid">
-        {RATINGS.map(({ key, label }) => (
-          <button
+        {RATINGS.map(({ key, label }, index) => (
+          <RatingButton
             key={key}
-            type="button"
-            className={`rating-btn rating-${key}`}
+            tone={key}
+            shortcut={shortcuts ? String(index + 1) : undefined}
             disabled={saving}
             onClick={() => void rate(key)}
           >
             {label}
             {ratingIntervals && (
               <small className="rating-interval">
-                {ratingIntervals?.[key]}
+                {ratingIntervals[key]}
               </small>
             )}
-          </button>
+          </RatingButton>
         ))}
       </div>
     </div>
