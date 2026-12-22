@@ -171,7 +171,6 @@ const AiImportSheet = preloadableLazy(() => loadAiImportSheet().then((m) => ({ d
 const AiImportFlow = preloadableLazy(() => loadAiImportFlow().then((m) => ({ default: m.AiImportFlow })));
 const HowItWorksPage = preloadableLazy(() => loadHowItWorksPage().then((m) => ({ default: m.HowItWorksPage })));
 const GameHome = preloadableLazy(() => loadGameHome().then((m) => ({ default: m.GameHome })));
-const GameSoundSetting = lazy(() => import('./game/ui/GameSound').then((m) => ({ default: m.GameSoundSetting })));
 const ModePicker = preloadableLazy(() => loadModePicker().then((m) => ({ default: m.ModePicker })));
 const ChatPage = preloadableLazy(() => loadChatPage().then((m) => ({ default: m.ChatPage })));
 const PracticePage = preloadableLazy(() => loadPracticePage().then((m) => ({ default: m.PracticePage })));
@@ -1640,7 +1639,6 @@ export function App() {
                   location.hash = '#/';
                 }}
               />
-              <GameSoundSetting />
             </Suspense>
           </div>
         ) : route.screen === 'settings' && route.params[0] === 'ai' ? (

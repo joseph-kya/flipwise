@@ -1,8 +1,10 @@
-# Game mode › Puppy
+# Game mode › Companion
+
+Game mode adds a warm, cozy 3D soft-clay puppy companion to the Today screen while keeping every card, schedule, and review flow identical to Focus mode. Everything in Game mode is subject- and major-agnostic.
 
 ## Earning paws
 
-You earn paws from recorded reviews of your study cards, including eligible reviews from before you adopted your puppy.
+You earn paws automatically from recorded reviews of your cards, including eligible reviews from before you switched on Game mode.
 
 | Rating | Base paws per card per study day |
 | --- | ---: |
@@ -11,43 +13,34 @@ You earn paws from recorded reviews of your study cards, including eligible revi
 | Good | 3 |
 | Easy | 3 |
 
-- A card’s first recorded review adds **1 paw**. If you retry a card on the same day, a higher rating can bring that card’s points up to the new rating’s value. For example, Again followed by Good earns 3 base paws altogether.
+- A card’s first recorded review adds **1 paw**. Retrying a card on the same day upgrades its credit to the highest rating achieved.
 - Reviewing **20 different cards** in a study day adds **12 paws**.
-- Your study day starts at **4 a.m. local time**. Each consecutive day with an eligible review adds about **8⅓ percentage points** to that day’s multiplier. The first day pays 100%, and the seventh day and beyond pay 150%. A missed day restarts the multiplier.
-- The first **75 base and first-review paws** in a day count in full. Additional paws earn progressively less, approaching **45 extra**. The goal bonus and streak multiplier apply afterward. The final result rounds down to a whole paw.
-- A day with 40–120 distinct Good reviews on previously studied cards earns roughly **106–124 paws** on day one or **159–186 paws** with a full streak. A bowl of kibble costs 20 paws. The current wardrobe prices range from 80 to 250 paws.
-- Practice-only answers, the sample decks, synthetic demo history, and historical reviews brought in by an Anki import earn zero paws. Anki history still counts when deciding whether you have previously reviewed a card. Undo recalculates earnings from the remaining reviews.
+- Study days begin at **4 a.m. local time**. Consecutive study days scale earnings smoothly from **100%** on day 1 up to **150%** on day 7 and beyond.
+- The first **75 raw paws** in a day count in full; additional paws taper smoothly (`45 × overflow / (overflow + 60)`) so steady daily study stays rewarding.
+- Practice-only answers, sample decks, synthetic demo history, and historical Anki-imported reviews earn zero paws. Undoing a review recalculates earnings from the remaining log.
 
-## Caring for your puppy
+## Companion moods, treats, and style
 
-A new puppy starts at **100 fullness**. Fullness falls by **35 points per 24 hours**, including when the app is closed or you switch to Classic mode.
+Your companion stays warm, encouraging, and cozy — there are no punishment states, stink timers, or baths.
 
-| Fullness | Mood |
-| --- | --- |
-| 70–100 | Happy |
-| 40 to below 70 | Content |
-| 15 to below 40 | Hungry |
-| Below 15 | Thin |
-| At 0 for at least 48 hours | Starving |
+- A newly adopted companion starts at **100 fullness**, drifting gently down by **35 points per 24 hours**:
+  - **70–100**: **Happy**
+  - **40–69**: **Cozy**
+  - **0–39**: **Hungry** (ready for a treat)
+- **1-tap Treats** (`Crunchy Biscuit` 8 · `Hearty Bowl` 20 · `Feast Platter` 50): tapping a treat buys and feeds immediately with a joyful reaction. Any unused food portion left in a pre-overhaul inventory is consumed first at zero extra cost.
+- **1-tap Style** (`Knit Scarf` 80 · `Star Bandana` 90 · `Velvet Bow Tie` 100 · `Cozy Beret` 120 · `Aviator Goggles` 150 · `Golden Crown` 200): tapping an unowned accessory unlocks and equips it immediately; tapping an owned accessory toggles **Wear / Wearing**.
+- **Switch companion anytime**: choose between **Honey** (`golden`), **Mocha** (`cocoa`), and **Pepper** (`spotty`) or rename your companion in the **Buddy** tab or in **Settings › Game mode**. Switching preserves your paw balance, fullness, and unlocked accessories.
 
-A full puppy becomes hungry after about **41 hours** and reaches zero after about **69 hours**. Thinness gradually increases below 15 fullness and reaches its maximum after approximately **58 hours** in that range. Keeping fullness at 15 or above for **24 hours** restores a severely thin puppy’s appearance. Food raises fullness right away.
+## Integration, legacy compatibility, and sync
 
-After **72 hours** without a meal or bath, the puppy gets stinky. Meals before that point restart the timer. A bubble bath clears the stink and restarts the timer. Your puppy is always there when you get back, even after a long break.
+- Call `useGame(log, timeZone?)` with the app’s live review log. The hook returns `state`, `balance`, `earnedTotal`, `today`, `condition`, and `actions` (`adopt`, `updatePuppy`, `setMode`, `treat`, `buyAndEquip`, `buy`, `feed`, `equip`, `unequip`).
+- Browser storage persists one immutable action per key (`flipwise.puppy.v1.*`) with an account-scoped sync outbox and cursor, syncing immutable documents at `users/{uid}/puppy/{eventId}`.
+- 1-tap `treat` and `buyAndEquip` emit standard v1 `purchase` + `feed` / `equip` ledger events, and `updatePuppy` emits a standard v1 `adopt` event — preserving 100% backward and forward compatibility with existing Firestore sync and per-record LWW replay.
+- Legacy ledger events from pre-overhaul devices (`grad-cap`, `bandana-red`, `collar-gold`, `party-hat`, `glasses`, `bath`, `bone`) replay cleanly without losing paw balance or unlocked items (`grad-cap` → `crown-gold`, `bandana-red` → `bandana-star`, `collar-gold` → `scarf-knit`, `party-hat` → `beret`, `glasses` → `goggles`).
 
-## Integration and storage
+## 3D soft-clay art, motion, and offline caching
 
-- Call `useGame(log, timeZone?)` with the app’s current live review log, including the new array after an answer, undo, or sync. The hook returns `state`, `balance`, `today`, `condition`, and `actions`. `condition` is `null` before adoption. Hook actions are synchronous and throw `GameActionError` on rejected operations. Use `pawsForReview(logBeforeAnswer, review, now?, timeZone?)` for a toast after the app successfully saves an answer. Skip a zero award.
-- `earnedPaws` uses the calendar’s `toStudyDateKey`. With the same live log, cutoff, and time zone, devices compute the same totals. By default the calendar follows the device’s time zone, so devices in different zones can group reviews differently. Both points functions accept an explicit IANA time zone for callers that use a common zone. Above 75 raw paws, the additional credit is `45 × overflow / (overflow + 60)`.
-- Browser storage keeps one immutable action per key and a receipt indicating whether the action reached the cloud. Unavailable browser storage falls back to in-memory state. The sync outbox and cursor are account-scoped. The first binding can bring along a guest puppy. Switching accounts opens the new account’s puppy and preserves the previous one with its outbox.
-- The existing account sync cycle pulls and pushes immutable documents at `users/{uid}/puppy/{eventId}`. The current owner-only Firestore rule covers these paths. Each device unions actions by ID and replays them in timestamp and ID order. Mode, puppy identity, and each wardrobe slot take the latest applicable action. Care actions replay in order and purchases retain the price paid. Sync uses the same server-timestamp overlap as review sync and advances the game cursor only after locally storing the pulled actions.
-- Spending is checked against the balance visible to the device at purchase time. If two devices spend the same paws offline, both purchases survive and the balance can go below zero until more study covers it. An undo can also lower the balance below zero. If two devices use the last portion offline, the first feed in replay order consumes it and the second stays in the ledger without consuming another portion.
-
-## Art, animation, and offline caching
-
-- The room backdrop (`src/game/art/Room.tsx`) uses responsive 3D soft-clay WebP crops (`room-phone.webp` for portrait mobile, `room-desktop.webp` for viewports `>= 768px`) with subtle CSS dust motes.
-- The default breed (`golden`, “Honey”) renders as a layered 3D soft-clay cutout rig (`src/game/art/GoldenClayPuppy.tsx`) behind the shared `Puppy` interface: separate body (`full`/`thin`/`starving`), tail, far ear, head, near ear, blinkable eyes/brows or closed eyelids, mouth/lick tongue, and front turnaround (`spin`/`celebrate`) layers in explicit back-to-front anatomical order (`GOLDEN_LAYER_ORDER`).
-- Every clay WebP layer is color-decontaminated along its outer matte and encoded with exact foreground RGB bleed into transparent pixels so silhouettes stay free of white halos on both the warm room backdrop and dark surfaces. Articulated joints (`GOLDEN_JOINT_OVERLAPS`) include overlap padding behind neighboring layers (extended neck ruff behind the head, rounded temple backing behind both ears, and an extended tail root behind the rump), and every animated part uses viewport-independent percentage pivots (`GOLDEN_RIG_PIVOTS`) that stay inside its joint overlap zone across phone and desktop sizes.
-- CSS animations (breathing, mood-driven and excited tail wags, ear twitches/perks, blinking, head tilts, pointer-tracked petting lean via `--pet-lean`, belly roll, chomp, mlem, bath/shake with head-anchored foam, and aligned profile-to-front turnaround) run on `transform` and `opacity` only, respect `prefers-reduced-motion` and the app’s `full`/`reduced`/`off` motion setting, and pause automatically when scrolled offscreen or when the tab is hidden.
-- Cosmetics (`neck`, `head`, `face`) stay anchored to the head layer on profile poses (inheriting head droop, tilt, and petting lean) and switch to centered front anchors during `spin`/`celebrate`.
-- Other breeds (`cocoa`, `spotty`) remain on the existing SVG renderer behind the same `Puppy` props until swapped in a follow-up PR.
-- Clay WebP assets are emitted as hashed files under `dist/assets/*.webp` (never base64-inlined into JS) and excluded from the service worker’s install-time precache. Only the active viewport’s room crop and current mood/action layers are fetched on first view; once fetched, the service worker caches them in `flipwise-runtime-v2` for offline use.
+- **Rooms (`src/game/art/Room.tsx`)**: matched 3D soft-clay rooms for both **Light Mode** (sunlit day room) and **Dark Mode** (lamp-lit starry night room) across phone (`< 768px`) and desktop (`>= 768px`) crops, with a soft top atmospheric scrim on mobile for high-contrast study typography.
+- **Companions (`src/game/art/Puppy.tsx`)**: all three breeds (**Honey**, **Mocha**, **Pepper**) share one unified whole-pose 3D soft-clay renderer with smooth cross-faded expressions (`idle`, `happy`, `cozy`), grounded contact shadows, and snugly anchored 3D clay accessories (`CLAY_COSMETIC_ANCHORS`) — zero cutout seams or flat SVG mismatches.
+- **Motion (`src/game/art/PuppyStage.tsx`, `game-art.css`)**: gentle breathing, pointer-tracked 3D perspective tilt via direct compositor transform writes, squash-and-stretch press feedback, joyful hops, petting hearts, and treat toss choreography. All motion uses `transform` and `opacity`, pauses when offscreen or hidden, and adapts cleanly to `prefers-reduced-motion` and Flipwise’s `reduced`/`off` motion setting.
+- **Caching**: WebP assets emit as hashed external files under `dist/assets/*.webp` (never base64-inlined into JS) and cache on demand via the service worker runtime cache.
