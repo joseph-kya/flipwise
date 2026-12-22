@@ -78,7 +78,7 @@ export function SettingsRoot({
             href="#/settings/game"
             leading={<RowIcon><GamepadGlyph /></RowIcon>}
             title="Game mode"
-            subtitle="Raise a puppy with the paws you earn"
+            subtitle="Study with a puppy and unlock accessories"
           />
           <NavRow
             href="#/settings/ai"

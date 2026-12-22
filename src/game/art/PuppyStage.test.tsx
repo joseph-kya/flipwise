@@ -1,165 +1,101 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { playPuppySound } from '../sound';
-import { PuppyStage, type PuppyStageProps } from './PuppyStage';
-
-vi.mock('../sound', () => ({ playPuppySound: vi.fn() }));
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PuppyStage } from './PuppyStage';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
 let root: Root;
-
-function render(props: Partial<PuppyStageProps> = {}) {
-  act(() => root.render(<PuppyStage breed="golden" mood="happy" title="Biscuit" {...props}/>));
-}
-
+const render = (treat = 0) => act(() => root.render(<PuppyStage breed="golden" title="Biscuit" treat={treat} />));
 const button = () => host.querySelector('button')!;
-const action = () => host.querySelector('.pup-art')?.getAttribute('data-action');
-const tap = () => act(() => button().click());
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-const incoming = () => host.querySelector('.pup-stage-gift');
+const send = (type: string, x: number, id = 1) => act(() => {
+  button().dispatchEvent(new PointerEvent(type, {
+    pointerId: id, pointerType: 'touch', isPrimary: id === 1,
+    bubbles: true, clientX: x, clientY: 105,
+  }));
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.clearAllMocks();
   host = document.createElement('div');
-  document.body.appendChild(host);
   root = createRoot(host);
 });
 
 afterEach(() => {
   act(() => root.unmount());
-  host.remove();
   delete document.documentElement.dataset.motion;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-describe('PuppyStage', () => {
-  it('labels the pet button and escalates a quick streak from wiggle through belly to zoomies', () => {
-    const onPet = vi.fn();
-    render({ onPet });
-    expect(button().getAttribute('aria-label')).toBe('Pet Biscuit');
-    tap();
-    expect(action()).toBe('wiggle');
-    expect(host.querySelectorAll('.pup-stage-particle')).toHaveLength(5);
-    advance(180);
-    tap();
-    expect(action()).toBe('belly');
-    advance(180);
-    tap();
-    expect(action()).toBe('spin');
-    advance(180);
-    tap();
-    expect(action()).toBe('jump');
-    expect(onPet).toHaveBeenCalledTimes(4);
-    expect(host.querySelectorAll('.pup-stage-particle').length).toBeLessThanOrEqual(15);
-    advance(1300);
-    expect(action()).toBe('idle');
-    expect(host.querySelector('.pup-stage-particle')).toBeNull();
-  });
+it('restarts the hold on repeated taps or keyboard activation without remounting', () => {
+  render();
+  expect(button().getAttribute('aria-label')).toBe('Pet Biscuit');
+  const pose = host.querySelector('.pup-pose');
+  act(() => button().click());
+  advance(700);
+  act(() => button().click());
+  advance(500);
+  expect(button().dataset.expression).toBe('happy');
+  expect(host.querySelector('.pup-pose')).toBe(pose);
+  expect(host.querySelector('[role="status"]')?.textContent).toContain('Biscuit');
+  advance(500);
+  expect(button().dataset.expression).toBe('idle');
+});
 
-  it('varies independent taps and occasionally sneezes', () => {
-    render();
-    const seen = new Set<string | null | undefined>();
-    let prior = action();
-    for (let i = 0; i < 7; i++) {
-      tap();
-      expect(action()).not.toBe(prior);
-      prior = action();
-      seen.add(prior);
-      advance(1500);
-    }
-    expect(seen).toEqual(new Set(['wiggle', 'jump', 'tilt', 'lick', 'sneeze']));
-  });
-
-  it.each(['hungry', 'thin', 'starving'] as const)('uses gentle reactions even in a rapid %s streak', (mood) => {
-    render({ mood });
-    tap();
-    expect(action()).toBe('hopeful');
-    expect(playPuppySound).toHaveBeenLastCalledWith('whimper');
-    expect(host.querySelector('.pup-rumble')).not.toBeNull();
-    advance(100);
-    tap();
-    expect(action()).toBe('nuzzle');
-    advance(100);
-    tap();
-    expect(action()).toBe('hopeful');
-  });
-
-  it('leans and closes its eyes during a stroke and suppresses the follow-up click', () => {
-    const onPet = vi.fn();
-    render({ onPet });
-    const send = (type: string, x: number) => act(() => {
-      button().dispatchEvent(new PointerEvent(type, {
-        pointerId: 1, pointerType: 'mouse', isPrimary: true,
-        bubbles: true, clientX: x, clientY: 105,
-      }));
-    });
+it('ignores a second finger and clears a stroke on capture loss or pointer cancellation', () => {
+  render();
+  for (const event of ['pointercancel', 'lostpointercapture', 'pointerup']) {
     send('pointerdown', 80);
     send('pointermove', 85);
-    expect(action()).toBe('idle');
-    send('pointermove', 103);
-    expect(action()).toBe('petting');
-    expect(host.querySelector('.pup-eyes .pup-eye')).toBeNull();
-    expect(host.querySelectorAll('.pup-stage-particle[data-effect="heart"]')).toHaveLength(3);
-    send('pointerup', 103);
-    act(() => button().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })));
-    expect(action()).toBe('idle');
-    expect(onPet).not.toHaveBeenCalled();
-    tap();
-    expect(onPet).toHaveBeenCalledOnce();
-  });
+    send('pointermove', 120, 2);
+    expect(button().dataset.expression).toBe('idle');
+    send('pointermove', 120);
+    expect(button().dataset.expression).toBe('cozy');
+    send('pointerup', 120, 2);
+    expect(button().dataset.expression).toBe('cozy');
+    send(event, 120);
+    expect(button().dataset.expression).toBe('idle');
+  }
+});
 
-  it('holds a new cosmetic until it lands and ignores the same gift key on re-render', () => {
-    render({ cosmetics: { head: 'party-hat' } });
-    render({ cosmetics: { head: 'grad-cap' }, gift: { itemId: 'grad-cap', key: 1 } });
-    expect(incoming()?.textContent).toBe('Graduation cap');
-    expect(host.querySelector('.pup-head [data-cosmetic="party-hat"]')).not.toBeNull();
-    advance(400);
-    expect(incoming()).toBeNull();
-    expect(action()).toBe('proud');
-    expect(host.querySelector('.pup-head [data-cosmetic="grad-cap"]')).not.toBeNull();
-    render({ cosmetics: { head: 'grad-cap' }, gift: { itemId: 'grad-cap', key: 1 } });
-    expect(incoming()).toBeNull();
-    expect(playPuppySound).toHaveBeenCalledExactlyOnceWith('sparkle');
-  });
+it('only reacts to a new treat and clears feedback when interrupted', () => {
+  render(1);
+  expect(button().dataset.expression).toBe('idle');
+  render(2);
+  expect(host.querySelector('.pup-biscuit')).not.toBeNull();
+  advance(500);
+  render(2);
+  advance(500);
+  expect(button().dataset.expression).toBe('idle');
+  render(3);
+  act(() => button().click());
+  expect(host.querySelector('.pup-biscuit')).toBeNull();
+});
 
-  it('restarts on a fresh gift and cancels cues from the interrupted sequence', () => {
-    render({ gift: { itemId: 'steak', key: 1 } });
-    advance(400);
-    expect(action()).toBe('eating');
-    expect(playPuppySound).toHaveBeenLastCalledWith('munch');
-    render({ gift: { itemId: 'bath', key: 2 } });
-    expect(incoming()?.textContent).toBe('Bubble bath');
-    advance(400);
-    expect(action()).toBe('bathe');
-    advance(455);
-    expect(action()).toBe('shake');
-    advance(445);
-    expect(action()).toBe('proud');
-    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Squeaky clean!');
-    expect(vi.mocked(playPuppySound).mock.calls.flat()).toEqual(['munch', 'splash', 'sparkle']);
-  });
+it.each(['off', 'reduced', 'full'])('skips pointer tilt under reduced system motion or app setting %s', motion => {
+  document.documentElement.dataset.motion = motion;
+  vi.stubGlobal('matchMedia', () => ({ matches: motion === 'full' }));
+  render();
+  send('pointerdown', 50);
+  send('pointermove', 100);
+  expect(host.querySelector<HTMLElement>('.pup-lean')?.style.transform).toBe('');
+  expect(button().dataset.expression).toBe('cozy');
+});
 
-  it('collapses delivery under reduced motion and keeps static text and sound with motion off', () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
-    render({ gift: { itemId: 'kibble', key: 1 } });
-    expect(action()).toBe('happy');
-    expect(incoming()).toBeNull();
-    expect(host.querySelector('.pup-stage-particle')).toBeNull();
-    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Yum!');
-    document.documentElement.dataset.motion = 'off';
-    render({ gift: { itemId: 'steak', key: 2 } });
-    expect(action()).toBe('idle');
-    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Yuuum!');
-    advance(1100);
-    tap();
-    expect(action()).toBe('idle');
-    expect(host.querySelector('.pup-stage-bubble')?.textContent).toBe('Aww!');
-    expect(playPuppySound).toHaveBeenLastCalledWith('yip');
+it('pauses only the interactive puppy when it leaves the viewport', () => {
+  let observe: (entries: { isIntersecting: boolean }[]) => void;
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: typeof observe) { observe = cb; }
+    observe() {}
+    disconnect() {}
   });
+  render();
+  act(() => observe([{ isIntersecting: false }]));
+  expect(button().dataset.paused).toBe('true');
+  act(() => observe([{ isIntersecting: true }]));
+  expect(button().dataset.paused).toBeUndefined();
 });

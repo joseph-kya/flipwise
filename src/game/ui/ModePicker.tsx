@@ -1,152 +1,34 @@
-/**
- * "How do you want to study?" Focus (classic) or Game mode. Game mode plays a burst, then the
- * game picker (Puppy; more later), then choose + name your puppy. Used in onboarding and in
- * Settings › Game mode.
- */
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useState } from 'react';
+import { CheckIcon, LayersIcon } from '../../ui';
 import { Puppy } from '../art';
-import { PUPPY_BREEDS, type PuppyBreed } from '../catalog';
-import { Button, CheckIcon } from '../../ui';
-import { PawGlyph } from './PawGlyph';
+import { PuppyEditor, type Companion } from './PuppyEditor';
 import './game-ui.css';
 
-const sv = (v: Record<string, string | number>) => v as CSSProperties;
-
 export type ModeChoice =
-  | { mode: 'classic' }
-  | { mode: 'game'; game: 'puppy'; breed: PuppyBreed; name: string };
+  | { mode: 'classic'; companion?: Companion }
+  | ({ mode: 'game'; game: 'puppy' } & Companion);
 
-type View = 'mode' | 'burst' | 'games' | 'puppy';
-
-const GAMES = [
-  { id: 'puppy', title: 'Puppy', sub: 'Raise a puppy. Study to feed it.', ready: true },
-  { id: 'garden', title: 'Garden', sub: 'Grow plants with every review', ready: false },
-  { id: 'aquarium', title: 'Aquarium', sub: 'Fill a tank, one fish a day', ready: false },
-] as const;
-
-function motionOff() {
-  const m = document.documentElement.dataset.motion;
-  return m === 'off' || m === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-export function ModePicker({
-  initial,
-  onDone,
-  heading = true,
-}: {
+export function ModePicker({ initial, onDone, heading = true }: {
   initial?: ModeChoice;
   onDone: (choice: ModeChoice) => void;
   heading?: boolean;
 }) {
-  const [view, setView] = useState<View>('mode');
-  const [breed, setBreed] = useState<PuppyBreed>(initial?.mode === 'game' ? initial.breed : 'golden');
-  const [name, setName] = useState(initial?.mode === 'game' ? initial.name : '');
-  const nameRef = useRef<HTMLInputElement>(null);
-  const defaultName = PUPPY_BREEDS.find((b) => b.id === breed)!.name;
+  const [editing, setEditing] = useState(false);
+  const active = initial?.mode === 'game';
+  const puppy = active ? initial : initial?.companion;
 
-  useEffect(() => {
-    if (view !== 'burst') return;
-    const id = window.setTimeout(() => setView('games'), motionOff() ? 0 : 1100);
-    return () => window.clearTimeout(id);
-  }, [view]);
-
-  if (view === 'burst') {
-    return (
-      <div className="gm-burst" role="status" aria-label="Game mode on">
-        <span className="gm-burst-ring" />
-        <span className="gm-burst-ring gm-burst-ring-2" />
-        {Array.from({ length: 12 }, (_, i) => (
-          <span key={i} className="gm-spark" style={sv({ '--a': `${i * 30}deg`, '--d': `${(i % 3) * 40}ms` })} />
-        ))}
-        <span className="gm-burst-core">
-          <PawGlyph size={44} />
-        </span>
-        <span className="gm-burst-title">Game mode</span>
-      </div>
-    );
-  }
-
-  if (view === 'games') {
+  if (editing) {
     return (
       <>
         {heading && (
           <header className="ob-head on-stage">
-            <h1 className="ob-title">Pick your game</h1>
-            <p className="ob-lead">Every card you study earns paws. Spend them in the shop.</p>
-          </header>
-        )}
-        <div className="gm-games">
-          {GAMES.map((g, i) => (
-            <button
-              key={g.id}
-              type="button"
-              className={`gm-game ob-card${g.ready ? '' : ' is-locked'}`}
-              style={sv({ '--i': i })}
-              disabled={!g.ready}
-              onClick={() => setView('puppy')}
-            >
-              <span className="gm-game-art" aria-hidden="true">
-                {g.id === 'puppy' ? <Puppy breed="golden" mood="happy" action="happy" size={92} /> : <span className="gm-soon-glyph">{g.id === 'garden' ? '🌱' : '🐠'}</span>}
-              </span>
-              <span className="gm-game-copy">
-                <span className="gm-game-title">{g.title}</span>
-                <span className="gm-game-sub">{g.ready ? g.sub : 'Coming soon'}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </>
-    );
-  }
-
-  if (view === 'puppy') {
-    return (
-      <>
-        {heading && (
-          <header className="ob-head on-stage">
-            <h1 className="ob-title">Choose your puppy</h1>
-            <p className="ob-lead">Feed it with the paws you earn by studying. It gets hungry if you skip days.</p>
+            <h1 className="ob-title">{puppy ? 'Your puppy' : 'Meet your puppy'}</h1>
+            <p className="ob-lead">Choose a coat and a name. You can change both anytime.</p>
           </header>
         )}
         <div className="ob-card gm-adopt">
-          <div className="gm-adopt-stage" aria-hidden="true">
-            <Puppy key={breed} breed={breed} mood="happy" action="happy" size={200} />
-          </div>
-          <div className="gm-breeds" role="radiogroup" aria-label="Puppy">
-            {PUPPY_BREEDS.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                role="radio"
-                aria-checked={b.id === breed}
-                className={`gm-breed${b.id === breed ? ' is-selected' : ''}`}
-                onClick={() => setBreed(b.id)}
-              >
-                <Puppy breed={b.id} mood="content" size={64} />
-                <span className="gm-breed-name">{b.name}</span>
-              </button>
-            ))}
-          </div>
-          <p className="ob-note gm-breed-blurb">{PUPPY_BREEDS.find((b) => b.id === breed)!.blurb}</p>
-          <label className="gm-name">
-            <span>Name</span>
-            <input
-              ref={nameRef}
-              className="settings-input"
-              value={name}
-              maxLength={20}
-              placeholder={defaultName}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <Button
-            variant="primary"
-            size="full"
-            className="gm-cta"
-            onClick={() => onDone({ mode: 'game', game: 'puppy', breed, name: name.trim() || defaultName })}
-          >
-            Adopt {name.trim() || defaultName}
-          </Button>
+          <PuppyEditor initial={puppy} onSave={choice => onDone({ mode: 'game', game: 'puppy', ...choice })} />
+          <button type="button" className="btn btn-plain btn-full" onClick={() => setEditing(false)}>Back to modes</button>
         </div>
       </>
     );
@@ -157,37 +39,26 @@ export function ModePicker({
       {heading && (
         <header className="ob-head on-stage">
           <h1 className="ob-title">How do you want to study?</h1>
-          <p className="ob-lead">Same cards and scheduling either way. You can switch any time in Settings.</p>
+          <p className="ob-lead">Both modes use the same cards and schedule. Switch anytime in Settings.</p>
         </header>
       )}
       <div className="gm-modes">
-        <button
-          type="button"
-          className={`gm-mode ob-card${initial?.mode === 'classic' ? ' is-current' : ''}`}
-          style={sv({ '--i': 0 })}
-          onClick={() => onDone({ mode: 'classic' })}
-        >
-          <span className="gm-mode-icon gm-mode-focus" aria-hidden="true" />
-          <span className="gm-mode-copy">
-            <span className="gm-mode-title">Focus</span>
-            <span className="gm-mode-sub">Calm and minimal. Just you and your cards.</span>
-          </span>
-          {initial?.mode === 'classic' && <CheckIcon size={20} className="gm-mode-check" />}
+        <button type="button" className="gm-mode ob-card" aria-pressed={!active} onClick={() => onDone({ mode: 'classic' })}>
+          <span className="gm-mode-icon"><LayersIcon size={28} /></span>
+          <span><strong>Focus</strong>Just your cards and daily progress.</span>
+          {!active && <CheckIcon size={20} />}
         </button>
-        <button
-          type="button"
-          className={`gm-mode gm-mode-game ob-card${initial?.mode === 'game' ? ' is-current' : ''}`}
-          style={sv({ '--i': 1 })}
-          onClick={() => setView('burst')}
-        >
-          <span className="gm-mode-icon gm-mode-paw" aria-hidden="true">
-            <PawGlyph size={26} />
+        <button type="button" className="gm-mode ob-card" aria-pressed={active} onClick={() => {
+          if (!active && puppy) onDone({ mode: 'game', game: 'puppy', breed: puppy.breed, name: puppy.name });
+          else setEditing(true);
+        }}>
+          <span className="gm-mode-icon"><Puppy breed={puppy?.breed ?? 'golden'} /></span>
+          <span>
+            <strong>Game mode</strong>
+            {active ? `Edit ${initial.name}’s name or coat.` : puppy ? `Study with ${puppy.name} again.` :
+              'Study with a puppy and earn paws for accessories.'}
           </span>
-          <span className="gm-mode-copy">
-            <span className="gm-mode-title">Game mode</span>
-            <span className="gm-mode-sub">Earn paws by studying, raise a puppy, unlock goodies.</span>
-          </span>
-          {initial?.mode === 'game' && <CheckIcon size={20} className="gm-mode-check" />}
+          {active && <CheckIcon size={20} />}
         </button>
       </div>
     </>

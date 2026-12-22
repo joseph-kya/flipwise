@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  adopt, buy, createGameState, DAY_MS, equip, feed, mergeGameStates, pawBalance,
-  puppyCondition, setMode, unequip, type GameResult, type GameState,
+  adopt, buyAndEquip, createGameState, equip, gameStateFromLedger,
+  mergeGameStates, pawBalance, readGameEvent, setMode, unequip, updatePuppy,
+  type GameEvent, type GameResult, type GameState,
 } from './state';
 
+const DAY_MS = 86_400_000;
 const START = Date.parse('2026-01-01T10:00:00Z');
 const afterDays = (days: number) => START + Math.round(days * DAY_MS);
 const unwrap = (result: GameResult): GameState => {
@@ -13,119 +15,103 @@ const unwrap = (result: GameResult): GameState => {
 const puppy = () => unwrap(adopt(createGameState(), 'cocoa', '  Pepper  ', START, 'adopt'));
 
 describe('puppy actions', () => {
-  it('adopts once, defaults to the breed name, and keeps the puppy when switching mode', () => {
+  it('adopts once, defaults to the breed name, supports updating breed/name, and keeps the puppy across mode switches', () => {
     const adopted = unwrap(adopt(createGameState(), 'golden', '  ', START, 'a'));
-    expect(adopted).toMatchObject({ mode: 'game', game: 'puppy', puppy: { breed: 'golden', name: 'Honey', fullness: 100 } });
+    expect(adopted).toMatchObject({ mode: 'game', game: 'puppy', puppy: { breed: 'golden', name: 'Honey' } });
     expect(adopt(adopted, 'spotty', '', START + 1, 'other')).toMatchObject({ ok: false, reason: 'already-adopted' });
-    const classic = unwrap(setMode(adopted, 'classic', START + 2, 'classic'));
-    expect(classic).toMatchObject({ mode: 'classic', puppy: adopted.puppy });
-    expect(unwrap(setMode(classic, 'game', START + 3, 'game')).mode).toBe('game');
+
+    const withScarf = unwrap(buyAndEquip(adopted, 'scarf-knit', 200, START + 2, 'buy-s', 'eq-s'));
+    const updated = unwrap(updatePuppy(withScarf, 'spotty', '  Spot  ', START + 3, 're-adopt'));
+    expect(updated.puppy).toMatchObject({ breed: 'spotty', name: 'Spot', equipped: { neck: 'scarf-knit' } });
+    expect(updated.spent).toBe(80);
+    // No-op when breed and name are unchanged
+    expect(updatePuppy(updated, 'spotty', 'Spot', START + 4, 'noop').state).toBe(updated);
+
+    const classic = unwrap(setMode(updated, 'classic', START + 5, 'classic'));
+    expect(classic).toMatchObject({ mode: 'classic', puppy: updated.puppy });
+    expect(unwrap(setMode(classic, 'game', START + 6, 'game')).mode).toBe('game');
   });
 
-  it('checks balance, tracks food, and consumes each portion once', () => {
-    const adopted = puppy();
-    expect(buy(adopted, 'kibble', 19, START + 1, 'buy')).toMatchObject({ ok: false, state: adopted, reason: 'insufficient-balance' });
-    const stocked = unwrap(buy(adopted, 'kibble', 20, START + 1, 'buy'));
-    expect(stocked.inventory.kibble).toBe(1);
-    expect(pawBalance(stocked, 20)).toBe(0);
-    expect(pawBalance(stocked, 10)).toBe(-10);
-    const fed = unwrap(feed(stocked, 'kibble', afterDays(2), 'feed'));
-    expect(fed.inventory.kibble).toBe(0);
-    expect(fed.puppy?.fullness).toBeCloseTo(65);
-    expect(fed.puppy?.hungrySince).toBeUndefined();
-    expect(feed(fed, 'kibble', afterDays(2), 'second-feed')).toMatchObject({ ok: false, reason: 'out-of-stock' });
-    expect(stocked.inventory.kibble).toBe(1);
+  it('limits new purchases to cosmetics and writes nothing for insufficient balances or duplicate IDs', () => {
+    const base = puppy();
+    for (const id of ['treat', 'kibble', 'steak', 'bone', 'bath']) {
+      expect(buyAndEquip(base, id, 1000, START, 'buy', 'wear')).toMatchObject({ ok: false, reason: 'unknown-item' });
+    }
+    expect(buyAndEquip(base, 'beret', 119, START, 'buy', 'wear')).toMatchObject({ ok: false, reason: 'insufficient-balance' });
+    expect(buyAndEquip(base, 'beret', 120, START, 'dup', 'dup')).toMatchObject({ ok: false, reason: 'invalid-action' });
+    expect(base.ledger).toHaveLength(1);
   });
 
-  it('requires ownership and replaces or clears only the selected cosmetic slot', () => {
+  it('buys and equips cosmetics in 1 tap and replaces or clears only the selected slot', () => {
     const adopted = puppy();
-    expect(equip(adopted, 'bandana-red', START, 'equip')).toMatchObject({ ok: false, reason: 'not-owned' });
-    let state = unwrap(buy(adopted, 'bandana-red', 500, START, 'bandana'));
-    expect(buy(state, 'bandana-red', 500, START, 'again')).toMatchObject({ ok: false, reason: 'already-owned' });
-    state = unwrap(buy(state, 'bowtie', 500, START, 'bowtie'));
-    state = unwrap(buy(state, 'glasses', 500, START, 'glasses'));
-    state = unwrap(equip(state, 'bandana-red', START, 'equip-bandana'));
-    state = unwrap(equip(state, 'glasses', START, 'equip-glasses'));
-    state = unwrap(equip(state, 'bowtie', START, 'equip-bowtie'));
-    expect(state.puppy?.equipped).toEqual({ neck: 'bowtie', face: 'glasses' });
-    expect(unwrap(unequip(state, 'neck', START, 'unequip')).puppy?.equipped).toEqual({ face: 'glasses' });
+    expect(equip(adopted, 'scarf-knit', START, 'equip')).toMatchObject({ ok: false, reason: 'not-owned' });
+    let state = unwrap(buyAndEquip(adopted, 'scarf-knit', 500, START, 'buy-scarf', 'eq-scarf'));
+    expect(state.puppy?.equipped).toEqual({ neck: 'scarf-knit' });
+    expect(buyAndEquip(state, 'scarf-knit', 500, START, 'again', 'wear')).toMatchObject({ ok: false, reason: 'already-owned' });
+
+    state = unwrap(buyAndEquip(state, 'goggles', 500, START + 10, 'buy-g', 'eq-g'));
+    state = unwrap(buyAndEquip(state, 'bowtie', 500, START + 20, 'buy-b', 'eq-b'));
+    expect(state.puppy?.equipped).toEqual({ neck: 'bowtie', face: 'goggles' });
+    expect(unwrap(unequip(state, 'neck', START + 30, 'unequip')).puppy?.equipped).toEqual({ face: 'goggles' });
   });
 });
 
-describe('puppy condition', () => {
-  it('decays continuously, crosses the hunger thresholds and never dies', () => {
-    const state = puppy();
-    expect(puppyCondition(createGameState(), START)).toBeNull();
-    expect(puppyCondition(state, START)).toEqual({ fullness: 100, mood: 'happy', stinky: false, hungrySince: null, thinness: 0 });
-    expect(puppyCondition(state, afterDays(1))).toMatchObject({ fullness: 65, mood: 'content' });
-    const hungry = puppyCondition(state, afterDays(2));
-    expect(hungry).toMatchObject({ fullness: 30, mood: 'hungry', stinky: false });
-    expect(hungry?.hungrySince).toBeCloseTo(START + 60 / 35 * DAY_MS, 0);
-    expect(puppyCondition(state, afterDays(3))).toMatchObject({ fullness: 0, mood: 'thin', stinky: true });
-    expect(puppyCondition(state, afterDays(4.85))?.mood).toBe('thin');
-    expect(puppyCondition(state, afterDays(4.86))?.mood).toBe('starving');
-    expect(puppyCondition(state, afterDays(10000))).toMatchObject({ fullness: 0, mood: 'starving', stinky: true, thinness: 1 });
-    expect(puppyCondition(state, START - 3 * DAY_MS)?.fullness).toBe(100);
+describe('legacy ledger compatibility & merging', () => {
+  it('gracefully replays retired grad-cap, bandana-red, glasses, bath, and bone events without losing paws or cosmetics', () => {
+    const legacyEvents: GameEvent[] = [
+      { id: 'e1', at: START, kind: 'adopt', breed: 'golden', name: 'Honey' },
+      { id: 'e2', at: START + 1, kind: 'purchase', itemId: 'grad-cap', itemKind: 'cosmetic', price: 250 },
+      { id: 'e3', at: START + 2, kind: 'equip', slot: 'head', itemId: 'grad-cap' },
+      { id: 'e4', at: START + 3, kind: 'purchase', itemId: 'bandana-red', itemKind: 'cosmetic', price: 80 },
+      { id: 'e5', at: START + 4, kind: 'equip', slot: 'neck', itemId: 'bandana-red' },
+      { id: 'e6', at: START + 5, kind: 'purchase', itemId: 'glasses', itemKind: 'cosmetic', price: 150 },
+      { id: 'e7', at: START + 6, kind: 'equip', slot: 'face', itemId: 'glasses' },
+      { id: 'e8', at: START + 7, kind: 'purchase', itemId: 'bath', itemKind: 'food', price: 25 },
+      { id: 'e9', at: afterDays(2), kind: 'feed', itemId: 'bath', fullness: 0, cleans: true },
+      { id: 'e10', at: afterDays(2) + 10, kind: 'purchase', itemId: 'bone', itemKind: 'food', price: 35 },
+      { id: 'e11', at: afterDays(2) + 20, kind: 'feed', itemId: 'bone', fullness: 55, cleans: false },
+    ];
+    // Every legacy record still validates through readGameEvent
+    for (const raw of legacyEvents) {
+      expect(readGameEvent(raw)).toEqual(raw);
+    }
+    const state = gameStateFromLedger(legacyEvents);
+    expect(state.spent).toBe(250 + 80 + 150 + 25 + 35);
+    expect(state.owned).toEqual(['crown-gold', 'bandana-star', 'goggles']);
+    expect(state.puppy?.equipped).toEqual({
+      head: 'crown-gold',
+      neck: 'bandana-star',
+      face: 'goggles',
+    });
+    expect(state.inventory.bath).toBe(0);
+    expect(state.inventory.bone).toBe(0);
+    expect(state.ledger).toEqual(legacyEvents);
+    expect(pawBalance(state, 600)).toBe(60);
+    // Cannot accidentally re-buy already-migrated crown-gold
+    expect(buyAndEquip(state, 'crown-gold', 1000, afterDays(3), 'dup', 'wear')).toMatchObject({ ok: false, reason: 'already-owned' });
   });
 
-  it('keeps thinness on feeding and reduces it over the next well-fed day', () => {
-    const stocked = unwrap(buy(puppy(), 'steak', 60, START, 'steak'));
-    const recovered = unwrap(feed(stocked, 'steak', afterDays(8), 'eat'));
-    expect(puppyCondition(recovered, afterDays(8))).toMatchObject({ mood: 'happy', fullness: 100, thinness: 1, hungrySince: null });
-    expect(puppyCondition(recovered, afterDays(8.5))?.thinness).toBeCloseTo(0.5);
-    expect(puppyCondition(recovered, afterDays(9))?.thinness).toBe(0);
-  });
-
-  it('keeps hunger onset through a small snack and pauses decay with a backward clock', () => {
-    const stocked = unwrap(buy(puppy(), 'treat', 8, START + 1, 'treat'));
-    const before = puppyCondition(stocked, afterDays(2.5))!;
-    const fed = unwrap(feed(stocked, 'treat', afterDays(2.5), 'snack'));
-    expect(puppyCondition(fed, START)).toEqual(puppyCondition(fed, afterDays(2.5)));
-    expect(puppyCondition(fed, afterDays(2.5))?.hungrySince).toBe(before.hungrySince);
-  });
-
-  it('uses a bath to clear stink without resetting the empty stomach or the hunger clock', () => {
-    const stocked = unwrap(buy(puppy(), 'bath', 25, START + 1, 'bath'));
-    const before = puppyCondition(stocked, afterDays(7))!;
-    const clean = unwrap(feed(stocked, 'bath', afterDays(7), 'washed'));
-    expect(puppyCondition(clean, afterDays(7))).toEqual({ ...before, stinky: false });
-    expect(puppyCondition(clean, afterDays(9.99))?.stinky).toBe(false);
-    expect(puppyCondition(clean, afterDays(10))?.stinky).toBe(true);
-    expect(clean.puppy?.lastFedAt).toBe(START);
-  });
-
-  it('lets food postpone stink and keeps an existing stink until a bath', () => {
-    const stocked = unwrap(buy(puppy(), 'steak', 60, START + 1, 'buy-meal'));
-    const early = unwrap(feed(stocked, 'steak', afterDays(2), 'early-meal'));
-    const late = unwrap(feed(stocked, 'steak', afterDays(4), 'late-meal'));
-    expect(puppyCondition(early, afterDays(4))?.stinky).toBe(false);
-    expect(puppyCondition(late, afterDays(4))?.stinky).toBe(true);
-  });
-});
-
-describe('ledger merging', () => {
   it('unions both purchases, never double-charges a replay, and resolves equipment per slot', () => {
     const base = puppy();
-    const left = unwrap(buy(base, 'bandana-red', 100, START, 'left-buy'));
-    const right = unwrap(buy(base, 'bowtie', 100, START, 'right-buy'));
-    const a = unwrap(equip(left, 'bandana-red', START, 'left-wear'));
-    const b = unwrap(equip(right, 'bowtie', START, 'right-wear'));
-    const merged = mergeGameStates(a, b);
-    expect(merged.spent).toBe(180);
-    expect(merged.owned).toEqual(['bandana-red', 'bowtie']);
+    const left = unwrap(buyAndEquip(base, 'bandana-star', 200, START, 'left-buy', 'left-wear'));
+    const right = unwrap(buyAndEquip(base, 'bowtie', 200, START, 'right-buy', 'right-wear'));
+    const merged = mergeGameStates(left, right);
+    expect(merged.spent).toBe(190);
+    expect(merged.owned).toEqual(['bandana-star', 'bowtie']);
     expect(merged.puppy?.equipped.neck).toBe('bowtie');
-    expect(mergeGameStates(b, a)).toEqual(merged);
-    expect(mergeGameStates(merged, a)).toEqual(merged);
+    expect(mergeGameStates(right, left)).toEqual(merged);
+    expect(mergeGameStates(merged, left)).toEqual(merged);
   });
 
   it('retains offline feeds but only consumes the available portion', () => {
-    const stocked = unwrap(buy(puppy(), 'kibble', 20, START, 'one-portion'));
-    const a = unwrap(feed(stocked, 'kibble', afterDays(2), 'a'));
-    const b = unwrap(feed(stocked, 'kibble', afterDays(2), 'b'));
-    const merged = mergeGameStates(a, b);
+    const purchase: GameEvent = { kind: 'purchase', itemId: 'kibble', itemKind: 'food', price: 20, at: START + 1, id: 'one-portion' };
+    const offline = (id: string) => gameStateFromLedger([
+      ...puppy().ledger, purchase, { kind: 'feed', itemId: 'kibble', fullness: 35, cleans: false, at: afterDays(2), id },
+    ]);
+    const merged = mergeGameStates(offline('a'), offline('b'));
     expect(merged.ledger.filter(event => event.kind === 'feed')).toHaveLength(2);
     expect(merged.inventory.kibble).toBe(0);
-    expect(puppyCondition(merged, afterDays(2))?.fullness).toBeCloseTo(65);
+    expect(merged.spent).toBe(20);
   });
 
   it('resolves concurrent adoption deterministically and applies subsequent skewed actions in order', () => {
