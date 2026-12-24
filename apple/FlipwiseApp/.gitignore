@@ -1,0 +1,2 @@
+# Firebase client config is per-developer; never commit it.
+Resources/GoogleService-Info.plist
