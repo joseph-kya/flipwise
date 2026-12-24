@@ -78,14 +78,14 @@ final class AppModel {
     }
 
     /// "physics-1" → "Physics 1" for subjects the store has not named.
-    static func humanize(_ id: String) -> String {
+    nonisolated static func humanize(_ id: String) -> String {
         let words = id.split(whereSeparator: { $0 == "-" || $0 == "_" })
         guard !words.isEmpty else { return id }
         return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     /// A stable subject id for a typed subject name ("Physics 1" → "physics-1").
-    static func subjectId(forName name: String) -> String {
+    nonisolated static func subjectId(forName name: String) -> String {
         let lowered = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let mapped = lowered.map { $0.isLetter || $0.isNumber ? $0 : "-" }
         return String(mapped).split(separator: "-").joined(separator: "-")
@@ -113,25 +113,25 @@ final class AppModel {
 
     // MARK: - Study day (04:00 rollover, shared with Today, Study and Progress)
 
-    static let rolloverHour = 4
+    nonisolated static let rolloverHour = 4
 
     /// Start of the current study day.
     var studyDayStart: Date { Self.studyDayStart(for: now) }
 
-    static func studyDayStart(for date: Date, calendar: Calendar = .current) -> Date {
+    nonisolated static func studyDayStart(for date: Date, calendar: Calendar = .current) -> Date {
         let shifted = calendar.date(byAdding: .hour, value: -rolloverHour, to: date) ?? date
         let day = calendar.startOfDay(for: shifted)
         return calendar.date(byAdding: .hour, value: rolloverHour, to: day) ?? day
     }
 
     /// YYYY-MM-DD for the study day containing `date`.
-    static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
+    nonisolated static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
         let shifted = calendar.date(byAdding: .hour, value: -rolloverHour, to: date) ?? date
         let c = calendar.dateComponents([.year, .month, .day], from: shifted)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
-    static func date(fromDayKey key: String) -> Date? {
+    nonisolated static func date(fromDayKey key: String) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
@@ -278,7 +278,7 @@ final class AppModel {
     // MARK: - Interval labels
 
     /// "<1m", "10m", "3h", "4d", "2.5mo", "1.2y" for an interval in seconds.
-    static func intervalLabel(_ seconds: TimeInterval) -> String {
+    nonisolated static func intervalLabel(_ seconds: TimeInterval) -> String {
         let minutes = seconds / 60
         if minutes < 1 { return "<1m" }
         if minutes < 60 { return "\(Int(minutes.rounded()))m" }
