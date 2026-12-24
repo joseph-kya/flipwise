@@ -1,0 +1,145 @@
+# Flipwise — native Apple app (iOS 18+, iPadOS 18+, macOS 15+; Liquid Glass on 26).
+#
+#   brew install xcodegen
+#   cd apple && xcodegen generate && open Flipwise.xcodeproj
+#
+# One universal SwiftUI target (`Flipwise`) runs on iPhone, iPad and Mac (native AppKit, not
+# Catalyst), plus a WidgetKit extension (`FlipwiseWidgets`) for iOS and macOS.
+
+name: Flipwise
+
+options:
+  bundleIdPrefix: com.flipwise
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: true
+  xcodeVersion: "26.0"
+  developmentLanguage: en
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    # Set your team here (or in Xcode › Signing & Capabilities) to run on a device or a Mac.
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_PREVIEWS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    Release:
+      SWIFT_COMPILATION_MODE: wholemodule
+
+packages:
+  FlipwiseCore:
+    path: Packages/FlipwiseCore
+  FlipwiseGame:
+    path: FlipwiseGame
+  # Optional: Firebase iOS SDK for Auth + Firestore sync. FlipwiseCore's SyncEngine speaks the
+  # Firestore REST API, so the app builds and runs fully offline without it. To use the SDK:
+  #   1. uncomment this package and the two `Firebase…` dependencies on the Flipwise target,
+  #   2. add GoogleService-Info.plist to FlipwiseApp/Resources (it is git-ignored by convention),
+  #   3. xcodegen generate.
+  # Firebase:
+  #   url: https://github.com/firebase/firebase-ios-sdk
+  #   from: 11.0.0
+
+targets:
+  Flipwise:
+    type: application
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: FlipwiseApp/Sources
+        group: FlipwiseApp
+      - path: FlipwiseApp/Resources
+        group: FlipwiseApp
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+      # Shared with the widget extension: App Group snapshot store + App Intents (+ Siri phrases).
+      - path: FlipwiseWidgets/Shared
+        group: FlipwiseWidgets
+    settings:
+      base:
+        PRODUCT_NAME: Flipwise
+        PRODUCT_BUNDLE_IDENTIFIER: com.flipwise.app
+        INFOPLIST_FILE: FlipwiseApp/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: FlipwiseApp/Resources/Flipwise.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": FlipwiseApp/Resources/Flipwise-macOS.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator macosx"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+    dependencies:
+      - package: FlipwiseCore
+        product: FlipwiseCore
+      - package: FlipwiseGame
+        product: FlipwiseGame
+      - target: FlipwiseWidgets
+        embed: true
+        codeSign: true
+      - sdk: WidgetKit.framework
+      - sdk: AppIntents.framework
+      # - package: Firebase
+      #   product: FirebaseAuth
+      # - package: Firebase
+      #   product: FirebaseFirestore
+
+  FlipwiseWidgets:
+    type: app-extension
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: FlipwiseWidgets/Shared
+        group: FlipwiseWidgets
+      - path: FlipwiseWidgets/Extension
+        group: FlipwiseWidgets
+    settings:
+      base:
+        PRODUCT_NAME: FlipwiseWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.flipwise.app.widgets
+        INFOPLIST_FILE: FlipwiseWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: FlipwiseWidgets/FlipwiseWidgets.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": FlipwiseWidgets/FlipwiseWidgets-macOS.entitlements
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator macosx"
+        SUPPORTS_MACCATALYST: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        # Keeps the Siri phrases (AppShortcutsProvider) in the app only.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks @executable_path/../../../../Frameworks"
+    dependencies:
+      - package: FlipwiseGame
+        product: FlipwiseGame
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
+
+schemes:
+  Flipwise:
+    build:
+      targets:
+        Flipwise: all
+        FlipwiseWidgets: all
+    run:
+      config: Debug
+      commandLineArguments: {}
+    archive:
+      config: Release
