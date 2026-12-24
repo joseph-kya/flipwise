@@ -590,11 +590,7 @@ extension CardFlag {
     var label: String {
         switch self {
         case .none: "No Flag"
-        case .red: "Red"
-        case .orange: "Orange"
-        case .green: "Green"
-        case .blue: "Blue"
-        case .purple: "Purple"
+        case .red, .orange, .green, .blue, .purple, .turquoise, .violet: displayName
         }
     }
 
@@ -605,7 +601,9 @@ extension CardFlag {
         case .orange: Color(hex: 0xFF9500)
         case .green: Color(hex: 0x34C759)
         case .blue: Color(hex: 0x007AFF)
-        case .purple: Color(hex: 0xAF52DE)
+        case .purple: Color(hex: 0xFF2D55)     // Pink (Anki/web flag 5)
+        case .turquoise: Color(hex: 0x32ADE6)  // Turquoise (flag 6)
+        case .violet: Color(hex: 0xAF52DE)     // Purple (flag 7)
         }
     }
 }

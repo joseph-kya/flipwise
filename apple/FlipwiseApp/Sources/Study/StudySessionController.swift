@@ -13,10 +13,12 @@ final class StudySessionController {
     enum ExitDirection: Sendable { case left, right, up }
 
     struct UndoEntry {
+        let token: UUID
         let queue: [Card]
         let completed: Int
         let tally: [Rating: Int]
         let rating: Rating
+        var eventId: String?
     }
 
     private(set) var queue: [Card] = []
@@ -123,7 +125,8 @@ final class StudySessionController {
         // Cap idle time so a card left open overnight doesn't skew answer-time stats.
         let durationMs = Int(min(elapsed, 120) * 1000)
 
-        undoStack.append(UndoEntry(queue: queue, completed: completed, tally: tally, rating: rating))
+        let entryToken = UUID()
+        undoStack.append(UndoEntry(token: entryToken, queue: queue, completed: completed, tally: tally, rating: rating, eventId: nil))
         if undoStack.count > 50 { undoStack.removeFirst() }
 
         exitDirection = switch rating {
@@ -145,7 +148,10 @@ final class StudySessionController {
                 self.studiedMs += durationMs
             }
             self.shownAt = .now
-            await self.model?.review(card, rating: rating, durationMs: durationMs)
+            let recordedEventId = await self.model?.review(card, rating: rating, durationMs: durationMs)
+            if let recordedEventId, let idx = self.undoStack.lastIndex(where: { $0.token == entryToken }) {
+                self.undoStack[idx].eventId = recordedEventId
+            }
             self.requeueIfLearning(card.id)
         }
     }
@@ -168,7 +174,8 @@ final class StudySessionController {
             isFlipped = true
         }
         shownAt = .now
-        Task { [weak self] in await self?.model?.undoLastReview() }
+        let eventId = entry.eventId
+        Task { [weak self] in await self?.model?.undoReview(eventId: eventId) }
     }
 
     /// Short (re)learning steps come back later in the same session.
@@ -196,11 +203,9 @@ final class StudySessionController {
     }
 
     func buryCurrent() {
-        guard var card = currentCard, let model else { return }
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: model.studyDayStart) ?? .now
-        card.buriedUntil = tomorrow
+        guard let card = currentCard, let model else { return }
         removeCurrent(direction: .up)
-        Task { await model.save(card) }
+        model.buryCard(id: card.id)
         model.flash("Buried until tomorrow")
     }
 

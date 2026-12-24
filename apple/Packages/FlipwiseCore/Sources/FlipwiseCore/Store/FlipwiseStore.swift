@@ -133,6 +133,19 @@ public final class FlipwiseStore {
         return store
     }
 
+    /// The default on-disk SQLite location in Application Support (`Flipwise/flipwise.sqlite`).
+    public static func defaultDatabaseURL() throws -> URL {
+        let base = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let dir = base.appendingPathComponent("Flipwise", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("flipwise.sqlite")
+    }
+
     // MARK: Lookup helpers
 
     public func subject(id: String) -> Subject? { subjects.first { $0.id == id } }
@@ -324,6 +337,17 @@ public final class FlipwiseStore {
         try commitRecordMutations([(key, data)], now: clock())
     }
 
+    /// Finds an existing live subject matching `name` (case-insensitive) or creates one.
+    @discardableResult
+    public func ensureSubject(named name: String) throws -> Subject {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw StoreError.emptyName }
+        if let existing = subjects.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame || $0.id == trimmed }) {
+            return existing
+        }
+        return try createSubject(name: trimmed)
+    }
+
     // MARK: Deck CRUD
 
     @discardableResult
@@ -414,6 +438,38 @@ public final class FlipwiseStore {
         try commitRecordMutations([(key, data)], now: clock())
     }
 
+    /// Inserts a new deck, updates an existing one, or soft-deletes it when `deletedAt` is set.
+    public func upsertDeck(_ deck: Deck) throws {
+        let key = RecordKey(.deck, deck.id)
+        if deck.deletedAt != nil {
+            if records[key]?.isLive == true {
+                try deleteDeck(id: deck.id, cascadeCards: false)
+            }
+            return
+        }
+        let trimmed = deck.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw StoreError.emptyName }
+        var copy = deck
+        copy.name = trimmed
+        if let existing = records[key], existing.isLive {
+            if let subjectId = copy.subjectId, !subjectId.isEmpty, subject(id: subjectId) == nil {
+                _ = try ensureSubject(named: subjectId)
+            }
+            let data = RecordCodec.encode(copy, base: existing.data)
+            try commitRecordMutations([(key, data)], now: clock())
+            return
+        }
+        if let subjectId = copy.subjectId, !subjectId.isEmpty, subject(id: subjectId) == nil {
+            let now = clock()
+            let nextOrder = (subjects.map(\.sortOrder).max() ?? -1) + 1
+            let sub = Subject(id: subjectId, name: subjectId, sortOrder: nextOrder, createdAt: now, updatedAt: now)
+            let subKey = RecordKey(.subject, subjectId)
+            try commitRecordMutations([(subKey, RecordCodec.encode(sub, base: records[subKey]?.data))], now: now)
+        }
+        let data = RecordCodec.encode(copy, base: records[key]?.data)
+        try commitRecordMutations([(key, data)], now: clock())
+    }
+
     // MARK: Card CRUD
 
     @discardableResult
@@ -492,6 +548,41 @@ public final class FlipwiseStore {
         guard let existing = records[key], existing.meta.del, let data = existing.data else {
             throw StoreError.cardNotFound(id)
         }
+        try commitRecordMutations([(key, data)], now: clock())
+    }
+
+    /// Inserts a new card, updates an existing one, or soft-deletes it when `deletedAt` is set.
+    public func upsertCard(_ card: Card) throws {
+        let key = RecordKey(.card, card.id)
+        if card.deletedAt != nil {
+            if records[key]?.isLive == true {
+                try deleteCard(id: card.id)
+            }
+            return
+        }
+        if let existing = records[key], existing.isLive {
+            let data = RecordCodec.encode(card, base: existing.data, calendar: calendar)
+            try commitRecordMutations([(key, data)], now: clock())
+            return
+        }
+        guard let deck = self.deck(id: card.deckId) else { throw StoreError.deckNotFound(card.deckId) }
+        var copy = card
+        let subject = deck.subjectId.flatMap { self.subject(id: $0) }
+        let deckCards = cards.filter { $0.deckId == card.deckId }
+        if copy.deckPath == nil {
+            copy.deckPath = BulkCards.deckPath(subject: subject, deck: deck, cardsInDeck: deckCards)
+        }
+        if copy.guid == nil {
+            copy.guid = Card.makeGuid(deckPath: copy.deckPath ?? deck.name, rawFront: copy.front)
+        }
+        if copy.ord == nil { copy.ord = 0 }
+        if copy.sortOrder == 0 && !deckCards.isEmpty {
+            copy.sortOrder = (deckCards.map(\.sortOrder).max() ?? -1) + 1
+        }
+        if copy.queuePosition == nil {
+            copy.queuePosition = (cards.filter { $0.subjectId == deck.subjectId }.compactMap(\.queuePosition).max() ?? 0) + 1
+        }
+        let data = RecordCodec.encode(copy, base: records[key]?.data, calendar: calendar)
         try commitRecordMutations([(key, data)], now: clock())
     }
 
@@ -582,6 +673,24 @@ public final class FlipwiseStore {
 
     public func updateNote(_ note: NoteDocument) throws {
         guard allNotes[note.id] != nil else { throw StoreError.noteNotFound(note.id) }
+        var updated = note
+        updated.markdown = NoteDocument.normalizeMarkdown(note.markdown)
+        updated.updatedAt = clock()
+        try database.sqlite.transaction {
+            try database.saveNote(updated)
+        }
+        allNotes[updated.id] = updated
+        refreshNotes()
+    }
+
+    /// Inserts a new note, updates an existing one, or soft-deletes it when `deletedAt` is set.
+    public func upsertNote(_ note: NoteDocument) throws {
+        if note.deletedAt != nil {
+            if allNotes[note.id] != nil {
+                try deleteNote(id: note.id, permanent: false)
+            }
+            return
+        }
         var updated = note
         updated.markdown = NoteDocument.normalizeMarkdown(note.markdown)
         updated.updatedAt = clock()
@@ -799,25 +908,38 @@ public final class FlipwiseStore {
         return (result.event, result.card, result.pawsEarned)
     }
 
-    /// Undoes the most recent answer in `activeSession`, removing and tombstoning the review event.
+    /// Removes and tombstones a specific review event by ID, replaying FSRS state and puppy paws.
+    @discardableResult
+    public func undoReview(eventId: String) throws -> Bool {
+        guard let removed = reviewEvents.first(where: { $0.id == eventId }) else { return false }
+        let nextEvents = SyncMerge.canonicalLog(reviewEvents.filter { $0.id != eventId })
+        var nextLedger = ledger
+        SyncMerge.stampEvents(&nextLedger, added: [], removed: [removed], isSyncable: PuppyLedgerEngine.isSyncableReview)
+        try database.sqlite.transaction {
+            try database.deleteEvents(ids: [eventId])
+            try database.saveLedger(nextLedger)
+        }
+        reviewEvents = nextEvents
+        ledger = nextLedger
+        revision += 1
+        refreshReviewDependentState()
+        return true
+    }
+
+    /// Undoes the most recent answer in `activeSession` (or the latest review event if no session
+    /// is active), removing and tombstoning the review event.
     @discardableResult
     public func undoLastReview() throws -> StudyUndoEntry? {
-        guard var session = activeSession, let entry = session.undo(now: clock()) else { return nil }
-        if let eventId = entry.eventId, let removed = reviewEvents.first(where: { $0.id == eventId }) {
-            let nextEvents = SyncMerge.canonicalLog(reviewEvents.filter { $0.id != eventId })
-            var nextLedger = ledger
-            SyncMerge.stampEvents(&nextLedger, added: [], removed: [removed], isSyncable: PuppyLedgerEngine.isSyncableReview)
-            try database.sqlite.transaction {
-                try database.deleteEvents(ids: [eventId])
-                try database.saveLedger(nextLedger)
+        if var session = activeSession, let entry = session.undo(now: clock()) {
+            if let eventId = entry.eventId {
+                _ = try undoReview(eventId: eventId)
             }
-            reviewEvents = nextEvents
-            ledger = nextLedger
-            revision += 1
-            refreshReviewDependentState()
+            activeSession = session
+            return entry
         }
-        activeSession = session
-        return entry
+        guard let latest = reviewEvents.last else { return nil }
+        _ = try undoReview(eventId: latest.id)
+        return StudyUndoEntry(cardId: latest.cardId, eventId: latest.id, rating: latest.rating, queueBefore: [], completedBefore: 0)
     }
 
     // MARK: Settings
@@ -1118,6 +1240,17 @@ public final class FlipwiseStore {
         revision += 1
         rebuildAllDerivedState()
         return backup
+    }
+
+    /// Imports an Anki `.apkg` archive into the store atomically.
+    @discardableResult
+    public func importAnkiPackage(
+        data: Data,
+        packageName: String = "Anki Import",
+        includeProgress: Bool = false
+    ) throws -> ImportReport {
+        let package = try AnkiPackageImporter.parse(data: data, packageName: packageName, calendar: calendar)
+        return try importPackage(package, includeProgress: includeProgress)
     }
 
     // MARK: Cloud sync binding

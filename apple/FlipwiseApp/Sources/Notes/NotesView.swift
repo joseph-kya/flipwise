@@ -92,9 +92,9 @@ struct NotesView: View {
     }
 
     private func createNote() {
-        let note = model.newNote(title: "Untitled", subject: nil)
-        Task { await model.save(note) }
-        router.push(.note(note.id))
+        if let note = model.createNote(title: "Untitled", subject: nil) {
+            router.push(.note(note.id))
+        }
     }
 }
 

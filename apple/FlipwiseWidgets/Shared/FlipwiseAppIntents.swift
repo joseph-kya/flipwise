@@ -8,7 +8,7 @@ import Foundation
 /// Opens Flipwise straight into today's study session.
 public struct StartStudyIntent: AppIntent {
     public static let title: LocalizedStringResource = "Start Studying"
-    public static let description = IntentDescription("Opens Flipwise straight into today's study session.")
+    public static let description: IntentDescription? = IntentDescription("Opens Flipwise straight into today's study session.")
     public static let openAppWhenRun: Bool = true
 
     public init() {}
@@ -24,7 +24,7 @@ public struct StartStudyIntent: AppIntent {
 /// Answers "How many cards are due in Flipwise?" with today's due count and streak.
 public struct DueCountIntent: AppIntent {
     public static let title: LocalizedStringResource = "Cards Due Today"
-    public static let description = IntentDescription("Tells you how many Flipwise cards are due today and your current study streak.")
+    public static let description: IntentDescription? = IntentDescription("Tells you how many Flipwise cards are due today and your current study streak.")
 
     public init() {}
 

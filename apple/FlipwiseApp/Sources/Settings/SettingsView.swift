@@ -215,7 +215,7 @@ private struct LibrarySections: View {
             .padding(.vertical, 2)
 
             Button {
-                Task { await model.syncNow() }
+                Task { await model.syncNow(surfaceUnconfiguredError: true) }
             } label: {
                 Label("Sync now", systemImage: "arrow.triangle.2.circlepath")
             }
@@ -378,7 +378,7 @@ private struct LibrarySections: View {
 // MARK: - Backup file document
 
 struct BackupDocument: FileDocument {
-    static let apkgType = UTType(filenameExtension: "apkg", conformingTo: .data) ?? .data
+    static let apkgType = UTType("com.flipwise.apkg") ?? UTType(filenameExtension: "apkg", conformingTo: .data) ?? .data
     static var readableContentTypes: [UTType] { [.json] }
 
     var data: Data

@@ -21,7 +21,6 @@ struct PuppyCompanionWidgetView: View {
 
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
-    @Environment(\.colorScheme) private var colorScheme
 
     private var snapshot: WidgetSnapshot { entry.snapshot }
 

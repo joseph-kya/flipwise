@@ -131,10 +131,13 @@ widget before a cold launch finishes is picked up when the app becomes active.
 
 ## Integration notes
 
-`Integration/CoreBridge.swift` is the single seam between the UI and the other modules. Calls into
-`FlipwiseStore`, `BackupService` and the sync entry point are marked `INTEGRATION(store):`. They
-follow the shared contract (`decks`, `cards`, `notes`, `settings`, `puppy`, `insights`,
-`syncState`, `subjects`, plus `review`, `undoLastReview`, `upsertCard`/`upsertDeck`/`upsertNote`,
-`updateSettings`, `appendPuppyEvent`, `syncNow`). If the store lands with different names, only that
-file changes. Model types, `FSRSScheduler.preview`, the puppy ledger events, the FlipwiseGame views
-and `WidgetSnapshotStore` were checked against their implementations.
+`Integration/CoreBridge.swift` is the single seam between `FlipwiseApp` and the sibling modules:
+- `FlipwiseCore`: `FlipwiseStore` (persistent SQLite database, `recordReview`, `undoReview`,
+  `upsertCard`, `upsertDeck`, `upsertNote`, `ensureSubject`, `setSettings`, `adoptPuppy`,
+  `setGameMode`, `renamePuppy`, `switchPuppyBreed`, `unlockAndEquipAccessory`, `equipAccessory`,
+  `unequipAccessory`, `petPuppy`, `giveFreeTreat`, `exportBackup`, `importBackup`,
+  `importAnkiPackage`, `syncNow`), `SearchParser`, and `MarkdownLatexTokenizer`.
+- `FlipwiseGame`: `PuppyHomeStageView`, `PuppyStyleSheetView`, `PuppySettingsSectionView`, and
+  `PuppyCompanionPreview`.
+- `FlipwiseWidgets`: `WidgetSnapshotStore` and `StartStudyIntent` / `DueCountIntent` (compiled into
+  both the app and the widget extension).

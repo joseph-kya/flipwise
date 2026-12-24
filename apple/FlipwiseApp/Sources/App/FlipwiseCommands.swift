@@ -20,9 +20,9 @@ struct FlipwiseCommands: Commands {
             .disabled(model.decks.isEmpty)
 
             Button("New Note") {
-                let note = model.newNote(title: "Untitled", subject: nil)
-                Task { await model.save(note) }
-                router.push(.note(note.id), on: .notes)
+                if let note = model.createNote(title: "Untitled", subject: nil) {
+                    router.push(.note(note.id), on: .notes)
+                }
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
         }

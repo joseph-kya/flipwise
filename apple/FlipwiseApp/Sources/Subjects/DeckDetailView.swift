@@ -26,7 +26,7 @@ struct DeckDetailView: View {
         let tree = model.deckTree(deck.id)
         let due = model.dueCount(deckIds: tree)
         let allCards = model.cards(inDeck: deck.id)
-        let query = SearchQuery(filter)
+        let query = CardFilterQuery(filter)
         let cards = query.isEmpty ? allCards : allCards.filter {
             query.matches($0, deck: deck, isDue: model.isDue($0), now: model.now)
         }
@@ -172,9 +172,9 @@ struct DeckDetailView: View {
                         Label("Edit Deck…", systemImage: "pencil")
                     }
                     Button {
-                        let note = model.newNote(title: deck.name, subject: deck.subjectId, linkedDeckId: deck.id)
-                        Task { await model.save(note) }
-                        router.push(.note(note.id))
+                        if let note = model.createNote(title: deck.name, subject: deck.subjectId, linkedDeckId: deck.id) {
+                            router.push(.note(note.id))
+                        }
                     } label: {
                         Label("New Linked Note", systemImage: "doc.badge.plus")
                     }

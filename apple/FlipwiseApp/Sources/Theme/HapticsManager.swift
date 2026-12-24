@@ -16,6 +16,7 @@ enum FWHaptic: Sendable, Equatable {
     case undo
 
     var feedback: SensoryFeedback {
+        #if os(iOS)
         switch self {
         case .flip: .impact(weight: .light, intensity: 0.7)
         case .rate(let value):
@@ -30,6 +31,12 @@ enum FWHaptic: Sendable, Equatable {
         case .warning: .warning
         case .undo: .decrease
         }
+        #else
+        switch self {
+        case .selection, .flip: .alignment
+        default: .levelChange
+        }
+        #endif
     }
 }
 

@@ -24,11 +24,11 @@ struct FlipwiseTimelineProvider: TimelineProvider {
         FlipwiseEntry(date: .now, snapshot: .placeholder)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping @Sendable (FlipwiseEntry) -> Void) {
+    func getSnapshot(in context: Context, completion: @escaping (FlipwiseEntry) -> Void) {
         completion(FlipwiseEntry(date: .now, snapshot: context.isPreview ? .placeholder : currentSnapshot()))
     }
 
-    func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<FlipwiseEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<FlipwiseEntry>) -> Void) {
         let now = Date.now
         let entry = FlipwiseEntry(date: now, snapshot: currentSnapshot())
         let halfHour = now.addingTimeInterval(30 * 60)

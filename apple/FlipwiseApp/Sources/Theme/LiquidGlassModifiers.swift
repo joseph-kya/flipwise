@@ -71,11 +71,15 @@ extension View {
         interactive: Bool = false,
         tint: Color? = nil
     ) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
             self.glassEffect(fwMakeGlass(variant, interactive: interactive, tint: tint), in: shape)
         } else {
             self.modifier(FallbackGlass(shape: shape, variant: variant, tint: tint))
         }
+        #else
+        self.modifier(FallbackGlass(shape: shape, variant: variant, tint: tint))
+        #endif
     }
 
     /// Capsule-shaped glass, the default for pills, badges and floating controls.
@@ -86,16 +90,21 @@ extension View {
     /// Ties a piece of glass to a namespace so it morphs inside an `FWGlassContainer` (26+ only).
     @ViewBuilder
     func fwGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
             self.glassEffectID(id, in: namespace)
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 
     /// Glass button style: `.glass` / `.glassProminent` on 26+, a pressable material pill before.
     @ViewBuilder
     func fwGlassButtonStyle(prominent: Bool = false, tint: Color? = nil) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
             if prominent {
                 self.buttonStyle(.glassProminent).tint(tint ?? FW.accent)
@@ -105,6 +114,9 @@ extension View {
         } else {
             self.buttonStyle(FallbackGlassButtonStyle(prominent: prominent, tint: tint ?? FW.accent))
         }
+        #else
+        self.buttonStyle(FallbackGlassButtonStyle(prominent: prominent, tint: tint ?? FW.accent))
+        #endif
     }
 
     /// Sheets get the system glass background on 26+ automatically; before that a thick material.
@@ -118,6 +130,7 @@ extension View {
     }
 }
 
+#if compiler(>=6.2)
 @available(iOS 26.0, macOS 26.0, *)
 private func fwMakeGlass(_ variant: FWGlassVariant, interactive: Bool, tint: Color?) -> Glass {
     var glass: Glass = variant == .clear ? .clear : .regular
@@ -125,6 +138,7 @@ private func fwMakeGlass(_ variant: FWGlassVariant, interactive: Bool, tint: Col
     if interactive { glass = glass.interactive() }
     return glass
 }
+#endif
 
 // MARK: - Container
 
@@ -134,6 +148,7 @@ struct FWGlassContainer<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) {
                 content()
@@ -141,6 +156,9 @@ struct FWGlassContainer<Content: View>: View {
         } else {
             content()
         }
+        #else
+        content()
+        #endif
     }
 }
 

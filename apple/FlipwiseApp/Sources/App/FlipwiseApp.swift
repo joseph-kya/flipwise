@@ -16,6 +16,7 @@ struct FlipwiseApp: App {
                 .task {
                     model.startClock()
                     HapticsManager.shared.isEnabled = model.hapticsEnabled
+                    model.publishWidgetSnapshot()
                     if !onboarded { router.isOnboardingPresented = true }
                 }
                 .onChange(of: model.hapticsEnabled) { _, enabled in
@@ -30,6 +31,7 @@ struct FlipwiseApp: App {
                 if let url = model.consumePendingWidgetRoute() {
                     router.handle(url, model: model)
                 }
+                model.publishWidgetSnapshot()
                 Task { await model.syncNow() }
             case .background:
                 model.publishWidgetSnapshot()

@@ -1,8 +1,9 @@
 import SwiftUI
+import FlipwiseCore
 
-/// Renders card and note text: Markdown (headings, lists, quotes, emphasis, links, inline code),
-/// fenced code blocks, inline `$…$` and display `$$…$$` LaTeX, and cloze deletions
-/// (`{{c1::answer}}` / `{{c1::answer::hint}}`).
+/// Renders card and note text using `FlipwiseCore.MarkdownLatexTokenizer`: Markdown (headings,
+/// lists, quotes, emphasis, links, inline code), fenced code blocks, inline `$…$` / `\(...\)` and
+/// display `$$…$$` / `\[...\]` LaTeX, and Anki cloze deletions (`{{c1::answer::hint}}`).
 ///
 /// Reading surfaces stay solid and high-contrast; this view never adds materials.
 struct RichCardContentView: View {
@@ -22,7 +23,7 @@ struct RichCardContentView: View {
     var color: Color = FW.label
 
     var body: some View {
-        let blocks = RichTextParser.blocks(from: text)
+        let blocks = MarkdownLatexTokenizer.tokenize(text)
         VStack(alignment: alignment, spacing: 12) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
@@ -31,80 +32,111 @@ struct RichCardContentView: View {
         .textSelection(.enabled)
     }
 
-    @ViewBuilder
-    private func blockView(_ block: RichTextParser.Block) -> some View {
+    private func blockView(_ block: MarkdownBlock) -> AnyView {
         switch block {
-        case .heading(let level, let content):
-            Text(inline(content))
-                .font(level == 1 ? .title.weight(.bold) : level == 2 ? .title2.weight(.semibold) : .title3.weight(.semibold))
-                .foregroundStyle(color)
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: frameAlignment)
+        case .heading(let level, let inlines):
+            return AnyView(
+                Text(renderInlines(inlines))
+                    .font(level == 1 ? .title.weight(.bold) : level == 2 ? .title2.weight(.semibold) : .title3.weight(.semibold))
+                    .foregroundStyle(color)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+            )
 
-        case .paragraph(let content):
-            Text(inline(content))
-                .font(baseFont)
-                .foregroundStyle(color)
-                .lineSpacing(4)
-                .multilineTextAlignment(textAlignment)
-                .frame(maxWidth: .infinity, alignment: frameAlignment)
+        case .paragraph(let inlines):
+            return AnyView(
+                Text(renderInlines(inlines))
+                    .font(baseFont)
+                    .foregroundStyle(color)
+                    .lineSpacing(4)
+                    .multilineTextAlignment(textAlignment)
+                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+            )
 
-        case .bullet(let items, let ordered):
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(ordered ? "\(index + 1)." : "•")
-                            .font(baseFont.monospacedDigit())
-                            .foregroundStyle(FW.labelSecondary)
-                        Text(inline(item))
-                            .font(baseFont)
-                            .foregroundStyle(color)
+        case .bulletList(let items):
+            return AnyView(
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•")
+                                .font(baseFont.monospacedDigit())
+                                .foregroundStyle(FW.labelSecondary)
+                            Text(renderInlines(item))
+                                .font(baseFont)
+                                .foregroundStyle(color)
+                        }
                     }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            )
 
-        case .quote(let content):
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2).fill(FW.accent.opacity(0.5)).frame(width: 3)
-                Text(inline(content))
-                    .font(baseFont.italic())
-                    .foregroundStyle(FW.labelSecondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-        case .code(let language, let source):
-            VStack(alignment: .leading, spacing: 6) {
-                if let language, !language.isEmpty {
-                    Text(language.uppercased())
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(FW.labelTertiary)
+        case .orderedList(let start, let items):
+            return AnyView(
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("\(start + index).")
+                                .font(baseFont.monospacedDigit())
+                                .foregroundStyle(FW.labelSecondary)
+                            Text(renderInlines(item))
+                                .font(baseFont)
+                                .foregroundStyle(color)
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            )
+
+        case .blockquote(let innerBlocks):
+            return AnyView(
+                HStack(alignment: .top, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2).fill(FW.accent.opacity(0.5)).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(innerBlocks.enumerated()), id: \.offset) { _, nested in
+                            blockView(nested)
+                        }
+                    }
+                    .foregroundStyle(FW.labelSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            )
+
+        case .codeBlock(let language, let source):
+            return AnyView(
+                VStack(alignment: .leading, spacing: 6) {
+                    if let language, !language.isEmpty {
+                        Text(language.uppercased())
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(FW.labelTertiary)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(source)
+                            .font(.system(.callout, design: .monospaced))
+                            .foregroundStyle(FW.label)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(FW.surfaceSubtle, in: RoundedRectangle(cornerRadius: FWRadius.xs, style: .continuous))
+            )
+
+        case .blockMath(let latex):
+            return AnyView(
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(source)
-                        .font(.system(.callout, design: .monospaced))
+                    Text(LatexRenderer.render(latex))
+                        .font(.system(.title3, design: .serif).italic())
                         .foregroundStyle(FW.label)
                         .fixedSize(horizontal: true, vertical: false)
+                        .padding(.vertical, 6)
                 }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FW.surfaceSubtle, in: RoundedRectangle(cornerRadius: FWRadius.xs, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityLabel(Text(latex))
+            )
 
-        case .math(let latex):
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(LatexRenderer.render(latex))
-                    .font(.system(.title3, design: .serif).italic())
-                    .foregroundStyle(FW.label)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.vertical, 6)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .accessibilityLabel(Text(latex))
-
-        case .rule:
-            Rectangle().fill(FW.separator).frame(height: 1)
+        case .thematicBreak:
+            return AnyView(Rectangle().fill(FW.separator).frame(height: 1))
         }
     }
 
@@ -124,262 +156,84 @@ struct RichCardContentView: View {
         }
     }
 
-    // MARK: Inline
+    // MARK: Inline rendering
 
-    /// Builds an AttributedString: cloze + inline math first, then Markdown emphasis per run.
-    private func inline(_ source: String) -> AttributedString {
+    private func renderInlines(_ nodes: [MarkdownInline]) -> AttributedString {
         var output = AttributedString()
-        for segment in RichTextParser.inlineSegments(source) {
-            switch segment {
-            case .text(let raw):
-                output += markdown(raw)
-            case .math(let latex):
-                var run = AttributedString(LatexRenderer.render(latex))
-                run.inlinePresentationIntent = .emphasized
-                output += run
-            case .cloze(let answer, let hint):
-                switch cloze {
-                case .question:
-                    var run = AttributedString(hint.map { "[\($0)]" } ?? "[ … ]")
-                    run.swiftUI.foregroundColor = FW.accent
-                    run.inlinePresentationIntent = .stronglyEmphasized
-                    output += run
-                case .answer:
-                    var run = markdown(answer)
-                    run.swiftUI.foregroundColor = FW.accent
-                    run.swiftUI.backgroundColor = FW.accentTint
-                    run.inlinePresentationIntent = .stronglyEmphasized
-                    output += run
-                case .none:
-                    output += markdown(answer)
-                }
-            }
+        for node in nodes {
+            output += renderInline(node)
         }
         return output
     }
 
-    private func markdown(_ raw: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(
-            allowsExtendedAttributes: false,
-            interpretedSyntax: .inlineOnlyPreservingWhitespace,
-            failurePolicy: .returnPartiallyParsedIfPossible
-        )
-        return (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
+    private func renderInline(_ node: MarkdownInline) -> AttributedString {
+        switch node {
+        case .text(let raw):
+            return AttributedString(raw)
+
+        case .lineBreak:
+            return AttributedString("\n")
+
+        case .bold(let children):
+            var run = renderInlines(children)
+            run.inlinePresentationIntent = .stronglyEmphasized
+            return run
+
+        case .italic(let children):
+            var run = renderInlines(children)
+            run.inlinePresentationIntent = .emphasized
+            return run
+
+        case .boldItalic(let children):
+            var run = renderInlines(children)
+            run.inlinePresentationIntent = [.stronglyEmphasized, .emphasized]
+            return run
+
+        case .inlineCode(let code):
+            var run = AttributedString(code)
+            run.inlinePresentationIntent = .code
+            run.swiftUI.backgroundColor = FW.surfaceSubtle
+            return run
+
+        case .inlineMath(let latex):
+            var run = AttributedString(LatexRenderer.render(latex))
+            run.inlinePresentationIntent = .emphasized
+            return run
+
+        case .link(let label, let urlString):
+            var run = renderInlines(label)
+            if let url = URL(string: urlString) {
+                run.link = url
+            }
+            run.swiftUI.foregroundColor = FW.accent
+            return run
+
+        case .cloze(let deletion):
+            switch cloze {
+            case .question:
+                var run = AttributedString(deletion.hint.map { "[\($0)]" } ?? "[ … ]")
+                run.swiftUI.foregroundColor = FW.accent
+                run.inlinePresentationIntent = .stronglyEmphasized
+                return run
+            case .answer:
+                var run = renderInlines(MarkdownLatexTokenizer.tokenizeInline(deletion.answer))
+                run.swiftUI.foregroundColor = FW.accent
+                run.swiftUI.backgroundColor = FW.accentTint
+                run.inlinePresentationIntent = .stronglyEmphasized
+                return run
+            case .none:
+                return renderInlines(MarkdownLatexTokenizer.tokenizeInline(deletion.answer))
+            }
+        }
     }
 }
 
-// MARK: - Parser
+// MARK: - Cloze helper
 
-/// A small, pure Markdown + LaTeX + cloze block parser for display.
 enum RichTextParser {
-    enum Block: Equatable, Sendable {
-        case heading(Int, String)
-        case paragraph(String)
-        case bullet([String], ordered: Bool)
-        case quote(String)
-        case code(String?, String)
-        case math(String)
-        case rule
-    }
-
-    enum Inline: Equatable, Sendable {
-        case text(String)
-        case math(String)
-        case cloze(answer: String, hint: String?)
-    }
-
-    static func blocks(from text: String) -> [Block] {
-        var blocks: [Block] = []
-        var paragraph: [String] = []
-        var list: [String] = []
-        var listOrdered = false
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var i = 0
-
-        func flushParagraph() {
-            if !paragraph.isEmpty {
-                blocks.append(.paragraph(paragraph.joined(separator: "\n")))
-                paragraph.removeAll()
-            }
-        }
-        func flushList() {
-            if !list.isEmpty {
-                blocks.append(.bullet(list, ordered: listOrdered))
-                list.removeAll()
-            }
-        }
-
-        while i < lines.count {
-            let line = lines[i]
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            // Fenced code
-            if trimmed.hasPrefix("```") {
-                flushParagraph(); flushList()
-                let language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                var body: [String] = []
-                i += 1
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    body.append(lines[i]); i += 1
-                }
-                blocks.append(.code(language.isEmpty ? nil : language, body.joined(separator: "\n")))
-                i += 1
-                continue
-            }
-
-            // Display math: $$ … $$ (single or multi-line)
-            if trimmed.hasPrefix("$$") {
-                flushParagraph(); flushList()
-                var content = String(trimmed.dropFirst(2))
-                if content.hasSuffix("$$"), content.count >= 2 {
-                    blocks.append(.math(String(content.dropLast(2)).trimmingCharacters(in: .whitespaces)))
-                    i += 1
-                    continue
-                }
-                i += 1
-                while i < lines.count {
-                    let next = lines[i].trimmingCharacters(in: .whitespaces)
-                    if next.hasSuffix("$$") {
-                        content += "\n" + next.dropLast(2)
-                        i += 1
-                        break
-                    }
-                    content += "\n" + next
-                    i += 1
-                }
-                blocks.append(.math(content.trimmingCharacters(in: .whitespacesAndNewlines)))
-                continue
-            }
-
-            if trimmed.isEmpty {
-                flushParagraph(); flushList()
-                i += 1
-                continue
-            }
-
-            if trimmed == "---" || trimmed == "***" {
-                flushParagraph(); flushList()
-                blocks.append(.rule)
-                i += 1
-                continue
-            }
-
-            if let level = headingLevel(trimmed) {
-                flushParagraph(); flushList()
-                blocks.append(.heading(level, String(trimmed.dropFirst(level + 1))))
-                i += 1
-                continue
-            }
-
-            if trimmed.hasPrefix("> ") || trimmed == ">" {
-                flushParagraph(); flushList()
-                var quote: [String] = []
-                while i < lines.count {
-                    let q = lines[i].trimmingCharacters(in: .whitespaces)
-                    guard q.hasPrefix(">") else { break }
-                    quote.append(String(q.dropFirst()).trimmingCharacters(in: .whitespaces))
-                    i += 1
-                }
-                blocks.append(.quote(quote.joined(separator: "\n")))
-                continue
-            }
-
-            if let item = bulletItem(trimmed) {
-                flushParagraph()
-                if !list.isEmpty && listOrdered != item.ordered { flushList() }
-                listOrdered = item.ordered
-                list.append(item.text)
-                i += 1
-                continue
-            }
-
-            flushList()
-            paragraph.append(line)
-            i += 1
-        }
-        flushParagraph(); flushList()
-        return blocks
-    }
-
-    private static func headingLevel(_ line: String) -> Int? {
-        var level = 0
-        for ch in line {
-            if ch == "#" { level += 1 } else { break }
-        }
-        guard (1...6).contains(level), line.count > level,
-              line[line.index(line.startIndex, offsetBy: level)] == " " else { return nil }
-        return level
-    }
-
-    private static func bulletItem(_ line: String) -> (text: String, ordered: Bool)? {
-        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
-            return (String(line.dropFirst(2)), false)
-        }
-        let digits = line.prefix { $0.isNumber }
-        if !digits.isEmpty, digits.count <= 3 {
-            let rest = line.dropFirst(digits.count)
-            if rest.hasPrefix(". ") || rest.hasPrefix(") ") {
-                return (String(rest.dropFirst(2)), true)
-            }
-        }
-        return nil
-    }
-
-    /// Splits a line into text, `$math$` and `{{cN::answer::hint}}` runs. `\$` stays literal.
-    static func inlineSegments(_ source: String) -> [Inline] {
-        var segments: [Inline] = []
-        var buffer = ""
-        var index = source.startIndex
-
-        func flush() {
-            if !buffer.isEmpty { segments.append(.text(buffer)); buffer = "" }
-        }
-
-        while index < source.endIndex {
-            let rest = source[index...]
-
-            if rest.hasPrefix("\\$") {
-                buffer += "$"
-                index = source.index(index, offsetBy: 2)
-                continue
-            }
-
-            if rest.hasPrefix("{{c"), let close = rest.range(of: "}}") {
-                let inner = rest[rest.index(rest.startIndex, offsetBy: 2)..<close.lowerBound]
-                let parts = inner.components(separatedBy: "::")
-                if parts.count >= 2, parts[0].dropFirst().allSatisfy(\.isNumber) {
-                    flush()
-                    let hint = parts.count >= 3 ? parts[2] : nil
-                    segments.append(.cloze(answer: parts[1], hint: hint))
-                    index = close.upperBound
-                    continue
-                }
-            }
-
-            if rest.hasPrefix("$"), !rest.hasPrefix("$$") {
-                let afterOpen = source.index(after: index)
-                if let end = source[afterOpen...].firstIndex(of: "$"), end > afterOpen {
-                    let latex = String(source[afterOpen..<end])
-                    // "$5 and $10" is prose, not math: require no leading/trailing space.
-                    if latex.first != " ", latex.last != " " {
-                        flush()
-                        segments.append(.math(latex))
-                        index = source.index(after: end)
-                        continue
-                    }
-                }
-            }
-
-            buffer.append(source[index])
-            index = source.index(after: index)
-        }
-        flush()
-        return segments
-    }
-
-    /// Whether a card uses cloze deletions.
+    /// Whether a card uses cloze deletions (powered by `FlipwiseCore.MarkdownLatexTokenizer`).
     static func containsCloze(_ text: String) -> Bool {
-        text.range(of: #"\{\{c\d+::"#, options: .regularExpression) != nil
+        !MarkdownLatexTokenizer().extractClozes(text).isEmpty
     }
 }
 

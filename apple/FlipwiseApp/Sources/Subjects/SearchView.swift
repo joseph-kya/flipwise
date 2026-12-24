@@ -17,7 +17,7 @@ struct SearchView: View {
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
-        let parsed = SearchQuery(query)
+        let parsed = CardFilterQuery(query)
         let deckLookup = Dictionary(model.decks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let results: [Card] = parsed.isEmpty ? [] : model.cards.filter {
             parsed.matches($0, deck: deckLookup[$0.deckId], isDue: model.isDue($0), now: model.now)
@@ -43,7 +43,7 @@ struct SearchView: View {
                         syntaxRow("deck:\"Physics 1\"", "cards in a deck")
                         syntaxRow("is:due · is:new", "due or unseen cards")
                         syntaxRow("is:suspended · is:buried", "hidden from study")
-                        syntaxRow("flag:red", "flagged cards (or flag:1–5)")
+                        syntaxRow("flag:red", "flagged cards (or flag:1–7)")
                         syntaxRow("-tag:done", "exclude a match")
                     }
                     .padding(.vertical, 8)
@@ -186,8 +186,8 @@ private struct SyntaxChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(SearchQuery.suggestions, id: \.token) { suggestion in
-                    let active = SearchQuery.tokenize(query).contains(suggestion.token)
+                ForEach(CardFilterQuery.suggestions, id: \.token) { suggestion in
+                    let active = CardFilterQuery.tokenize(query).contains(suggestion.token)
                     Button {
                         toggle(suggestion.token)
                     } label: {
@@ -200,7 +200,7 @@ private struct SyntaxChips: View {
                     Button {
                         toggle("tag:\(tag)")
                     } label: {
-                        Pill(text: "#\(tag)", tint: FW.labelSecondary, isSelected: SearchQuery.tokenize(query).contains("tag:\(tag)"))
+                        Pill(text: "#\(tag)", tint: FW.labelSecondary, isSelected: CardFilterQuery.tokenize(query).contains("tag:\(tag)"))
                     }
                     .buttonStyle(.fwPressable)
                 }
@@ -217,7 +217,7 @@ private struct SyntaxChips: View {
     }
 
     private func toggle(_ token: String) {
-        var tokens = SearchQuery.tokenize(query)
+        var tokens = CardFilterQuery.tokenize(query)
         if token.hasSuffix(":") || token == "-" {
             // Open-ended tokens are appended for the user to complete.
             query = (tokens + [token]).joined(separator: " ")

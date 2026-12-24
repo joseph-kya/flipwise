@@ -133,9 +133,14 @@ public struct ClayImageView: View {
 extension Image {
     /// Keeps the clay art in colour (desaturated) instead of a flat silhouette when a widget is
     /// shown tinted or with clear Liquid Glass. It has no effect inside the app.
-    func clayWidgetAccentedRendering() -> Image {
+    @ViewBuilder
+    func clayWidgetAccentedRendering() -> some View {
         #if canImport(WidgetKit)
-        widgetAccentedRenderingMode(.desaturated)
+        if #available(iOS 18.0, macOS 15.0, *) {
+            widgetAccentedRenderingMode(.desaturated)
+        } else {
+            self
+        }
         #else
         self
         #endif

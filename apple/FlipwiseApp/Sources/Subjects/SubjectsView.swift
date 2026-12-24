@@ -249,18 +249,7 @@ struct DeckRow: View {
 /// Soft-deletes a deck tree and its cards (tombstones sync to other devices).
 @MainActor
 func deleteDeck(_ deck: Deck, model: AppModel) async {
-    let tree = model.deckTree(deck.id)
-    let stamp = Date.now
-    for var card in model.cards where tree.contains(card.deckId) {
-        card.deletedAt = stamp
-        await model.save(card)
-    }
-    for id in tree {
-        guard var item = model.deck(id: id) else { continue }
-        item.deletedAt = stamp
-        await model.save(item)
-    }
-    model.flash("Deck deleted")
+    model.deleteDeckTree(id: deck.id)
 }
 
 struct MasteryBar: View {
@@ -539,7 +528,7 @@ struct DeckFormSheet: View {
         let subjectId: String? = trimmedSubject.isEmpty
             ? nil
             : model.subjectSummaries.first { $0.name.caseInsensitiveCompare(trimmedSubject) == .orderedSame }?.id
-                ?? AppModel.subjectId(forName: trimmedSubject)
+                ?? model.ensureSubjectId(named: trimmedSubject)
         var deck: Deck
         switch mode {
         case .create:

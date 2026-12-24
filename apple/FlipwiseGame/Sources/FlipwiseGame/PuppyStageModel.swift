@@ -41,7 +41,7 @@ public struct PuppyStageModel: Hashable, Sendable {
             breed: ClayBreed(state.breed),
             name: state.name,
             pawsBalance: state.pawsBalance,
-            pawsEarnedToday: pawsEarnedToday,
+            pawsEarnedToday: pawsEarnedToday ?? state.pawsEarnedToday,
             ownedAccessoryIDs: state.ownedAccessoryIds,
             equipped: Self.slots(from: state.equippedAccessories)
         )

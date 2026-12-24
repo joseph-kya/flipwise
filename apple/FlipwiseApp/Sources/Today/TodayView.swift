@@ -120,7 +120,6 @@ private struct DueHeroCard: View {
     let compact: Bool
     @Environment(AppModel.self) private var model
     @Environment(AppRouter.self) private var router
-    @State private var showsOptions = false
 
     var body: some View {
         let queue = model.queue()

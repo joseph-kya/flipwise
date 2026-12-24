@@ -4,35 +4,33 @@ import FlipwiseCore
 import FlipwiseGame
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CoreBridge — the ONLY file in the app that calls FlipwiseCore / FlipwiseGame /
-// FlipwiseWidgets APIs beyond the shared-contract value types and their fields.
-//
-// Verified against the sibling worktrees (feat/apple-core-engine, feat/apple-game-widgets):
-//   • Card / Deck public inits, CardState, CardFlag, Rating, ThemeMode, Weekday, EasyDayLevel,
-//     UserSettings (dailyReviewLimit: Int?, reduceMotionOverride: Bool?, easyDays: [Weekday: EasyDayLevel])
-//   • FSRSScheduler.preview(_:at:retention:fuzz:) → RatingPreview.labels
-//   • PuppyEvent factories, PuppyState, PuppyActions, PuppyStageModel, ClayAccessory
-//   • WidgetSnapshotStore / WidgetSnapshot (FlipwiseWidgets/Shared, compiled into this target)
-//
-// `FlipwiseStore` was still being written when this file was authored, so its calls follow the
-// shared contract ("reactive state for decks/cards/notes/settings/puppy/insights/syncState")
-// and are marked `INTEGRATION(store):`. A signature change there is a one-line fix here.
-//
-// Store mutations are written `try await` so they compile whether the method is sync or async,
-// throwing or not (the compiler only warns about a redundant `try` / `await`).
+// CoreBridge — the single integration seam connecting FlipwiseApp to
+// FlipwiseCore (`FlipwiseStore`, `FSRSScheduler`, `BackupService`,
+// `AnkiPackageImporter`, `PuppyLedgerEngine`), FlipwiseGame (`PuppyHomeStageView`,
+// `PuppyStyleSheetView`, `PuppySettingsSectionView`, `PuppyCompanionPreview`),
+// and FlipwiseWidgets (`WidgetSnapshotStore`).
 // ─────────────────────────────────────────────────────────────────────────────
 
 extension AppModel {
     // MARK: - Store construction
 
-    /// INTEGRATION(store): `FlipwiseStore` opens its offline-first SQLite database on init.
+    /// Opens the persistent offline-first SQLite store in Application Support, falling back to an
+    /// in-memory store if disk initialisation ever fails.
     static func makeLive() -> AppModel {
-        AppModel(store: FlipwiseStore())
+        do {
+            let dbURL = try FlipwiseStore.defaultDatabaseURL()
+            let store = try FlipwiseStore(databasePath: dbURL.path)
+            return AppModel(store: store)
+        } catch {
+            let fallback = try! FlipwiseStore.inMemory()
+            let model = AppModel(store: fallback)
+            model.show(error: error)
+            return model
+        }
     }
 
     // MARK: - Reactive state
 
-    /// INTEGRATION(store): observable collections and values on `FlipwiseStore`.
     var rawDecks: [Deck] { store.decks }
     var rawCards: [Card] { store.cards }
     var rawNotes: [NoteDocument] { store.notes }
@@ -40,10 +38,9 @@ extension AppModel {
     var puppy: PuppyState { store.puppy }
     var insights: InsightMetrics { store.insights }
     var syncState: SyncState { store.syncState }
-    /// INTEGRATION(store): subject summaries (names come from Core's `Subject` records).
-    var rawSubjects: [SubjectSummary] { store.subjects }
+    var rawSubjects: [SubjectSummary] { store.subjectSummaries }
 
-    // MARK: - Settings accessors (verified UserSettings fields)
+    // MARK: - Settings accessors
 
     var dailyNewLimit: Int { settings.dailyNewLimit }
     /// `nil` in Core means "no review cap".
@@ -108,18 +105,27 @@ extension AppModel {
         }
     }
 
-    /// INTEGRATION(store): persists + syncs the whole settings value.
+    /// Persists settings atomically and keeps the puppy ledger's game mode in sync when toggled.
     func updateSettings(_ mutate: (inout UserSettings) -> Void) {
-        var copy = store.settings
-        mutate(&copy)
-        let next = copy
-        Task {
-            do {
-                try await store.updateSettings(next)
-                publishWidgetSnapshot()
-            } catch {
-                show(error: error)
+        let previousGameMode = store.settings.gameModeEnabled
+        var next = store.settings
+        mutate(&next)
+        do {
+            try store.setSettings(next)
+            if next.gameModeEnabled != previousGameMode {
+                if next.gameModeEnabled {
+                    if !store.puppy.isAdopted {
+                        try store.adoptPuppy(breed: next.selectedPuppyBreed, name: store.puppy.name)
+                    } else if store.puppy.mode != .game {
+                        try store.setGameMode(.game)
+                    }
+                } else if store.puppy.isAdopted, store.puppy.mode != .classic {
+                    try store.setGameMode(.classic)
+                }
             }
+            publishWidgetSnapshot()
+        } catch {
+            show(error: error)
         }
     }
 
@@ -133,7 +139,6 @@ extension AppModel {
 
     // MARK: - Subject summary construction
 
-    /// INTEGRATION(store): `SubjectSummary` public init in contract field order.
     func makeSubjectSummary(
         id: String, name: String, dueCount: Int, newCount: Int,
         totalCount: Int, masteryRatio: Double, decks: [Deck]
@@ -146,35 +151,42 @@ extension AppModel {
 
     // MARK: - Reviews
 
-    /// Live interval labels for all four ratings from Core's FSRS v6 scheduler (ts-fsrs labels).
+    /// Live interval labels for all four ratings from Core's FSRS v6 scheduler (including load
+    /// balancing and Easy Days when enabled).
     func intervalPreviews(for card: Card) -> [Rating: String] {
-        let scheduler = FSRSScheduler(maximumInterval: settings.maximumInterval)
-        return scheduler.preview(
-            card.memory,
-            at: now,
-            retention: settings.requestRetention,
-            fuzz: settings.enableFuzz
-        ).labels
+        store.previewRatings(for: card.id, at: now).labels
     }
 
-    /// INTEGRATION(store): records a review (FSRS step + ReviewLog + paws) through the store.
-    func review(_ card: Card, rating: Rating, durationMs: Int) async {
+    /// Records a review (FSRS step + ReviewEvent + paws) through the store and returns the event ID.
+    @discardableResult
+    func review(_ card: Card, rating: Rating, durationMs: Int) async -> String? {
         do {
-            try await store.review(cardId: card.id, rating: rating, durationMs: durationMs)
+            let result = try store.recordReview(cardId: card.id, rating: rating, durationMs: durationMs)
+            publishWidgetSnapshot()
+            return result.event.id
+        } catch {
+            show(error: error)
+            return nil
+        }
+    }
+
+    /// Reverts a specific recorded review event (or the most recent review when `eventId` is nil).
+    func undoReview(eventId: String? = nil) async {
+        do {
+            if let eventId {
+                _ = try store.undoReview(eventId: eventId)
+            } else {
+                _ = try store.undoLastReview()
+            }
             publishWidgetSnapshot()
         } catch {
             show(error: error)
         }
     }
 
-    /// INTEGRATION(store): reverts the most recent review log entry.
+    /// Reverts the most recent review log entry.
     func undoLastReview() async {
-        do {
-            try await store.undoLastReview()
-            publishWidgetSnapshot()
-        } catch {
-            show(error: error)
-        }
+        await undoReview(eventId: nil)
     }
 
     // MARK: - Cards
@@ -206,12 +218,12 @@ extension AppModel {
         )
     }
 
-    /// INTEGRATION(store): LWW upsert (tombstone when `deletedAt` is set).
+    /// LWW upsert (tombstone when `deletedAt` is set).
     func save(_ card: Card) async {
         var next = card
         next.updatedAt = .now
         do {
-            try await store.upsertCard(next)
+            try store.upsertCard(next)
             publishWidgetSnapshot()
         } catch {
             show(error: error)
@@ -222,12 +234,34 @@ extension AppModel {
         for card in list { await save(card) }
     }
 
-    // MARK: - Decks
+    /// Buries a card until the next 04:00 study day rollover (sets both `buriedUntilDay` and `buriedUntil`).
+    func buryCard(id cardId: String) {
+        do {
+            try store.buryCard(cardId: cardId)
+            publishWidgetSnapshot()
+        } catch {
+            show(error: error)
+        }
+    }
+
+    // MARK: - Subjects & Decks
+
+    /// Ensures a live Subject exists for `name` (creating one if needed) and returns its ID.
+    func ensureSubjectId(named name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        do {
+            return try store.ensureSubject(named: trimmed).id
+        } catch {
+            show(error: error)
+            return Self.subjectId(forName: trimmed)
+        }
+    }
 
     /// A new deck with Core's `subjectId/lectureId` id scheme (shared with the web and MCP).
     func newDeck(name: String, subjectId: String?, parentDeckId: String? = nil) -> Deck {
         let stamp = Date.now
-        let subject = subjectId ?? "unsorted"
+        let subject = subjectId ?? ensureSubjectId(named: "General") ?? Subject.makeId(name: "General")
         return Deck(
             id: Deck.makeId(subjectId: subject, lectureId: Deck.makeLectureId(title: name)),
             name: name,
@@ -243,20 +277,55 @@ extension AppModel {
         )
     }
 
-    /// INTEGRATION(store): LWW upsert.
+    /// LWW upsert (tombstone when `deletedAt` is set).
     func save(_ deck: Deck) async {
         var next = deck
         next.updatedAt = .now
-        do { try await store.upsertDeck(next) } catch { show(error: error) }
+        do {
+            try store.upsertDeck(next)
+            publishWidgetSnapshot()
+        } catch {
+            show(error: error)
+        }
+    }
+
+    /// Soft-deletes a deck and all of its descendant decks and cards atomically per deck.
+    func deleteDeckTree(id deckId: String) {
+        let tree = deckTree(deckId)
+        do {
+            for id in tree where store.deck(id: id) != nil {
+                try store.deleteDeck(id: id, cascadeCards: true)
+            }
+            publishWidgetSnapshot()
+            flash("Deck deleted")
+        } catch {
+            show(error: error)
+        }
     }
 
     // MARK: - Notes
 
-    /// INTEGRATION(store): `NoteDocument` public init in contract field order.
+    /// Creates and immediately persists a note so navigation finds it synchronously.
+    @discardableResult
+    func createNote(title: String, subject: String?, markdown: String = "", linkedDeckId: String? = nil) -> NoteDocument? {
+        do {
+            return try store.createNote(
+                title: title,
+                subject: subject,
+                markdown: markdown,
+                sourceName: nil,
+                linkedDeckId: linkedDeckId
+            )
+        } catch {
+            show(error: error)
+            return nil
+        }
+    }
+
     func newNote(title: String, subject: String?, markdown: String = "", linkedDeckId: String? = nil) -> NoteDocument {
         let stamp = Date.now
         return NoteDocument(
-            id: UUID().uuidString.lowercased(),
+            id: NoteDocument.makeId(subjectId: subject ?? "", title: title),
             title: title,
             subject: subject,
             markdown: markdown,
@@ -268,46 +337,64 @@ extension AppModel {
         )
     }
 
-    /// INTEGRATION(store): LWW upsert.
+    /// Upserts or soft-deletes a note synchronously on the store.
     func save(_ note: NoteDocument) async {
         var next = note
         next.updatedAt = .now
-        do { try await store.upsertNote(next) } catch { show(error: error) }
+        do {
+            try store.upsertNote(next)
+        } catch {
+            show(error: error)
+        }
     }
 
-    // MARK: - Backup & import (contract: BackupService)
+    // MARK: - Backup & import
 
-    /// INTEGRATION(store): lossless JSON export of the whole library.
+    /// Lossless `flipwise-backup` v1 JSON export of the whole library.
     func exportBackup() async -> Data? {
-        do { return try await BackupService.exportJSON(from: store) } catch { show(error: error); return nil }
+        store.exportBackup()
     }
 
-    /// INTEGRATION(store): lossless JSON import (LWW merge with tombstones).
+    /// Lossless `flipwise-backup` v1 JSON import (merges with existing data).
     func importBackup(_ data: Data) async {
         do {
-            try await BackupService.importJSON(data, into: store)
+            _ = try store.importBackup(data, replaceExisting: false)
             publishWidgetSnapshot()
             flash("Backup imported")
-        } catch { show(error: error) }
+        } catch {
+            show(error: error)
+        }
     }
 
-    /// INTEGRATION(store): Anki `.apkg` import.
+    /// Anki `.apkg` import via `AnkiPackageImporter` in `FlipwiseCore`.
     func importAnkiPackage(at url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            try await BackupService.importAnkiPackage(at: url, into: store)
+            let data = try Data(contentsOf: url)
+            let name = url.deletingPathExtension().lastPathComponent
+            let report = try store.importAnkiPackage(data: data, packageName: name.isEmpty ? "Anki Import" : name)
             publishWidgetSnapshot()
-            flash("Anki deck imported")
-        } catch { show(error: error) }
+            let added = report.new + report.updated
+            flash(added > 0 ? "Imported \(plural(added, "note"))" : "Anki deck imported")
+        } catch {
+            show(error: error)
+        }
     }
 
-    // MARK: - Sync (contract: SyncEngine)
+    // MARK: - Sync
 
-    /// INTEGRATION(store): one sync pass (LWW + tombstones + puppy ledger).
-    func syncNow() async {
+    /// Runs one sync pass (LWW + tombstones + puppy ledger) when an account is bound.
+    /// Quiet no-op in local/offline mode unless `surfaceUnconfiguredError` is requested.
+    func syncNow(surfaceUnconfiguredError: Bool = false) async {
+        guard store.isSyncBound else {
+            if surfaceUnconfiguredError {
+                show(error: CloudError.notConfigured)
+            }
+            return
+        }
         do {
-            try await store.syncNow()
+            _ = try await store.syncNow()
             publishWidgetSnapshot()
         } catch {
             show(error: error)
@@ -321,64 +408,101 @@ extension AppModel {
 
     // MARK: - Puppy ledger (append-only users/{uid}/puppy/{eventId})
 
-    /// INTEGRATION(store): appends one ledger event; the store replays it into `puppy`.
-    func appendPuppyEvent(_ event: PuppyEvent) async throws {
-        try await store.appendPuppyEvent(event)
-        publishWidgetSnapshot()
+    private func ensurePuppyAdopted(breed: PuppyBreed? = nil, name: String? = nil) throws {
+        guard !store.puppy.isAdopted else { return }
+        try store.adoptPuppy(
+            breed: breed ?? store.settings.selectedPuppyBreed,
+            name: name ?? store.puppy.name
+        )
     }
 
-    private static func ledgerEventId() -> String { UUID().uuidString.lowercased() }
-    private static var ledgerNow: Int { Int(Date.now.millis) }
+    private func mapPuppyError(_ error: Error, price: Int = 0) -> Error {
+        guard let rejection = error as? PuppyRejection else { return error }
+        switch rejection {
+        case .insufficientBalance:
+            return PuppyWardrobeError.insufficientPaws(needed: max(1, price - store.puppy.pawsBalance))
+        case .notOwned:
+            return PuppyWardrobeError.notOwned
+        case .alreadyAdopted, .noPuppy, .unknownItem, .alreadyOwned, .invalidAction:
+            return PuppyWardrobeError.unavailable(rejection.message)
+        }
+    }
 
-    /// Wires FlipwiseGame's callbacks to ledger writes. Petting and treats stay local and free.
+    /// Wires FlipwiseGame's callbacks directly to `FlipwiseStore` ledger mutations and local
+    /// free interaction counters.
     var puppyActions: PuppyActions {
         PuppyActions(
             rename: { [weak self] name in
                 guard let self else { return }
-                let event = PuppyEvent.adopt(id: Self.ledgerEventId(), at: Self.ledgerNow, breed: self.puppy.breed, name: name)
-                Task { do { try await self.appendPuppyEvent(event) } catch { self.show(error: error) } }
+                do {
+                    if !self.store.puppy.isAdopted {
+                        try self.store.adoptPuppy(breed: self.store.settings.selectedPuppyBreed, name: name)
+                    } else {
+                        try self.store.renamePuppy(name)
+                    }
+                    self.publishWidgetSnapshot()
+                } catch {
+                    self.show(error: error)
+                }
             },
             selectBreed: { [weak self] breed in
                 guard let self else { return }
-                let event = PuppyEvent.adopt(id: Self.ledgerEventId(), at: Self.ledgerNow, breed: breed, name: self.puppy.name)
-                self.updateSettings { $0.selectedPuppyBreed = breed }
-                Task { do { try await self.appendPuppyEvent(event) } catch { self.show(error: error) } }
+                do {
+                    if !self.store.puppy.isAdopted {
+                        try self.store.adoptPuppy(breed: breed, name: self.store.puppy.name)
+                    } else {
+                        try self.store.switchPuppyBreed(breed)
+                    }
+                    self.publishWidgetSnapshot()
+                } catch {
+                    self.show(error: error)
+                }
             },
             unlockAndWear: { [weak self] accessory in
                 guard let self else { return }
-                guard let slot = accessory.slot.coreSlot else { throw PuppyWardrobeError.unavailable("This accessory can't be worn yet.") }
-                guard self.puppy.pawsBalance >= accessory.price else {
-                    throw PuppyWardrobeError.insufficientPaws(needed: accessory.price - self.puppy.pawsBalance)
-                }
-                let at = Self.ledgerNow
-                let purchase = PuppyEvent.purchase(id: Self.ledgerEventId(), at: at, itemId: accessory.id, itemKind: .cosmetic, price: accessory.price)
-                let equip = PuppyEvent.equip(id: Self.ledgerEventId(), at: at + 1, slot: slot, itemId: accessory.id)
-                Task {
-                    do {
-                        try await self.appendPuppyEvent(purchase)
-                        try await self.appendPuppyEvent(equip)
-                    } catch { self.show(error: error) }
+                do {
+                    try self.ensurePuppyAdopted()
+                    try self.store.unlockAndEquipAccessory(id: accessory.id)
+                    self.publishWidgetSnapshot()
+                } catch {
+                    throw self.mapPuppyError(error, price: accessory.price)
                 }
             },
             wear: { [weak self] accessory in
                 guard let self else { return }
-                guard self.puppy.ownedAccessoryIds.contains(accessory.id) else { throw PuppyWardrobeError.notOwned }
-                guard let slot = accessory.slot.coreSlot else { throw PuppyWardrobeError.unavailable("This accessory can't be worn yet.") }
-                let event = PuppyEvent.equip(id: Self.ledgerEventId(), at: Self.ledgerNow, slot: slot, itemId: accessory.id)
-                Task { do { try await self.appendPuppyEvent(event) } catch { self.show(error: error) } }
+                do {
+                    try self.ensurePuppyAdopted()
+                    try self.store.equipAccessory(id: accessory.id)
+                    self.publishWidgetSnapshot()
+                } catch {
+                    throw self.mapPuppyError(error)
+                }
             },
             takeOff: { [weak self] accessory in
                 guard let self else { return }
                 guard let slot = accessory.slot.coreSlot else { return }
-                let event = PuppyEvent.equip(id: Self.ledgerEventId(), at: Self.ledgerNow, slot: slot, itemId: nil)
-                Task { do { try await self.appendPuppyEvent(event) } catch { self.show(error: error) } }
+                do {
+                    try self.ensurePuppyAdopted()
+                    try self.store.unequipAccessory(slot: slot)
+                    self.publishWidgetSnapshot()
+                } catch {
+                    throw self.mapPuppyError(error)
+                }
+            },
+            didPet: { [weak self] in
+                guard let self else { return }
+                try? self.store.petPuppy()
+            },
+            didGiveTreat: { [weak self] in
+                guard let self else { return }
+                try? self.store.giveFreeTreat()
             }
         )
     }
 
     /// The stage model FlipwiseGame renders.
     var puppyStageModel: PuppyStageModel {
-        PuppyStageModel(state: puppy)
+        PuppyStageModel(state: puppy, pawsEarnedToday: puppy.pawsEarnedToday)
     }
 
     // MARK: - Widgets (FlipwiseWidgets/Shared is compiled into the app target)

@@ -1,18 +1,16 @@
 import Foundation
 import FlipwiseCore
 
-/// Flipwise search syntax, evaluated against contract `Card` / `Deck` values:
-/// `tag:x` · `deck:"Name"` · `is:due` · `is:new` · `is:suspended` · `is:buried` · `flag:red|1`
-/// · `-term` negation · `"quoted phrases"` · bare words match front, back and tags.
+/// App-side card filter powered by `FlipwiseCore.SearchParser`, with a tolerant fallback while
+/// the user is mid-typing an incomplete token (e.g. `tag:` or an unclosed quote).
 ///
-/// App-side evaluator for the search UI (chips, live results, bulk actions). The grammar mirrors
-/// FlipwiseCore's `SearchParser`, so queries are portable between the two.
-struct SearchQuery: Equatable, Sendable {
+/// Named `CardFilterQuery` to avoid shadowing `FlipwiseCore.SearchQuery`.
+struct CardFilterQuery: Equatable, Sendable {
     enum Term: Equatable, Sendable {
         case text(String)
         case tag(String)
         case deck(String)
-        case isDue, isNew, isSuspended, isBuried, isLearning, isReview
+        case isDue, isNew, isSuspended, isBuried, isLearning, isReview, isFlagged, isLeech
         case flag(CardFlag)
     }
 
@@ -21,15 +19,30 @@ struct SearchQuery: Equatable, Sendable {
         var negated: Bool
     }
 
-    var clauses: [Clause]
+    let raw: String
+    let coreQuery: FlipwiseCore.SearchQuery?
+    let fallbackClauses: [Clause]
 
-    var isEmpty: Bool { clauses.isEmpty }
-
-    init(_ raw: String) {
-        clauses = Self.tokenize(raw).compactMap(Self.clause(from:))
+    var isEmpty: Bool {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    // MARK: Tokenizing
+    init(_ raw: String) {
+        self.raw = raw
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            coreQuery = nil
+            fallbackClauses = []
+        } else if let parsed = try? SearchParser.parse(trimmed), parsed.root != nil {
+            coreQuery = parsed
+            fallbackClauses = []
+        } else {
+            coreQuery = nil
+            fallbackClauses = Self.tokenize(trimmed).compactMap(Self.clause(from:))
+        }
+    }
+
+    // MARK: Tokenizing (for chip toggles and partial-query fallback)
 
     /// Splits on whitespace while keeping quoted phrases (also after `key:`) together.
     static func tokenize(_ raw: String) -> [String] {
@@ -79,12 +92,12 @@ struct SearchQuery: Equatable, Sendable {
                 case "buried": return Clause(term: .isBuried, negated: negated)
                 case "learning": return Clause(term: .isLearning, negated: negated)
                 case "review": return Clause(term: .isReview, negated: negated)
+                case "flagged": return Clause(term: .isFlagged, negated: negated)
+                case "leech": return Clause(term: .isLeech, negated: negated)
                 default: return nil
                 }
             case "flag":
-                let flag: CardFlag? = Int(value).flatMap(CardFlag.init(rawValue:))
-                    ?? CardFlag.allCases.first { "\($0)".lowercased() == value.lowercased() }
-                return flag.map { Clause(term: .flag($0), negated: negated) }
+                return CardFlag(searchValue: value).map { Clause(term: .flag($0), negated: negated) }
             default:
                 break
             }
@@ -97,7 +110,24 @@ struct SearchQuery: Equatable, Sendable {
     // MARK: Matching
 
     func matches(_ card: Card, deck: Deck?, isDue: Bool, now: Date = .now) -> Bool {
-        clauses.allSatisfy { clause in
+        if let coreQuery {
+            let deckPath = card.deckPath ?? deck?.name ?? ""
+            var states = Set<SearchState>()
+            if card.state == .new { states.insert(.new) }
+            if card.state == .review || card.state == .relearning { states.insert(.review) }
+            if card.state == .learning || card.state == .relearning { states.insert(.learning) }
+            if card.suspended { states.insert(.suspended) }
+            if card.flag != .none { states.insert(.flagged) }
+            if (card.buriedUntil ?? .distantPast) > now { states.insert(.buried) }
+            if card.isLeech { states.insert(.leech) }
+            if isDue && card.state != .new { states.insert(.due) }
+            var text = [card.front, card.back]
+            if let source = card.source { text.append(source) }
+            let target = SearchTarget(text: text, deck: deckPath, tags: card.tags, states: states, flag: card.flag)
+            return coreQuery.matches(target)
+        }
+
+        return fallbackClauses.allSatisfy { clause in
             let hit: Bool
             switch clause.term {
             case .text(let needle):
@@ -114,6 +144,8 @@ struct SearchQuery: Equatable, Sendable {
             case .isBuried: hit = (card.buriedUntil ?? .distantPast) > now
             case .isLearning: hit = card.state == .learning || card.state == .relearning
             case .isReview: hit = card.state == .review
+            case .isFlagged: hit = card.flag != .none
+            case .isLeech: hit = card.isLeech
             case .flag(let flag): hit = card.flag == flag
             }
             return clause.negated ? !hit : hit
