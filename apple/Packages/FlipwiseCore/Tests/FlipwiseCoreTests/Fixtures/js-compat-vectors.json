@@ -1,0 +1,150 @@
+{
+ "hashes": [
+  {
+   "value": {
+    "id": "anki:abc:0",
+    "front": "What is <b>x</b>?",
+    "back": "Ünïcødé — “quotes” \n tab\t 😀",
+    "tags": [
+     "a::b",
+     "core"
+    ],
+    "pos": 3,
+    "flag": 0,
+    "suspended": false,
+    "buriedUntil": null,
+    "queuePosition": 1001,
+    "subjectId": "anki-Semester%201",
+    "lessonId": "1%20Logic"
+   },
+   "stable": "{\"back\":\"Ünïcødé — “quotes” \\n tab\\t 😀\",\"buriedUntil\":null,\"flag\":0,\"front\":\"What is <b>x</b>?\",\"id\":\"anki:abc:0\",\"lessonId\":\"1%20Logic\",\"pos\":3,\"queuePosition\":1001,\"subjectId\":\"anki-Semester%201\",\"suspended\":false,\"tags\":[\"a::b\",\"core\"]}",
+   "hash": "8987221a8fe28084"
+  },
+  {
+   "value": {
+    "retention": 0.9,
+    "loadBalance": false,
+    "newPerDay": 40,
+    "reviewsPerDay": null,
+    "x": 1e+21,
+    "y": 1e-7,
+    "z": 123.456,
+    "w": -0.000001,
+    "big": 1767605400000,
+    "frac": 2.11810397
+   },
+   "stable": "{\"big\":1767605400000,\"frac\":2.11810397,\"loadBalance\":false,\"newPerDay\":40,\"retention\":0.9,\"reviewsPerDay\":null,\"w\":-0.000001,\"x\":1e+21,\"y\":1e-7,\"z\":123.456}",
+   "hash": "0a3506f01e6d5b66"
+  },
+  {
+   "value": "plain",
+   "stable": "\"plain\"",
+   "hash": "b17f217fecc5362a"
+  },
+  {
+   "value": 42,
+   "stable": "42",
+   "hash": "87e385831f3f9f57"
+  },
+  {
+   "value": true,
+   "stable": "true",
+   "hash": "4db211e5fa83cb85"
+  },
+  {
+   "value": null,
+   "stable": "null",
+   "hash": "77074ba489c82568"
+  },
+  {
+   "value": [
+    1,
+    "two",
+    {
+     "b": 1,
+     "a": 2
+    }
+   ],
+   "stable": "[1,\"two\",{\"a\":2,\"b\":1}]",
+   "hash": "07fa2ce67b7df95d"
+  }
+ ],
+ "nums": [
+  {
+   "n": 0,
+   "s": "0"
+  },
+  {
+   "n": 0,
+   "s": "0"
+  },
+  {
+   "n": 1,
+   "s": "1"
+  },
+  {
+   "n": -1,
+   "s": "-1"
+  },
+  {
+   "n": 0.1,
+   "s": "0.1"
+  },
+  {
+   "n": 0.30000000000000004,
+   "s": "0.30000000000000004"
+  },
+  {
+   "n": 1e+21,
+   "s": "1e+21"
+  },
+  {
+   "n": 100000000000000000000,
+   "s": "100000000000000000000"
+  },
+  {
+   "n": 123456789012345680000,
+   "s": "123456789012345680000"
+  },
+  {
+   "n": 0.000001,
+   "s": "0.000001"
+  },
+  {
+   "n": 1e-7,
+   "s": "1e-7"
+  },
+  {
+   "n": 5e-324,
+   "s": "5e-324"
+  },
+  {
+   "n": 1.7976931348623157e+308,
+   "s": "1.7976931348623157e+308"
+  },
+  {
+   "n": 2.11810397,
+   "s": "2.11810397"
+  },
+  {
+   "n": 29.038782258199017,
+   "s": "29.038782258199017"
+  },
+  {
+   "n": 1767605400000,
+   "s": "1767605400000"
+  },
+  {
+   "n": 0.000001234,
+   "s": "0.000001234"
+  },
+  {
+   "n": 100,
+   "s": "100"
+  },
+  {
+   "n": 1.5e+300,
+   "s": "1.5e+300"
+  }
+ ]
+}
